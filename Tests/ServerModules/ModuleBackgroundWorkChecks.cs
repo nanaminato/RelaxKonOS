@@ -49,6 +49,7 @@ internal static partial class ModuleBackgroundWorkChecks
         await VerifyProcessCancellationAsync(check);
         await VerifyUnreadableLedgerAsync(check);
         await VerifyDispatchRecoveryAsync(check);
+        await VerifyGitBuildAccessAsync(check);
         await VerifyGitCredentialRemovalAsync(check);
         await VerifyGitHistoryRemovalAsync(check);
         if (!OperatingSystem.IsLinux()) return;
@@ -81,7 +82,7 @@ internal static partial class ModuleBackgroundWorkChecks
             {
                 try
                 {
-                    await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+                    await fixture.Proxy.StartAsync(owner, requestBody, key, static () => true, default);
                     throw new InvalidOperationException("Git accepted an invalid Docker endpoint");
                 }
                 catch (GitBuildProblem error) when (error.Code == "git-build.builder-unavailable") { }
@@ -96,7 +97,7 @@ internal static partial class ModuleBackgroundWorkChecks
                 fixture.Runner.BuilderDetails = ["Driver: remote", .. endpoint];
                 try
                 {
-                    await fixture.Proxy.StartAsync(owner, requestBody, "wrong-builder", default);
+                    await fixture.Proxy.StartAsync(owner, requestBody, "wrong-builder", static () => true, default);
                     throw new InvalidOperationException("Unexpected builder accepted.");
                 }
                 catch (GitBuildProblem error) when (error.Message == "git-build.builder-unavailable")
@@ -109,7 +110,7 @@ internal static partial class ModuleBackgroundWorkChecks
             fixture.Runner.HasExplicitMounts = true;
             try
             {
-                await fixture.Proxy.StartAsync(owner, requestBody, "mounted-builder", default);
+                await fixture.Proxy.StartAsync(owner, requestBody, "mounted-builder", static () => true, default);
                 throw new InvalidOperationException("A builder with an explicit mount was accepted.");
             }
             catch (GitBuildProblem error) when (error.Code == "git-build.builder-unrestricted")
@@ -121,7 +122,7 @@ internal static partial class ModuleBackgroundWorkChecks
         await using (var fixture = new Fixture())
         {
             fixture.Runner.HoldBuildPreflight = true;
-            var original = await fixture.Proxy.StartAsync(owner, requestBody, "work-preflight-stop", default);
+            var original = await fixture.Proxy.StartAsync(owner, requestBody, "work-preflight-stop", static () => true, default);
             await fixture.Runner.PreflightEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var preflight = GitBuildLedger.ReadLedger(fixture.Ledger).Builds.Single();
             check(preflight.DispatchStarted is null && fixture.Leases == 1 && fixture.Runner.Builds == 0,
@@ -138,19 +139,50 @@ internal static partial class ModuleBackgroundWorkChecks
         }
         await using (var fixture = new Fixture())
         {
+            try
+            {
+                await fixture.Proxy.StartAsync(owner, requestBody, "preflight-revoked",
+                    () => fixture.Runner.EngineCalls == 0, default);
+                throw new Exception("Git preflight continued after losing control.");
+            }
+            catch (GitBuildProblem error) when (error.Status == 403) { }
+            check(fixture.Runner.EngineCalls == 1 && fixture.Leases == 0 && fixture.Proxy.Builds(owner).Length == 0,
+                "Git stops before the second builder inspection after control loss.");
+            var staged = false;
+            try
+            {
+                await fixture.Proxy.StartAsync(owner, requestBody, "withdrawn-key",
+                    () => !(staged |= File.Exists(fixture.Ledger + ".tmp")), default);
+                throw new Exception("Git build admitted after revocation.");
+            }
+            catch (GitBuildProblem error) when (error.Status == 403) { }
+            check(staged && fixture.Leases == 0 && fixture.Runner.Builds == 0 &&
+                !File.Exists(fixture.Ledger + ".tmp") && fixture.Proxy.Builds(owner).Length == 0,
+                "Git build lost control after flush, no queued receipt, dispatch or retained work lease.");
+        }
+        await using (var fixture = new Fixture())
+        {
             fixture.Runner.SwitchAfterInspection = true;
             using var http = new CancellationTokenSource();
-            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", http.Token);
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", static () => true, http.Token);
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)); http.Cancel();
             check(GitBuildLedger.ReadLedger(fixture.Ledger).Builds.Single().DispatchStarted == true,
                 "Git persists possible external dispatch before starting the BuildKit CLI");
             check(fixture.Leases == 1 && !fixture.Runner.BuildToken.IsCancellationRequested,
                 "accepted Git build owns a background lease and does not inherit later HTTP cancellation");
-            var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", default);
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", static () => true, default);
             check(replay.Id == operation.Id && fixture.Runner.Builds == 1 && fixture.Leases == 1,
                 "Git build idempotency returns the original record without creating another worker or work lease");
+            try
+            {
+                fixture.Proxy.Cancel(owner, operation.Id, static () => false);
+                throw new Exception("Git build cancelled after revocation.");
+            }
+            catch (GitBuildProblem error) when (error.Status == 403) { }
+            check(!fixture.Runner.BuildToken.IsCancellationRequested && fixture.Leases == 1,
+                "Git build survives a former controller's cancellation request.");
             fixture.Runner.Host = "unix:///tmp/other-docker.sock";
-            fixture.Proxy.Cancel(owner, operation.Id);
+            fixture.Proxy.Cancel(owner, operation.Id, static () => true);
             await fixture.Runner.CleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             check(fixture.Runner.EngineCalls == 10 && fixture.Runner.HostChanges == 1,
                 "Git admission, second preflight, dispatch and cancellation cleanup share the initial private socket");
@@ -160,14 +192,14 @@ internal static partial class ModuleBackgroundWorkChecks
             check(fixture.Proxy.Get(owner, operation.Id)?.State == "cancelled" && fixture.Runner.Cleanups == 1,
                 "Git build cleanup persists the cancellation result before ending background ownership");
             await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
-            replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", default);
+            replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", static () => true, default);
             check(replay.State == "cancelled" && fixture.Runner.Builds == 1 && fixture.Leases == 0,
                 "Git build replay after runtime release reads its original ledger instead of rerunning the build");
         }
         await using (var fixture = new Fixture())
         {
             fixture.Runner.HoldBuildPreflight = true;
-            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-before-build", default);
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-before-build", static () => true, default);
             await fixture.Runner.PreflightEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             fixture.Runner.ReplaceSocket();
             fixture.Runner.PreflightCleanup.TrySetResult();
@@ -178,13 +210,13 @@ internal static partial class ModuleBackgroundWorkChecks
         }
         await using (var fixture = new Fixture())
         {
-            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-after-build", default);
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-after-build", static () => true, default);
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             fixture.Runner.ReplaceSocket();
-            fixture.Proxy.Cancel(owner, operation.Id);
+            fixture.Proxy.Cancel(owner, operation.Id, static () => true);
             fixture.Runner.Cleanup.TrySetResult();
             await fixture.Idle();
-            var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-after-build", default);
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-after-build", static () => true, default);
             check(replay.Id == operation.Id && replay.State == "interrupted"
                 && replay.ProblemCode == "git-build.image-cleanup-unverified"
                 && fixture.Runner.Cleanups == 0 && fixture.Runner.Builds == 1 && fixture.Runner.EngineCalls == 9
@@ -197,14 +229,14 @@ internal static partial class ModuleBackgroundWorkChecks
             await fixture.Runner.StartSharedListenerAsync();
             fixture.Runner.HoldBuildPreflight = !dispatched;
             var key = dispatched ? "changed-responder-cleanup" : "changed-responder-dispatch";
-            var operation = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, key, static () => true, default);
             await (dispatched ? fixture.Runner.BuildEntered : fixture.Runner.PreflightEntered).Task.WaitAsync(TimeSpan.FromSeconds(5));
             fixture.Runner.SwitchResponder();
-            if (dispatched) fixture.Proxy.Cancel(owner, operation.Id);
+            if (dispatched) fixture.Proxy.Cancel(owner, operation.Id, static () => true);
             fixture.Runner.PreflightCleanup.TrySetResult();
             fixture.Runner.Cleanup.TrySetResult();
             await fixture.Idle();
-            var replay = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, key, static () => true, default);
             check(replay.Id == operation.Id && fixture.Runner.Cleanups == 0 && (dispatched
                 ? replay is { State: "interrupted", ProblemCode: "git-build.image-cleanup-unverified" } &&
                   fixture.Runner.Builds == 1 && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default)
@@ -219,15 +251,15 @@ internal static partial class ModuleBackgroundWorkChecks
             await fixture.Runner.StartSharedListenerAsync();
             fixture.Runner.Transient = mode;
             var key = "transient-" + mode;
-            var operation = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, key, static () => true, default);
             if (mode == "handshake")
             {
                 await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                fixture.Proxy.Cancel(owner, operation.Id);
+                fixture.Proxy.Cancel(owner, operation.Id, static () => true);
                 fixture.Runner.Cleanup.TrySetResult();
             }
             await fixture.Idle();
-            var replay = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, key, static () => true, default);
             check(fixture.Runner.Completed && fixture.Runner.Blocked && !fixture.Runner.Exposed && replay.Id == operation.Id &&
                 (mode == "handshake"
                     ? replay is { State: "interrupted", ProblemCode: "git-build.image-cleanup-unverified" } &&
@@ -242,15 +274,15 @@ internal static partial class ModuleBackgroundWorkChecks
         await using (var fixture = new Fixture())
         {
             fixture.Runner.CleanupExitCode = 1;
-            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-cleanup-unknown", default);
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-cleanup-unknown", static () => true, default);
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            fixture.Proxy.Cancel(owner, operation.Id);
+            fixture.Proxy.Cancel(owner, operation.Id, static () => true);
             await fixture.Runner.CleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             check(fixture.Proxy.Get(owner, operation.Id)?.State == "running",
                 "Git build keeps its nonterminal receipt while cleanup is in progress");
             fixture.Runner.Cleanup.TrySetResult();
             await fixture.Idle();
-            var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-cleanup-unknown", default);
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-cleanup-unknown", static () => true, default);
             check(replay.Id == operation.Id && replay.State == "interrupted"
                 && replay.ProblemCode == "git-build.image-cleanup-unverified" && fixture.Runner.Builds == 1
                 && GitBuildLedger.InspectLedger(Path.GetDirectoryName(Path.GetDirectoryName(fixture.Ledger))!,
@@ -261,7 +293,7 @@ internal static partial class ModuleBackgroundWorkChecks
         await using (var fixture = new Fixture())
         {
             fixture.Runner.Cleanup.TrySetResult();
-            await fixture.Proxy.StartAsync(owner, requestBody, "work-host-stop", default);
+            await fixture.Proxy.StartAsync(owner, requestBody, "work-host-stop", static () => true, default);
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await fixture.Coordinator.DisposeAsync();
             var ledger = JsonNode.Parse(File.ReadAllText(fixture.Ledger))!;
@@ -272,7 +304,7 @@ internal static partial class ModuleBackgroundWorkChecks
         await using (var fixture = new Fixture())
         {
             fixture.Runner.Cleanup.TrySetResult();
-            await fixture.Proxy.StartAsync(owner, requestBody, "work-ledger-failure", default);
+            await fixture.Proxy.StartAsync(owner, requestBody, "work-ledger-failure", static () => true, default);
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Directory.CreateDirectory(fixture.Ledger + ".tmp");
             fixture.Runner.Build.TrySetResult(); await fixture.Idle();
@@ -344,7 +376,7 @@ internal static partial class ModuleBackgroundWorkChecks
         modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
         await using var app = builder.Build();
         var git = app.Services.GetRequiredService<IGitBuildService>();
-        var original = await git.StartAsync(owner, DispatchRequest, DispatchKey, default);
+        var original = await git.StartAsync(owner, DispatchRequest, DispatchKey, static () => true, default);
         if (original.Id != id || original.State != "interrupted" || git.Get(owner, id) != original)
             throw new InvalidOperationException("The original Git receipt was not preserved.");
         var entry = GitBuildLedger.ReadLedger(Path.Combine(root, "builds", "builds.json")).Builds.Single();
@@ -352,7 +384,7 @@ internal static partial class ModuleBackgroundWorkChecks
         var expected = unknown ? "git-build.recovery-required" : "git-build.builder-unconfigured";
         try
         {
-            await git.StartAsync(owner, DispatchRequest, "new-dispatch-key", default);
+            await git.StartAsync(owner, DispatchRequest, "new-dispatch-key", static () => true, default);
             throw new InvalidOperationException("Unexpected build admission.");
         }
         catch (GitBuildProblem error) when (error.Code == expected) { }

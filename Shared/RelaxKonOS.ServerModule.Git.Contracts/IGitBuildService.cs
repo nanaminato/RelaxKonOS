@@ -11,7 +11,7 @@ public interface IGitBuildService
 {
     GitBuildCredentialDto[] Credentials(Guid owner);
 
-    GitBuildCredentialDto SetCredential(Guid owner, GitBuildCredentialRequest request);
+    GitBuildCredentialDto SetCredential(Guid owner, GitBuildCredentialRequest request, Func<bool> current);
 
     string? CredentialRemovalRevision(Guid owner, Guid credentialId);
 
@@ -27,9 +27,9 @@ public interface IGitBuildService
 
     GitHistoryRemovalReceipt? HistoryRemovalReceipt(Guid owner, Guid workspace, string planId);
 
-    Task<GitBuildResolvedDto> ResolveAsync(Guid owner, GitBuildResolveRequest request, CancellationToken cancellationToken);
+    Task<GitBuildResolvedDto> ResolveAsync(Guid owner, GitBuildResolveRequest request, Func<bool> current, CancellationToken cancellationToken);
 
-    Task<GitBuildRefDto[]> RefsAsync(Guid owner, GitBuildResolveRequest request, CancellationToken cancellationToken);
+    Task<GitBuildRefDto[]> RefsAsync(Guid owner, GitBuildResolveRequest request, Func<bool> current, CancellationToken cancellationToken);
 
     GitBuildOperationDto[] Builds(Guid owner);
 
@@ -38,7 +38,7 @@ public interface IGitBuildService
     GitBuildOperationDto Artifact(Guid owner, Guid id);
 
     Task<GitBuildOperationDto> StartAsync(Guid owner, GitBuildRequest request, string idempotencyKey,
-        CancellationToken cancellationToken);
+        Func<bool> current, CancellationToken cancellationToken);
 
-    GitBuildOperationDto Cancel(Guid owner, Guid id);
+    GitBuildOperationDto Cancel(Guid owner, Guid id, Func<bool> current);
 }

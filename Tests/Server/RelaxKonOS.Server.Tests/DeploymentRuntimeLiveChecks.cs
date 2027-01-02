@@ -35,17 +35,22 @@ internal static class DeploymentRuntimeLiveChecks
     {
         var device = Guid.NewGuid();
         var session = Guid.NewGuid();
-        host.Services.GetRequiredService<ISessionRepository>().Add(new() { Id = session, UserId = user,
-            AuthenticationMethod = "system", Status = SessionStatus.Active });
+        var otherSession = Guid.NewGuid();
+        var otherWorkspace = Guid.NewGuid();
+        foreach (var (id, owner) in new[] { (session, workspace), (otherSession, otherWorkspace) })
+            host.Services.GetRequiredService<ISessionRepository>().Add(new() { Id = id, UserId = user,
+                WorkspaceId = owner, DeviceId = device, AuthenticationMethod = "system", Status = SessionStatus.Active });
         host.Use(async (context, next) =>
         {
             if (context.User.Identity is System.Security.Claims.ClaimsIdentity { IsAuthenticated: true } principal &&
                 !context.Request.Headers.ContainsKey("X-Log-Read") && !context.Request.Headers.ContainsKey("X-No-Scope"))
             {
+                var other = context.Request.Headers.ContainsKey("X-Other-Workspace");
+                if (principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) is { } placeholder)
+                    principal.RemoveClaim(placeholder);
                 principal.AddClaims([new("sub", user.ToString()), new("amr", "system"), new("security_version", "1"),
-                    new("auth_time", "1"), new("sid", session.ToString()), new("device_id", device.ToString()),
-                    new("workspace_id", context.Request.Headers.ContainsKey("X-Other-Workspace")
-                        ? Guid.NewGuid().ToString() : workspace.ToString())]);
+                    new("auth_time", "1"), new("sid", (other ? otherSession : session).ToString()), new("device_id", device.ToString()),
+                    new("workspace_id", (other ? otherWorkspace : workspace).ToString())]);
             }
             await next();
         });

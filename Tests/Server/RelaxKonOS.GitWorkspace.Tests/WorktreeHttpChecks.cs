@@ -24,7 +24,7 @@ internal static class WorktreeHttpChecks
 
     internal static async Task RunAsync(string root, string sub, ClaimsPrincipal principal,
         IGitRepositoryService git, IGitRepositoryHost host, GitWorktreeResolver resolver, GitWorktreeAuthorization auth,
-        IGitFavoriteStore favorites, Guid otherSession, Action<ClaimsPrincipal> expireCurrent, Action<bool, string> check)
+        IGitFavoriteStore favorites, Guid otherSession, (Guid Login, Guid Workspace) peer, Action<ClaimsPrincipal> expireCurrent, Action<bool, string> check)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -65,6 +65,14 @@ internal static class WorktreeHttpChecks
         identity.AddClaim(controller);
         identity.AddClaim(list);
         identity.AddClaim(new Claim("write", "true"));
+        ClaimsPrincipal InPeerWorkspace()
+        {
+            var copy = identity.Clone();
+            copy.RemoveClaim(copy.FindFirst("workspace_id")!);
+            copy.RemoveClaim(copy.FindFirst("sid")!);
+            copy.AddClaims([new("workspace_id", peer.Workspace.ToString()), new("sid", peer.Login.ToString())]);
+            return new(copy);
+        }
         async Task<GitDiscoveryPage> DiscoverAsync(GitDiscoverRequest query, int status = 200)
         {
             using var response = await client.PostAsJsonAsync(GitApiRoutes.DiscoverWorktrees, query, json);
@@ -99,12 +107,15 @@ internal static class WorktreeHttpChecks
             var workspace = identity.FindFirst("workspace_id")!;
             identity.RemoveClaim(workspace);
             identity.AddClaim(new Claim("workspace_id", Guid.NewGuid().ToString()));
-            try { await DiscoverAsync(query with { Cursor = page.NextCursor }, 409); }
+            try { await DiscoverAsync(query with { Cursor = page.NextCursor }, 403); }
             finally
             {
                 identity.RemoveClaim(identity.FindFirst("workspace_id")!);
                 identity.AddClaim(workspace);
             }
+            activePrincipal = InPeerWorkspace();
+            try { await DiscoverAsync(query with { Cursor = page.NextCursor }, 409); }
+            finally { activePrincipal = principal; }
             var paths = page.Observation.Items.Select(item => item.RootPath).ToList();
             for (var i = 0; i < 20 && page.NextCursor != null; i++)
             {
@@ -331,16 +342,13 @@ internal static class WorktreeHttpChecks
         var console = (await client.GetFromJsonAsync<GitConsoleEntryDto[]>(Route(GitApiRoutes.Console), json))!;
         check(console.Any(x => x.Command.Contains("http-file.txt", StringComparison.Ordinal)),
             "HTTP console receives native stage output from the current scope");
-        var otherWorkspace = identity.Clone();
-        otherWorkspace.RemoveClaim(otherWorkspace.FindFirst("workspace_id")!);
-        otherWorkspace.AddClaim(new Claim("workspace_id", Guid.NewGuid().ToString()));
-        activePrincipal = new ClaimsPrincipal(otherWorkspace);
+        activePrincipal = InPeerWorkspace();
         try
         {
             var independent = (await InspectAsync(root)).Worktree!;
             var isolated = GitApiRoutes.Console.Replace("{id}", independent.WorktreeRef);
             check((await client.GetFromJsonAsync<GitConsoleEntryDto[]>(isolated, json))!.Length == 0,
-                "HTTP console excludes other workspace history even for same user, login and worktree");
+                "HTTP console excludes other workspace history even for same user, device and worktree");
         }
         finally { activePrincipal = principal; }
         const string literal = "http-[a].txt";

@@ -72,12 +72,6 @@ internal sealed class ObservationRequestAccess(HttpContext http, ClaimsPrincipal
         var captured = await scopes.CreateAsync(principal, policy, context.RequestAborted);
         if (captured == null || !ReferenceEquals(principal, context.User))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
-        if ((policy == ObservationPolicy.Docker || policy == ObservationPolicy.Installation) &&
-            (captured.SubjectId == Guid.Empty || captured.WorkspaceId == Guid.Empty || captured.DeviceId == Guid.Empty ||
-             captured.SessionId is not Guid login || login == Guid.Empty ||
-             principal.Claims.Where(c => c.Type is "sub" or ClaimTypes.NameIdentifier)
-                .Any(c => !Guid.TryParse(c.Value, out var id) || id != captured.SubjectId)))
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
         var endpoint = context.GetEndpoint() ?? throw new InvalidOperationException("Missing observation endpoint.");
         var manage = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
             .Any(data => data.Policy == controlPolicy);

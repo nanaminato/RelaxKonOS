@@ -42,7 +42,7 @@ internal static class GitBuildNativeChecks
         {
             try
             {
-                await git.StartAsync(owner, body, key, ct);
+                await git.StartAsync(owner, body, key, static () => true, ct);
                 throw new InvalidOperationException("Unexpected Git build admission.");
             }
             catch (GitBuildProblem error) when (error.Code == "git-build.builder-unavailable") { }
@@ -73,7 +73,7 @@ internal static class GitBuildNativeChecks
                 "history gone, receipt retained");
             try
             {
-                await git.StartAsync(owner, body, key, ct);
+                await git.StartAsync(owner, body, key, static () => true, ct);
                 throw new InvalidOperationException("A removed build key was reused.");
             }
             catch (GitBuildProblem error) when (error.Code == "git-build.idempotency-conflict") { }
@@ -83,14 +83,14 @@ internal static class GitBuildNativeChecks
 
         if (mode == "recover")
         {
-            var operation = await git.StartAsync(owner, body, key, ct);
+            var operation = await git.StartAsync(owner, body, key, static () => true, ct);
             var id = operation.Id;
             Require(id == Guid.Parse(File.ReadAllText(Path.Combine(root, "crash-id")))
                 && operation.State == "interrupted" && operation.ProblemCode == "git-build.interrupted"
                 && git.Get(owner, id)?.FinishedAt == operation.FinishedAt, "original durable interruption");
             try
             {
-                await git.StartAsync(owner, body, "different-recovery-key", ct);
+                await git.StartAsync(owner, body, "different-recovery-key", static () => true, ct);
                 throw new InvalidOperationException("The unresolved build admitted another executor.");
             }
             catch (GitBuildProblem error) when (error.Code == "git-build.recovery-required") { }
@@ -105,7 +105,7 @@ internal static class GitBuildNativeChecks
             using var change = LocalEngineWrites.TryChange() ?? throw new Exception("Unexpected competing build");
             try
             {
-                await git.StartAsync(owner, body, key, ct);
+                await git.StartAsync(owner, body, key, static () => true, ct);
                 throw new Exception("Build entered during an Engine write");
             }
             catch (GitBuildProblem problem) when (problem.Code == "git-build.busy" && problem.Status == 409) { }
@@ -119,7 +119,7 @@ internal static class GitBuildNativeChecks
             "the original receipt holds Host-owned log storage");
         Require(await CollectAsync(code, ct), "the real build ALC is collected while the original receipt remains reachable");
         using var engineChange = LocalEngineWrites.TryChange() ?? throw new Exception("Build retained Engine after drain");
-        var replay = await git.StartAsync(owner, body, key, ct);
+        var replay = await git.StartAsync(owner, body, key, static () => true, ct);
         Require(replay.Id == terminal.Id && replay.FinishedAt == terminal.FinishedAt && replay.State == terminal.State
             && factory.LastCodeReference != code, "a fresh generation reopens the original receipt");
         Console.WriteLine($"PASS GIT BUILDKIT {mode.ToUpperInvariant()}: {terminal.Id}; actual ALC collected; original receipt reopened");
@@ -129,7 +129,7 @@ internal static class GitBuildNativeChecks
         ModuleResidencyCoordinator residency, GitModuleRuntimeFactory factory, string mode, string root, string ledger,
         Guid owner, GitBuildRequest body, string key, CancellationToken ct)
     {
-        var operation = await git.StartAsync(owner, body, key, ct);
+        var operation = await git.StartAsync(owner, body, key, static () => true, ct);
         var id = operation.Id;
         var image = $"relaxkonos-git:build-{id:N}";
         if (mode is "cancel" or "crash")
@@ -139,13 +139,13 @@ internal static class GitBuildNativeChecks
                 && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId)
                 && await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-active-work", "real HTTPS fetch holds the original generation");
             Require(LocalEngineWrites.TryChange() == null, "Docker change admitted during Git fetch");
-            Require((await git.StartAsync(owner, body, key, ct)).Id == id, "Active replay lost the original receipt");
+            Require((await git.StartAsync(owner, body, key, static () => true, ct)).Id == id, "Active replay lost the original receipt");
             if (mode == "crash")
             {
                 File.WriteAllText(Path.Combine(root, "crash-id"), id.ToString());
                 await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             }
-            git.Cancel(owner, id);
+            git.Cancel(owner, id, static () => true);
             await WaitAsync(() => File.Exists(Path.Combine(root, "cleanup-entered")));
             Require(git.Get(owner, id)?.FinishedAt is null && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId)
                 && await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-active-work", "image cleanup retains the original work");

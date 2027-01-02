@@ -102,8 +102,7 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
             if (http.User.IsInRole("observer")) http.User = principal;
             else if (http.User.IsInRole("controller"))
             {
-                var identity = new ClaimsIdentity(principal.Identity!);
-                identity.AddClaim(new("role", "controller"));
+                var identity = ObservationAuthorizationChecks.AsController(principal);
                 http.User = new ClaimsPrincipal(identity);
             }
             return next(http);

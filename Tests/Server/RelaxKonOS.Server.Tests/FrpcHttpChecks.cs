@@ -75,8 +75,7 @@ internal static class FrpcHttpChecks
             if (context.User.IsInRole("observer")) context.User = principal;
             else if (context.User.IsInRole("controller"))
             {
-                var identity = new ClaimsIdentity(principal.Identity!);
-                identity.AddClaim(new("role", "controller"));
+                var identity = ObservationAuthorizationChecks.AsController(principal);
                 context.User = new ClaimsPrincipal(identity);
             }
             return next(context);

@@ -36,7 +36,7 @@ internal static class WorktreeSessionChecks
         var users = new InMemoryUserRepository();
         users.Add(new() { Id = user, SecurityVersion = 1 });
         var sessions = new InMemorySessionRepository();
-        var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user,
+        var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user, WorkspaceId = Guid.NewGuid(), DeviceId = Guid.NewGuid(),
             AuthenticationMethod = "system", Status = SessionStatus.Active });
         var services = new ServiceCollection();
         services.AddLogging();
@@ -53,7 +53,7 @@ internal static class WorktreeSessionChecks
             new UserMode(), validity, new Resolver(user)), validity);
         var principal = http.HttpContext!.User;
         var identity = (ClaimsIdentity)principal.Identity!;
-        identity.AddClaims([new("workspace_id", Guid.NewGuid().ToString()), new("device_id", Guid.NewGuid().ToString()),
+        identity.AddClaims([new("workspace_id", login.WorkspaceId.ToString()), new("device_id", login.DeviceId.ToString()),
             new("security_version", "1"), new("auth_time", "1"), new("sid", login.Id.ToString()),
             new("amr", "system"), new("read", "true")]);
         using var references = new GitWorktreeReferences(validity, TimeProvider.System);
@@ -119,7 +119,9 @@ internal static class WorktreeSessionChecks
             .UseSqlite($"Data Source={preferencePath};Pooling=False").Options);
         await using (var db = factory.CreateDbContext()) GitFavoriteStore.EnsureSchema(db);
         var store = new GitFavoriteStore(factory, http);
-        var otherLogin = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user,
+        var peer = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user, WorkspaceId = Guid.NewGuid(), DeviceId = login.DeviceId,
+            AuthenticationMethod = "system", Status = SessionStatus.Active });
+        var otherLogin = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user, WorkspaceId = login.WorkspaceId, DeviceId = login.DeviceId,
             AuthenticationMethod = "system", Status = SessionStatus.Active });
         var credentialFactory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
             .UseSqlite($"Data Source={preferencePath}.accounts;Pooling=False").Options);
@@ -153,7 +155,7 @@ internal static class WorktreeSessionChecks
             && await httpGit.DeleteCredentialAccountAsync(user, account.Id),
             "SQLite favorite and protected credential deletes roll back at revoked commit");
         await WorktreeHttpChecks.RunAsync(root, sub, principal, httpGit, observedHost, resolver, auth, store,
-            otherLogin.Id, validity.ExpireSession, check);
+            otherLogin.Id, (peer.Id, peer.WorkspaceId), validity.ExpireSession, check);
         var saved = await GitFavoriteEndpoints.AddAsync(new(main.Reference, "main"), principal, resolver, auth, store, default);
         var favorite = ((Ok<GitFavoriteDto>)saved).Value!;
         check(favorite.PathHint == root && (await GitFavoriteEndpoints.ListAsync(principal, auth, store, default))

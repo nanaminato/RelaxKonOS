@@ -120,6 +120,10 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<IUserRepository>(users);
+        var workspace = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        var login = Guid.NewGuid();
+        ObservationAuthorizationChecks.RegisterLogin(builder.Services, user.Id, workspace, device, login);
         builder.Services.AddSingleton<SessionValidityService>();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
@@ -133,9 +137,9 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         app.MapTailscaleStatus((scope, _) => Task.FromResult(scope.SessionId));
         var route = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).Single().RequestDelegate!;
         var identity = new ClaimsIdentity("test");
-        identity.AddClaims([new("sub", user.Id.ToString()), new("security_version", "1"), new("role", "observer"),
-            new("role", "controller"), new("workspace_id", Guid.NewGuid().ToString()), new("device_id", Guid.NewGuid().ToString()),
-            new("sid", Guid.NewGuid().ToString()), new("amr", "system"), new("auth_time", "1")]);
+        identity.AddClaims([new("sub", user.Id.ToString()), new("security_version", "1"),
+            new("role", "controller"), new("workspace_id", workspace.ToString()), new("device_id", device.ToString()),
+            new("sid", login.ToString()), new("amr", "system"), new("auth_time", "1")]);
 
         async Task<TailscaleNodeItem?> Read(bool revoked = false)
         {
@@ -202,8 +206,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
             if (http.User.IsInRole("observer")) http.User = principal;
             if (http.User.IsInRole("controller"))
             {
-                var identity = new ClaimsIdentity(principal.Identity!);
-                identity.AddClaim(new("role", "controller"));
+                var identity = ObservationAuthorizationChecks.AsController(principal);
                 http.User = new ClaimsPrincipal(identity);
             }
             return next(http);

@@ -15,33 +15,52 @@ namespace RelaxKonOS.Server.Endpoints;
 /// </summary>
 public static partial class GitBuildEndpoints
 {
+    private sealed record BuildAccess(Func<bool> Current);
+
+    private static Func<bool> Access(HttpContext http) =>
+        http.Features.Get<BuildAccess>()?.Current ?? throw new InvalidOperationException("Git build access guard missing.");
+
+    private static async ValueTask<object?> GuardAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    {
+        var http = invocation.HttpContext;
+        Private(http);
+        var user = http.User;
+        var validity = http.RequestServices.GetRequiredService<Identity.SessionValidityService>();
+        if (BusinessRemovalScope.From(user) is not { } origin) return Results.Forbid();
+        bool Current() => !http.RequestAborted.IsCancellationRequested && ReferenceEquals(user, http.User)
+            && BusinessRemovalScope.From(user) == origin && validity.HasWorkspaceAccess(user, control: true);
+        if (!Current()) return Results.Forbid();
+        http.Features.Set(new BuildAccess(Current));
+        var result = await next(invocation);
+        return Current() ? result : Results.Forbid();
+    }
+
     public static IEndpointRouteBuilder MapGitBuildEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup(GitApiRoutes.Builds).RequireAuthorization().WithTags("GitBuilds");
+        var group = app.MapGroup(GitApiRoutes.Builds).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
+            .AddEndpointFilter(GuardAsync).WithTags("GitBuilds");
         group.MapGet("/credentials", (ClaimsPrincipal principal, IGitBuildService service) =>
             Results.Ok(service.Credentials(principal.UserId())));
-        group.MapPost("/credentials", (GitBuildCredentialRequest request, ClaimsPrincipal principal, IGitBuildService service) =>
-            Results.Ok(service.SetCredential(principal.UserId(), request)))
-            .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
-        group.MapPost("/resolve", async (GitBuildResolveRequest request, ClaimsPrincipal principal,
+        group.MapPost("/credentials", (GitBuildCredentialRequest request, HttpContext http, IGitBuildService service) =>
+            Results.Ok(service.SetCredential(http.User.UserId(), request, Access(http))));
+        group.MapPost("/resolve", async (GitBuildResolveRequest request, HttpContext http,
             IGitBuildService service, CancellationToken ct) =>
-            Results.Ok(await service.ResolveAsync(principal.UserId(), request, ct)));
-        group.MapPost("/refs", async (GitBuildResolveRequest request, ClaimsPrincipal principal,
+            Results.Ok(await service.ResolveAsync(http.User.UserId(), request, Access(http), ct)));
+        group.MapPost("/refs", async (GitBuildResolveRequest request, HttpContext http,
             IGitBuildService service, CancellationToken ct) =>
-            Results.Ok(await service.RefsAsync(principal.UserId(), request, ct)));
+            Results.Ok(await service.RefsAsync(http.User.UserId(), request, Access(http), ct)));
         group.MapGet("", (ClaimsPrincipal principal, IGitBuildService service) =>
             Results.Ok(service.Builds(principal.UserId())));
         group.MapPost("", async (GitBuildRequest request, HttpContext http, IGitBuildService service, CancellationToken ct) =>
         {
             var operation = await service.StartAsync(http.User.UserId(), request,
-                http.Request.Headers["Idempotency-Key"].ToString(), ct);
+                http.Request.Headers["Idempotency-Key"].ToString(), Access(http), ct);
             return Results.Accepted($"{GitApiRoutes.Builds}/{operation.Id:D}", operation);
-        }).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
+        });
         group.MapGet("/{id:guid}", (Guid id, ClaimsPrincipal principal, IGitBuildService service) =>
             service.Get(principal.UserId(), id) is { } operation ? Results.Ok(operation) : Results.NotFound());
-        group.MapPost("/{id:guid}/cancel", (Guid id, ClaimsPrincipal principal, IGitBuildService service) =>
-            Results.Ok(service.Cancel(principal.UserId(), id)))
-            .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
+        group.MapPost("/{id:guid}/cancel", (Guid id, HttpContext http, IGitBuildService service) =>
+            Results.Ok(service.Cancel(http.User.UserId(), id, Access(http))));
         const string manage = ApplicationDeploymentEndpoints.ManagePolicy;
         app.MapPost(GitApiRoutes.BuildCredentialRemovalReview, async (HttpContext http, Guid credentialId,
             IGitBuildService service, IAuthorizationService authorization) =>

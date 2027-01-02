@@ -45,7 +45,7 @@ internal static partial class NginxNativeChecks
         var users = new InMemoryUserRepository();
         var sessions = new InMemorySessionRepository();
         var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
-        var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user.Id,
+        var login = sessions.Add(new() { Id = Guid.NewGuid(), DeviceId = Guid.NewGuid(), WorkspaceId = Guid.NewGuid(), UserId = user.Id,
             AuthenticationMethod = "system", Status = SessionStatus.Active });
         bool controls = true, member = true;
         var services = new ServiceCollection();
@@ -65,8 +65,8 @@ internal static partial class NginxNativeChecks
         var scopes = new ObservationScopeFactory(provider.GetRequiredService<IAuthorizationService>(),
             new UploadSessionChecks.SystemMode(), validity, new LocalUser(user.Id));
         var identity = new ClaimsIdentity("fixture");
-        identity.AddClaims([new("role", "controller"), new("sub", user.Id.ToString()), new("workspace_id", Guid.NewGuid().ToString()),
-            new("device_id", Guid.NewGuid().ToString()), new("security_version", "1"), new("auth_time", "1"),
+        identity.AddClaims([new("role", "controller"), new("sub", user.Id.ToString()), new("workspace_id", login.WorkspaceId.ToString()),
+            new("device_id", login.DeviceId.ToString()), new("security_version", "1"), new("auth_time", "1"),
             new("sid", login.Id.ToString()), new("amr", "system")]);
         var principal = new ClaimsPrincipal(identity);
         var root = Directory.CreateTempSubdirectory("nginx-observer-");
@@ -187,7 +187,7 @@ internal static partial class NginxNativeChecks
             directoryClock.Now = DateTimeOffset.UtcNow;
             var preview = new NginxPreviewSession(api,
                 authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System), directories);
-            await HttpAsync(api, principal, reference, root.FullName, preview, authority, directories, validator);
+            await HttpAsync(api, principal, reference, root.FullName, preview, authority, directories, validator, sessions);
             validator?.VerifyCounts();
             catalog.During = _ => member = false;
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult && !member,

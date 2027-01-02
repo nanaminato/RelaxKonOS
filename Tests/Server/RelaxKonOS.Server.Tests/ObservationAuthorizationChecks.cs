@@ -21,6 +21,24 @@ using RelaxKonOS.Server.UserExecution;
 
 internal static class ObservationAuthorizationChecks
 {
+    internal static InMemorySessionRepository RegisterLogin(IServiceCollection services, Guid user, Guid workspace,
+        Guid device, Guid login)
+    {
+        var sessions = new InMemorySessionRepository();
+        sessions.Add(new() { Id = login, UserId = user, WorkspaceId = workspace, DeviceId = device,
+            AuthenticationMethod = "system", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
+        services.AddSingleton<ISessionRepository>(sessions);
+        return sessions;
+    }
+
+    internal static ClaimsIdentity AsController(ClaimsPrincipal principal)
+    {
+        var identity = new ClaimsIdentity(principal.Identity!);
+        identity.RemoveClaim(identity.FindFirst("role")!);
+        identity.AddClaim(new("role", "controller"));
+        return identity;
+    }
+
     internal static async Task RunAsync()
     {
         await GitWorktreeReferenceChecks.RunAsync();
@@ -36,7 +54,7 @@ internal static class ObservationAuthorizationChecks
         {
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true);
             options.AddPolicy(RuntimeCatalogEndpoints.ReadPolicy, p => p.RequireClaim("role", "observer"));
-            foreach (var policy in new[] { FileAuthorizationPolicies.Read, FileAuthorizationPolicies.List })
+            foreach (var policy in new[] { FileAuthorizationPolicies.Read, FileAuthorizationPolicies.List, FileAuthorizationPolicies.Manage })
                 options.AddPolicy(policy, p => p.RequireClaim(RelaxKonOsAuthSchemes.ScopeClaim, FileAuthorizationPolicies.ScopeForPolicy(policy)));
         });
         using var provider = services.BuildServiceProvider();
@@ -67,13 +85,65 @@ internal static class ObservationAuthorizationChecks
             await Read(ObservationPolicy.Squid) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Tailscale) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.FileJobs) is not ForbidHttpResult ||
             await Read(ObservationPolicy.ReadFile) is not ForbidHttpResult || reads != 0)
             throw new Exception("A file token escaped its scope");
+        if (await Read(ObservationPolicy.ListFiles) is not ForbidHttpResult || reads != 0)
+            throw new Exception("A capability without its issuing login was accepted.");
+        identity.AddClaims([new("sid", Guid.NewGuid().ToString()), new("amr", "system")]);
+        var login = sessions.Add(new() { Id = Guid.Parse(identity.FindFirst("sid")!.Value), UserId = user.Id,
+            WorkspaceId = Guid.Parse(identity.FindFirst("workspace_id")!.Value),
+            DeviceId = Guid.Parse(identity.FindFirst("device_id")!.Value),
+            AuthenticationMethod = "system", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
         if (await Read(ObservationPolicy.ListFiles) is not Ok<int> || reads != 1)
-            throw new Exception("A list-only capability should not require a login sid");
+            throw new Exception("Bound list-only capability denied.");
+        login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Expired;
+        sessions.Update(login);
+        if (await Read(ObservationPolicy.ListFiles) is not ForbidHttpResult || reads != 1)
+            throw new Exception("Expired file capability reached the provider.");
+        Console.WriteLine("PASS file capability requires the original active login, list only, revoked before dispatch.");
 
         identity.RemoveClaim(identity.FindFirst(RelaxKonOsAuthSchemes.TokenTypeClaim));
-        identity.AddClaims([new("sid", Guid.NewGuid().ToString()), new("amr", "system"), new("auth_time", "1")]);
+        identity.AddClaim(new("auth_time", "1"));
+        var readClaim = new Claim(RelaxKonOsAuthSchemes.ScopeClaim, FileAuthorizationPolicies.ScopeForPolicy(FileAuthorizationPolicies.Read));
+        identity.AddClaim(readClaim);
+        var manage = FileAuthorizationPolicies.ScopeForPolicy(FileAuthorizationPolicies.Manage);
+        identity.AddClaim(new(RelaxKonOsAuthSchemes.ScopeClaim, manage));
+        ObservationPolicy[] policies = [ObservationPolicy.Components, ObservationPolicy.Installation,
+            ObservationPolicy.Firewall, ObservationPolicy.Tunnels, ObservationPolicy.Databases, ObservationPolicy.Squid,
+            ObservationPolicy.Tailscale, ObservationPolicy.Docker, ObservationPolicy.Smb, ObservationPolicy.Nginx,
+            ObservationPolicy.Guardian, ObservationPolicy.Deployment, ObservationPolicy.Publication, ObservationPolicy.WebServers,
+            ObservationPolicy.ReadFile, ObservationPolicy.ListFiles, ObservationPolicy.FileJobs];
+        foreach (var policy in policies)
+        {
+            var calls = 0;
+            Task<IResult> Check() => factory.ReadAsync(new DefaultHttpContext { User = principal }, policy,
+                (_, _, _) =>
+                {
+                    calls++;
+                    login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Expired;
+                    sessions.Update(login);
+                    return Task.FromResult(Results.Ok(42));
+                }, default);
+            foreach (var status in new[] { RelaxKonOS.Protocol.Workspace.SessionStatus.Expired,
+                RelaxKonOS.Protocol.Workspace.SessionStatus.Disconnected, RelaxKonOS.Protocol.Workspace.SessionStatus.Created })
+            {
+                login.Status = status;
+                sessions.Update(login);
+                if (await Check() is not ForbidHttpResult || calls != 0)
+                    throw new Exception($"Inactive {status} reached {policy.ReadPolicy}");
+            }
+            login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active;
+            sessions.Update(login);
+            if (await Check() is not ForbidHttpResult || calls != 1)
+                throw new Exception($"Revocation during {policy.ReadPolicy} did not withhold the response or the active login was denied.");
+        }
+        login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active;
+        sessions.Update(login);
+        identity.RemoveClaim(identity.FindFirst(c => c.Type == readClaim.Type && c.Value == readClaim.Value)!);
+        identity.RemoveClaim(identity.Claims.Single(c => c.Type == RelaxKonOsAuthSchemes.ScopeClaim && c.Value == manage));
+        Console.WriteLine($"PASS {policies.Length} observation policies refused inactive logins before I/O and expiration during I/O.");
+
         try
         {
             await Read(ObservationPolicy.Components, ct: new CancellationToken(true));
@@ -91,8 +161,6 @@ internal static class ObservationAuthorizationChecks
         await FirewallRuleObservationChecks.RunAsync(firewallScope);
         await FirewallObservationHttpChecks.RunAsync(factory, principal);
         await FrpcHttpChecks.RunAsync(factory, principal);
-        sessions.Add(new() { Id = Guid.Parse(identity.FindFirst("sid")!.Value), UserId = user.Id,
-            AuthenticationMethod = "system", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
         await ComponentAuthorizationChecks.RunAsync(principal, provider.GetRequiredService<SessionValidityService>(), new Resolver(user.Id));
         await InstallationAuthorizationChecks.RunAsync();
         await DatabaseObservationChecks.RunAsync();

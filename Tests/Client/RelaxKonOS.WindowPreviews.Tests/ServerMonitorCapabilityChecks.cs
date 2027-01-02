@@ -1170,6 +1170,12 @@ internal static class ServerMonitorCapabilityChecks
         Check(await revoked is { Status: AppCapabilityResult.PermissionDenied, Lease: null } && leases.Revocations == 2,
             "A lease issued after grant loss is revoked before publication.");
         fileGrant.Granted = true;
+        leases.Pending = new();
+        var regranted = media.OpenPlaybackAsync("/regranted.mp4");
+        fileGrant.Revision++;
+        leases.Pending.SetResult(new("regranted", DateTimeOffset.UtcNow.AddMinutes(2)));
+        Check(await regranted is { Status: AppCapabilityResult.PermissionDenied, Lease: null } && leases.Revocations == 3,
+            "An older grant must not publish a lease after a new grant.");
         leases.Pending = null;
         var playing = await media.OpenPlaybackAsync("/playing.mp4");
         leases.Pending = new();
@@ -1204,7 +1210,7 @@ internal static class ServerMonitorCapabilityChecks
             "A late media response cannot create a playback address for the next server.");
         await playing.Lease!.DisposeAsync();
         Check(await media.OpenPlaybackAsync("/other.mp4") is { Status: AppCapabilityResult.Unavailable }
-            && leases.Creates == 4 && leases.Revocations == 2, "An expired context cannot create or revoke leases on another server.");
+            && leases.Creates == 5 && leases.Revocations == 3, "An expired context cannot create or revoke leases on another server.");
         Console.WriteLine("PASS: Media lease creation, late responses and revocation stay bound to the original server.");
         using var lateObservation = connection.ObserveInvalidation(() => invalidations++);
         Check(invalidations == 2, "Observing after a server replacement must detect the expired connection.");

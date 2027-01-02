@@ -38,7 +38,7 @@ internal static class GitAssemblyResidencyChecks
             check(factory.LastCodeReference is null && coordinator.DescribeAll().Count == 1,
                 "describing dormant Git does not load its implementation assembly");
             var owner = Guid.NewGuid();
-            var original = proxy.SetCredential(owner, new("code-unload-test", "test-token"));
+            var original = proxy.SetCredential(owner, new("code-unload-test", "test-token"), static () => true);
             check(IsCollectible(coordinator), "actual GitBuildService executes inside a collectible assembly context");
             check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) is null, "Git execution generation releases after its real ledger write");
             Collect();

@@ -82,7 +82,7 @@ internal static class GitWorktreeReferenceChecks
         var users = new InMemoryUserRepository();
         var sessions = new InMemorySessionRepository();
         var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
-        var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user.Id,
+        var login = sessions.Add(new() { Id = Guid.NewGuid(), DeviceId = Guid.NewGuid(), WorkspaceId = Guid.NewGuid(), UserId = user.Id,
             AuthenticationMethod = "system", Status = SessionStatus.Active });
         var services = new ServiceCollection();
         services.AddLogging();
@@ -95,8 +95,8 @@ internal static class GitWorktreeReferenceChecks
         var auth = new GitWorktreeAuthorization(new ObservationScopeFactory(provider.GetRequiredService<IAuthorizationService>(),
             new UploadSessionChecks.SystemMode(), validity, new Resolver(user.Id)), validity);
         var identity = new ClaimsIdentity("test");
-        identity.AddClaims([new("sub", user.Id.ToString()), new("workspace_id", Guid.NewGuid().ToString()),
-            new("device_id", Guid.NewGuid().ToString()), new("security_version", "1"), new("auth_time", "1"),
+        identity.AddClaims([new("sub", user.Id.ToString()), new("workspace_id", login.WorkspaceId.ToString()),
+            new("device_id", login.DeviceId.ToString()), new("security_version", "1"), new("auth_time", "1"),
             new("sid", login.Id.ToString()), new("amr", "system"), new("read", "true")]);
         var principal = new ClaimsPrincipal(identity);
         await CheckHelperDispatchAsync(provider, principal);

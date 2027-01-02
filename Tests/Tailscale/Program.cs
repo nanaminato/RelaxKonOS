@@ -288,7 +288,12 @@ webBuilder.WebHost.UseUrls("http://127.0.0.1:0");
 webBuilder.Services.AddAuthentication("test").AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, TestAuthenticationHandler>("test", _ => { });
 webBuilder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
 var accounts = new InMemoryUserRepository();
-accounts.Add(new() { Id = Guid.Parse("b192be55-f4ea-4277-9b98-5c95b3be23af"), SecurityVersion = 1 });
+var account = accounts.Add(new() { Id = Guid.Parse(TestAuthenticationHandler.Actor), SecurityVersion = 1 });
+var logins = new InMemorySessionRepository();
+foreach (var id in new[] { TestAuthenticationHandler.First, TestAuthenticationHandler.Reconnected })
+    logins.Add(new() { Id = Guid.Parse(id), UserId = account.Id, WorkspaceId = TailscaleTestIdentity.Workspace,
+        DeviceId = TailscaleTestIdentity.Device, AuthenticationMethod = "system", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
+webBuilder.Services.AddSingleton<ISessionRepository>(logins);
 webBuilder.Services.AddSingleton<IUserRepository>(accounts);
 webBuilder.Services.AddSingleton<SessionValidityService>();
 webBuilder.Services.AddSingleton<IServerModeResolver>(new ServerModeResolver(webBuilder.Configuration, UserExecutionBackend.Helper));
@@ -403,11 +408,14 @@ sealed class TestAuthenticationHandler(Microsoft.Extensions.Options.IOptionsMoni
     Microsoft.Extensions.Logging.ILoggerFactory logger, System.Text.Encodings.Web.UrlEncoder encoder)
     : Microsoft.AspNetCore.Authentication.AuthenticationHandler<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions>(options, logger, encoder)
 {
+    internal const string Actor = "b192be55-f4ea-4277-9b98-5c95b3be23af";
+    internal const string First = "5f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c";
+    internal const string Reconnected = "6f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c";
     protected override Task<Microsoft.AspNetCore.Authentication.AuthenticateResult> HandleAuthenticateAsync()
     {
         if (Request.Headers.Authorization != "test") return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.NoResult());
-        var actor = Request.Headers["X-Test-Actor"] == "other" ? "a192be55-f4ea-4277-9b98-5c95b3be23af" : "b192be55-f4ea-4277-9b98-5c95b3be23af";
-        var session = Request.Headers["X-Test-Session"] == "reconnected" ? "6f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c" : "5f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c";
+        var actor = Request.Headers["X-Test-Actor"] == "other" ? "a192be55-f4ea-4277-9b98-5c95b3be23af" : Actor;
+        var session = Request.Headers["X-Test-Session"] == "reconnected" ? Reconnected : First;
         var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([.. TailscaleTestIdentity.Scope(), new("sub", actor), new("sid", session), new("role", "controller"), new("security_version", "1"), new("amr", "system"), new("auth_time", "1")], "test"));
         return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.Success(new(principal, "test")));
     }

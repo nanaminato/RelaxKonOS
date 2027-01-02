@@ -16,8 +16,8 @@ internal static partial class ModuleBackgroundWorkChecks
         var git = fixture.Proxy;
         var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var other = Guid.NewGuid();
-        var id = git.SetCredential(scope.UserId, new("selected", "fixture-selection")).Id;
-        var peer = git.SetCredential(other, new("selected", "fixture-peer")).Id;
+        var id = git.SetCredential(scope.UserId, new("selected", "fixture-selection"), static () => true).Id;
+        var peer = git.SetCredential(other, new("selected", "fixture-peer"), static () => true).Id;
         GitCredentialRemovalRequest Review(TimeProvider? clock = null) =>
             new(GitCredentialRemoval.Review(git, scope, id, clock)!, GitCredentialRemovalReview.Target, id);
         GitCredentialRemovalReceipt? Apply(GitCredentialRemovalRequest request, BusinessRemovalScope? asCaller = null,
@@ -25,7 +25,7 @@ internal static partial class ModuleBackgroundWorkChecks
             GitCredentialRemoval.Apply(git, asCaller ?? scope, id, request, canCommit ?? (() => true), default);
 
         var stale = Review();
-        var keep = git.SetCredential(scope.UserId, new("keep", "fixture-keep")).Id;
+        var keep = git.SetCredential(scope.UserId, new("keep", "fixture-keep"), static () => true).Id;
         var request = Review();
         var plan = request.Review.PlanId;
         var before = File.ReadAllBytes(fixture.Ledger);
@@ -54,7 +54,7 @@ internal static partial class ModuleBackgroundWorkChecks
             "Git credential removal refuses external ledger changes without overwriting them");
         File.WriteAllBytes(fixture.Ledger, before);
         fixture.Runner.HoldRef = true;
-        var refs = git.RefsAsync(scope.UserId, new("https://github.com/example/project.git", "main", id), default);
+        var refs = git.RefsAsync(scope.UserId, new("https://github.com/example/project.git", "main", id), static () => true, default);
         await fixture.Runner.RefEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
@@ -70,7 +70,7 @@ internal static partial class ModuleBackgroundWorkChecks
             git.CredentialRemovalReceipt(scope.UserId, Guid.NewGuid(), plan) == null,
             "Git deletes exactly one credential, returns the original receipt on retry and isolates other owners");
 
-        git.SetCredential(scope.UserId, new("selected", "fixture-replacement"));
+        git.SetCredential(scope.UserId, new("selected", "fixture-replacement"), static () => true);
         var saved = GitBuildLedger.ReadLedger(fixture.Ledger);
         check(saved.CredentialRemovals.Length == 1 && saved.Credentials.All(c => c.Id != id) &&
             await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == null &&
@@ -89,11 +89,11 @@ internal static partial class ModuleBackgroundWorkChecks
         var dispatches = 0;
         if (OperatingSystem.IsLinux())
         {
-            var op = await git.StartAsync(owner, DispatchRequest, DispatchKey, default);
+            var op = await git.StartAsync(owner, DispatchRequest, DispatchKey, static () => true, default);
             id = op.Id;
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             check(GitHistoryRemoval.Review(git, scope, id) == null, "Git refuses removal of a running build");
-            git.Cancel(owner, id);
+            git.Cancel(owner, id, static () => true);
             await fixture.Runner.CleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             check(GitHistoryRemoval.Review(git, scope, id) == null, "Git refuses history removal during image cleanup");
             fixture.Runner.Cleanup.TrySetResult();
@@ -121,7 +121,7 @@ internal static partial class ModuleBackgroundWorkChecks
         GitHistoryRemovalReceipt? Apply(GitHistoryRemovalRequest request, Func<bool>? allowed = null) =>
             GitHistoryRemoval.Apply(git, scope, id, request, allowed ?? (() => true), default);
         var stale = Review();
-        var kept = git.SetCredential(owner, new("retain", "fixture-retain"));
+        var kept = git.SetCredential(owner, new("retain", "fixture-retain"), static () => true);
         var request = Review();
         var plan = request.Review.PlanId;
         var prior = File.ReadAllBytes(fixture.Ledger);
@@ -147,7 +147,7 @@ internal static partial class ModuleBackgroundWorkChecks
             git.HistoryRemovalReceipt(owner, scope.WorkspaceId, plan) == receipt, "Git history receipt survives module release");
         var calls = fixture.Runner.EngineCalls;
         var conflict = false;
-        try { await git.StartAsync(owner, DispatchRequest, DispatchKey, default); }
+        try { await git.StartAsync(owner, DispatchRequest, DispatchKey, static () => true, default); }
         catch (GitBuildProblem error) when (error.Code == "git-build.idempotency-conflict") { conflict = true; }
         check(conflict && calls == fixture.Runner.EngineCalls && fixture.Runner.Builds == dispatches,
             "Git rejects retired build keys before preflight without dispatching again");

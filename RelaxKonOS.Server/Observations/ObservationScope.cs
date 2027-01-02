@@ -24,6 +24,7 @@ internal sealed record ObservationPolicy
     public static ObservationPolicy Components { get; } =
         new(RuntimeCatalogEndpoints.ReadPolicy, ServerHostFeature.PrivilegedOperations, false);
     public static ObservationPolicy ListFiles { get; } = new(FileAuthorizationPolicies.List, null, true);
+    public static ObservationPolicy FileJobs { get; } = new(FileAuthorizationPolicies.Manage, null, false);
     public static ObservationPolicy ReadFile { get; } = new(FileAuthorizationPolicies.Read, null, true);
     public static ObservationPolicy Tunnels { get; } = new("TunnelsRead", ServerHostFeature.Tunnels, false);
     public static ObservationPolicy Databases { get; } = new("DatabasesRead", null, false);
@@ -65,19 +66,16 @@ internal sealed class ObservationScopeFactory(IAuthorizationService authorizatio
 
         var capability = principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType);
         var app = principal.FindFirstValue("app_id");
-        if (capability && (policy == ObservationPolicy.Nginx || !policy.EffectiveUser || string.IsNullOrWhiteSpace(app))) return null;
+        if (capability && (string.IsNullOrWhiteSpace(app) ||
+            policy != ObservationPolicy.ListFiles && policy != ObservationPolicy.ReadFile && policy != ObservationPolicy.FileJobs))
+            return null;
         if (!(await authorization.AuthorizeAsync(principal, null, policy.ReadPolicy)).Succeeded) return null;
         ct.ThrowIfCancellationRequested();
         Guid? session = Guid.TryParse(principal.FindFirstValue("sid"), out var sid) ? sid : null;
-        if (policy == ObservationPolicy.Guardian || policy == ObservationPolicy.Installation || policy == ObservationPolicy.Deployment || policy == ObservationPolicy.Publication || policy == ObservationPolicy.WebServers)
-        {
-            if (user == Guid.Empty || workspace == Guid.Empty || device == Guid.Empty || session == null
-                || session == Guid.Empty || !validity.IsLiveSession(principal)) return null;
-        }
-        else if (!validity.IsValid(principal)) return null;
-        if (policy == ObservationPolicy.Guardian && principal.Claims
-            .Where(c => c.Type is "sub" or ClaimTypes.NameIdentifier)
-            .Any(c => !Guid.TryParse(c.Value, out var id) || id != user)) return null;
+        // Read policies may be provided by a module. Always verify the issuing login
+        // here too, including the second check after provider I/O.
+        if (capability ? !validity.IsValid(principal) : !validity.IsLiveSession(principal, requireActive: true))
+            return null;
         var execution = policy.EffectiveUser ? users.Resolve(principal) : null;
         if (execution is not null && execution.RelaxKonOsUserId != user) return null;
         return new(Environment.MachineName, user, workspace, device, session, app, policy, execution);
@@ -93,10 +91,26 @@ internal sealed class ObservationScopeFactory(IAuthorizationService authorizatio
         var scope = await CreateAsync(principal, policy, ct);
         if (scope is null || !ReferenceEquals(principal, http.User)) return Results.Forbid();
         var result = await read(principal, scope, ct);
-        ct.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(principal, http.User) || await CreateAsync(principal, policy, ct) != scope ||
-            !ReferenceEquals(principal, http.User)) return Results.Forbid();
-        ct.ThrowIfCancellationRequested();
-        return result;
+        var publish = false;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            async Task<bool> CanPublishAsync(CancellationToken token) =>
+                ReferenceEquals(principal, http.User) && await CreateAsync(principal, policy, token) == scope &&
+                ReferenceEquals(principal, http.User);
+
+            if (!await CanPublishAsync(ct)) return Results.Forbid();
+            if (result is Microsoft.AspNetCore.Http.HttpResults.FileStreamHttpResult { FileStream: UserExecutionReadStream download })
+                download.BindObservation(CanPublishAsync);
+            ct.ThrowIfCancellationRequested();
+            publish = true;
+            return result;
+        }
+        finally
+        {
+            // ASP.NET disposes a streamed response only if the result is executed.
+            if (!publish && result is Microsoft.AspNetCore.Http.HttpResults.FileStreamHttpResult stream)
+                await stream.FileStream.DisposeAsync();
+        }
     }
 }

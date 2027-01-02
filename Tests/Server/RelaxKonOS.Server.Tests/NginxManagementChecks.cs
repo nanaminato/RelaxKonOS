@@ -203,11 +203,11 @@ internal sealed class NginxManagementChecks : IUserExecutionContextResolver
 
     private ClaimsPrincipal Login(Guid account, Guid workspace)
     {
-        var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = account,
+        var login = sessions.Add(new() { Id = Guid.NewGuid(), DeviceId = Guid.NewGuid(), WorkspaceId = workspace, UserId = account,
             AuthenticationMethod = "alias", Status = SessionStatus.Active });
         return new(new ClaimsIdentity([new("sub", account.ToString()), new("name", "nginx-live-fixture"),
             new("role", "controller"), new("jti", Guid.NewGuid().ToString()), new("amr", "alias"),
-            new("workspace_id", workspace.ToString()), new("device_id", Guid.NewGuid().ToString()),
+            new("workspace_id", workspace.ToString()), new("device_id", login.DeviceId.ToString()),
             new("security_version", "1"), new("auth_time", "1"), new("sid", login.Id.ToString())], "Fixture"));
     }
 }

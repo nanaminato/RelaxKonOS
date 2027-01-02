@@ -1,0 +1,454 @@
+performance-access-1140
+Controlled identity and grant changes. Live OS sampling, isolated child process termination, real loopback HTTP/WebSockets. No installed service replaced. Selected output, SHA256, timestamps local.
+Build Tests/Server/RelaxKonOS.Server.Tests Debug, Tests/Client/RelaxKonOS.ApplicationLayout.Tests and Tests/Client/RelaxKonOS.WindowPreviews.Tests Release --no-restore -p:RunAnalyzers=false -v quiet.
+Windows and Linux dotnet RelaxKonOS.Server.Tests.dll --<case>-only for host-operation-authorization, session-valid, process-termination, performance-handoff, performance.
+Linux docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute bin/Debug/net10.0>:/test:ro --workdir /tmp --entrypoint dotnet relaxkonos-shell-x11:review /test/RelaxKonOS.Server.Tests.dll --<case>-only.
+Desktop layout --task-manager-only. Window previews --server-monitor-only, --fused-apps-only.
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.TaskManager --configuration Release --output artifacts/1140/relaxkonos.taskmanager.roapp. Verify SHA256 sidecar and --official-roapp-only <absolute package>.
+Windows dotnet RelaxKonOS.Server.Tests.dll --task-manager-package-http <absolute WindowPreviews.Tests.exe> <absolute package>. Require live sequence increase and HTTP search. Omit network identifiers and process details.
+Android Gradle 9.7.1 --offline :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin then --offline -PrelaxkonIsolatedReview=true :app:assembleDebug :app:assembleDebugAndroidTest. Read-only Medium_Tablet emulator, adb install -t -r both APKs.
+tools/Run-Instrumentation.ps1 -Device emulator-5564 -IsolatedReview -Classes app.relaxkonos.mobile.ui.manage.processes.ProcessFeedbackFlowTest -ExpectedTests 26. Controlled gateway.
+
+SHA256
+23aad5682d364444388671f3960e6e5ffb0a1fbc560b4f803c37513d96492aae  Client/RelaxKonOS.Client/Apps/TaskManager/TaskManagerClient.cs
+e7ff992aa79f89b38c932a6d989a35cb1cae42c67edf5fcb4b12c0621b48d138  Client/RelaxKonOS.Client/Apps/TaskManager/PerformanceStream.cs
+cf6630477d2065d8fda2390b90da3b02f358422fb808a12f7260cecc86cc7d42  Client/RelaxKonOS.Client/Services/AppPermissions/ServerProcessesCapability.cs
+a092c81fc3ea6c0b864db26af26eddc4e234222f3e59c0dfe6004d49ad64e381  Client/RelaxKonOS.Client/Services/AppPermissions/ServerMonitorCapability.cs
+1258a6e7b27eccab881e31558f4dad9d1405f8ee41ea4a186ad0b23ae10304dd  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ServerMonitorCapabilityChecks.cs
+5fb5eb2fb7e941140981c98e3f9cdef4867bee5c45b4781794a3dda0e6250ca0  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ExamplePackageChecks.cs
+6afac89465fd51ca615ff359b558dcfd3fe2d460dd937f06c849b90c1f57aa1e  Tests/Client/RelaxKonOS.WindowPreviews.Tests/OfficialRoappChecks.cs
+67e9bb6a02639d15736c62a067e31dad56fbf376e967290b9604078701e09807  Applications/RelaxKonOS.App.TaskManager/ViewModels/TaskManagerViewModel.cs
+0675166a27e408e69a69b99838427fab356f6c583a60d27a7476f22369bdb761  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/TaskManagerSortingChecks.cs
+8e6ce6e623daee0fe88c6b4a55ca84b1ef3c57ca5e2948811d10f29af790e835  Tests/Client/RelaxKonOS.WindowPreviews.Tests/FusedWorkspaceChecks.cs
+170d760c856ea4af80002ceeec05a1c2cab0de4a2acf19888a5cf7c5e2678824  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+ac96fa4b8d4c447d4f574cc40ff70e7999b98e7c26f2de58d3bc5c66f7e16f00  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+3d8bbe8f7cdc9d23392644a9aa5b6b8fd906aaebf306e8e148512bd41390a688  Client/RelaxKonOS.Client/Services/Privileged/HostElevationBroker.cs
+5077aab6331bd4f6a306af10ab711a1be7cd3530d15fb4cd554c6fdf7141aead  Shared/RelaxKonOS.Protocol/SystemMonitor/KillProcessResultDto.cs
+aaa1db3783d7e3dd4e788929f1cc5872017a448c438752a7602fd5b138af71f7  Shared/RelaxKonOS.Protocol/SystemMonitor/SystemMonitorApiRoutes.cs
+57faf1e831c97beba75bcc0592fb3edf7e6ed25092221bdca8d8b9bd80ba1636  RelaxKonOS.Server/Endpoints/SystemMonitorEndpoints.cs
+815f97af06b3e3ab9c1f462498d4e96d8f62cd82819ecd0050b1ba3dd041ea9f  RelaxKonOS.Server/SystemPerformance/SystemPerformanceResult.cs
+d4431e0b2fe616428adbdb4034bb9fe469b6329166ac968cfee3ec3c65cd027a  RelaxKonOS.Server/Hubs/PerformanceHub.cs
+368e366b1211c12139763ea71de6dcf25bd322ed2c0f894aa3b8f2089cc904a1  RelaxKonOS.Server/Startup/AuthenticationServiceRegistration.cs
+c89d29a147231ec07185a965963a40920b37134f381f9c18549983102a6add2f  Tests/Server/RelaxKonOS.Server.Tests/HostElevationWireChecks.cs
+bc4185f5a8434190ad04d37ea1d1f7098c89fdaa0ff2b558fdfa8b7f596f6cd5  Tests/Server/RelaxKonOS.Server.Tests/ProcessTerminationChecks.cs
+8d62f334c1ae7a2ba88f8c3350c90c6eff90a3dfd2945e993924ed571adad8a2  Tests/Server/RelaxKonOS.Server.Tests/PerformanceHttpResidencyChecks.cs
+b5b164b800b563e975a7379c1559d46a974de78dd0ff35ee23a82e92463d3174  Tests/Server/RelaxKonOS.Server.Tests/SessionValidChecks.cs
+f99b76c1c7891bb177135cd075331475eecc6a262918e354e9493fe30dbd13ef  RelaxKonOS.Server/Hubs/PerformanceBroadcastService.cs
+2abc7e23a841cd8ca96ca8e81f19c8a17cef4ec6cdecfbbbe5b8f84cdab22728  RelaxKonOS.Server/Hubs/PerformanceHubConnections.cs
+4fe0eb24337e954dff046163054292e994790d19dbbd77504168ef6800bd65ad  RelaxKonOS.Server/SystemPerformance/PerformanceSubscriptionRegistry.cs
+e21f753e086bdc12c8e70c2c2d0132cf58f899d899017c3ea380249c5a1ce61f  Tests/Server/RelaxKonOS.Server.Tests/PerformanceBroadcastResidencyChecks.cs
+bc10fc6364ffb6f7164a4e21bc488d115f398bb6b1a0bd40087c0076b1b8b76e  Tests/Server/RelaxKonOS.Server.Tests/PerformanceHubConnectionChecks.cs
+848eb5c9dd28cfc36a125e5c49cd2e133c6e472535337b9ed4e3c5db955e17d5  Tests/Server/RelaxKonOS.Server.Tests/PerformanceHubBudgetChecks.cs
+b81d8041d49ccb5b480273e7bea1924eb31cc443a850914296c32953444d120c  Tests/Server/RelaxKonOS.Server.Tests/PerformanceResidencyChecks.cs
+9be435fbe82b025e552b9dea3aa42ef981d2bf8eb1eec702dbdc2c187c1181ea  Tests/Server/RelaxKonOS.Server.Tests/ServerCoreChecks.Performance.cs
+8c022140c707a7330571cba7e9e4596da2d1b09d0d8938041cd73f68a70e8cd4  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+d277b74d5c76eb8045e53b551223010bb2246caf54fd9b559e694e595f388df6  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/SystemRepository.kt
+a5af61c6fa868a7cf66e75d11625e9b7fe5d23851d3e2c89ba670386a0abb37c  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/ManageViewModel.kt
+a12010c5b2bfdd813fc216ec64fbf72b1847bc0a400f95d24a1a939526b18de1  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/processes/ProcessesScreen.kt
+d885bc6ba75fd568e987b8d3fc4bda65b0b4638c5dcd21936fa64c24bce533c7  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/SystemRepositoryTest.kt
+2f3e5e1885d12cab5d593cbee36a6d66a3b72921267e0c3816fbf6d14af376fe  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/ManageViewModelTest.kt
+fc6d17f6ea17a9ab19cfffce3082550c949b1f6567b77a1f49ab13d6ef07077a  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/processes/ProcessFeedbackFlowTest.kt
+a00693d64901cc30d1ff8e1553e22cc98cb5f3e8293acba5a41aa6cc02598599  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/auth/AuthSession.kt
+d4072e9c70d3954f98aa0b64d5d2a70db044b133761edd89e8bb1fe096d7345e  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/SystemProcessWireTest.kt
+4ba240d344aff1a17d522d8acdc20e3e7f8810a941a2cbc7ec0c53ed74ad1618  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/RelaxKonHostApi.kt
+117cdb98f736178fa9c1d232a7916b0715cd2e2ba2eda5ebdcef5e815b6004ea  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+7174ecd5d7d106662b56a645ac761a6b52f825917fa1a4814c64b5861f276f6e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3c6ddab57938528cb9e623528d889062a55799d7c9bccc3f02e44dc8804b276a  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+18d4352951034c1552a60d908f7ea663b171421713ba0a42c1a3411c2a868dfb  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+21a350dca2128f8940d94f91030eb0c401af0522764e30e4c079ee69b41792cb  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+2e286331fb476c3fa06bcb3152fdcfd8fc8ecbf889235ef136be55a484a83d2a  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Release/net10.0/RelaxKonOS.ApplicationLayout.Tests.dll
+330c391d792c9df587fbcfbfc239bb1debf1f03e2395af79ea0a8a5b1cee9bc4  artifacts/1140/relaxkonos.taskmanager.roapp
+32657a8c12d746c0d33a83f7f8c5159f67173612f45e34de9b3dd929befebf7a  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+c22209fef075c9cc58094bca82477c441d8531e496caad5fa4902fa7b1d93f2b  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+7288487e2f980a4f2834be1905271d7493464ff7a2cb6c8d7c1811cd85172cd0  artifacts/1140-android.log
+f54b210559e4b516bf26904c575d253d24f0d1597d74f256af0d1669273926d5  artifacts/1140-apk.log
+0e03dad1b3f0dbc021e96995d593353b980ff80e43bdd1df1bce1518e49d39d7  artifacts/1140-desktop-fused-apps.log
+129e2b0d200e9ad2af44ff53917766981fcde24b6d1e1a30b133a1b975c07467  artifacts/1140-desktop-server-monitor.log
+739aff99b66143b230aa46c66d8db8fe025342d11ffd0ab8b56290bd9681c0e1  artifacts/1140-image.log
+67b42a5418f512456854214a15469309c477eb588478aae930cbb5d76dedc99b  artifacts/1140-instrument.log
+1c93c28edf566838bf7e9066ca31ac32b37d625252fbee99cfbd4304fc8e4e86  artifacts/1140-layout-build.log
+47ab317071e35c10b25418b9d9cb57687fbe9d20c8a41813eac6457ad10f0c29  artifacts/1140-layout.log
+c5a319eefb73a4095d067f146637ffe933bf51084774263cd64ba5e20f161003  artifacts/1140-linux-host-operation-authorization.log
+c58b2d14b63468b7ea023342a438f7438df780de333e401ecbb20383bf1e346a  artifacts/1140-linux-performance-handoff.log
+27b8f69b4f5f7d70cc2012a7d70584da971464cc5da9934fb09a7a0e195662fb  artifacts/1140-linux-performance.log
+03c66d2ee4d07af7eb37028f1ebc0cbcad2ba8818affe2cf78c39dc7ee5035ac  artifacts/1140-linux-process-termination.log
+789152c4661a402aa83de5f5490b45f64c419ee994bc225758533f10a041e03e  artifacts/1140-linux-session-valid.log
+9d865696bc2e04d963d14aa4f00f06563b9fff370d44fb013dbf984d3f8a6321  artifacts/1140-live-TaskManager.log
+ca9cb4cada78b3811f968d659075a290d9cd7178b0ba32b69a1635a144d10c6a  artifacts/1140-pack-TaskManager.log
+c230b5057ca58ba00b09f842905abb04a43a81c1784041d7cf65195d3101a03d  artifacts/1140-package-http.log
+eae8ee773d77b0faadc8d8163b58559738669879a680614da353112491929fc7  artifacts/1140-release-build.log
+1964e5e29f225f088487cd8e2c1a5ec5f24dd14f66046c06251316b2b954f752  artifacts/1140-server-build.log
+0ea2f8dd9de4440b87e2dd0118c285ab039c790874f0ba6a9e13f7e2b94cf118  artifacts/1140-unit.log
+c5a319eefb73a4095d067f146637ffe933bf51084774263cd64ba5e20f161003  artifacts/1140-win-host-operation-authorization.log
+f22313d549325245522d076a6b978a426d46887ccfd9f4850a354fbbac7a1e82  artifacts/1140-win-performance-handoff.log
+ef272f109570039e1ce701c1db14b9c5824ded40d246cf2e8dde2851ae6cac12  artifacts/1140-win-performance.log
+3862d78e3822a3c522d2c2f1812083dba2e28a1956274cb5323691fc9526713f  artifacts/1140-win-process-termination.log
+789152c4661a402aa83de5f5490b45f64c419ee994bc225758533f10a041e03e  artifacts/1140-win-session-valid.log
+
+1140-android.log 2027-01-02T10:42:07.497500+08:00
+BUILD SUCCESSFUL in 6s
+
+1140-apk.log 2027-01-02T10:42:12.980167+08:00
+BUILD SUCCESSFUL in 5s
+
+1140-desktop-fused-apps.log 2027-01-02T10:49:01.659253+08:00
+PASS: 14 fused application views in 3 recipes, themes, languages and widths; Git picker transitions and detached bindings.
+Editor draft state checks passed.
+
+1140-desktop-server-monitor.log 2027-01-02T10:48:08.826802+08:00
+PASS: Server Monitor clock rollback, outage gaps and manual timeline reset.
+PASS: Server Monitor pause gaps, replay and manual samples.
+PASS: Server Monitor device filtering, refresh, permission loss and recovery.
+PASS: Server Monitor clears on replacement and ignores delayed samples.
+PASS: Media lease creation, late responses and revocation stay bound to the original server.
+Server monitoring permission, sampling bounds and connection isolation passed.
+Server process permission, administrator probe and termination connection isolation passed.
+PASS Task Manager observer read, controller-only termination, revision at elevation, bearer and reply, stream retirement, icon recheck and 401 single DELETE.
+
+1140-image.log 2027-01-02T10:34:07.526459+08:00
+sha256:8d665550371589d1686ff11f2fa1e71758b20808cecff61eb255532937d1aba9
+
+1140-instrument.log 2027-01-02T10:43:02.291027+08:00
+INSTRUMENTATION_STATUS: test=narrowLargeFontKeepsDetailsTerminationAndReturnReachable
+INSTRUMENTATION_STATUS: test=clearingFilterReloadsTheBrowsedPageAndRestoresItsScrollWithoutSelecting
+INSTRUMENTATION_STATUS: test=deniedReadRemovesOldFactsAndDoesNotShowAnEmptySearch
+INSTRUMENTATION_STATUS: test=sameInstanceMetricsRefreshRetainsVisibleSummaryAndConfirmSendsOnce
+INSTRUMENTATION_STATUS: test=splitKeyboardCloseReturnsToTheOriginatingProcess
+INSTRUMENTATION_STATUS: test=sameAccountReloginClearsOldConfirmationAndFactsWithoutSending
+INSTRUMENTATION_STATUS: test=retryReadsTheFailedPageAndAnEmptySnapshotDoesNotReload
+INSTRUMENTATION_STATUS: test=backAndEscapeCollapseSearchBeforeLeavingProcesses
+INSTRUMENTATION_STATUS: test=backDuringSearchRestoresListAndIgnoresLateEmptyResult
+INSTRUMENTATION_STATUS: test=unknownTerminationFeedbackRetryOnlyReadsAndDoesNotRepeatTheWrite
+INSTRUMENTATION_STATUS: test=listOpensDetailsAndCancellingTerminationReturnsWithoutWriting
+INSTRUMENTATION_STATUS: test=filteredEmptyResultNamesTheAppliedQueryAndClearsOnlyOnce
+INSTRUMENTATION_STATUS: test=closingSearchDropsDraftAndOnlyReloadsAppliedFilters
+INSTRUMENTATION_STATUS: test=compactKeyboardEscapeReturnsToTheSameProcess
+INSTRUMENTATION_STATUS: test=changedQuerySupersedesAReadButRepeatedSubmitDoesNotRestartIt
+INSTRUMENTATION_STATUS: test=refreshedMissingOrReusedProcessWithdrawsVisibleConfirmationWithoutSending
+INSTRUMENTATION_STATUS: test=observerCanInspectButCannotEnableAdministratorOrTerminate
+INSTRUMENTATION_STATUS: test=clearingSearchCorrectsAShrunkenPageAndForgetsItAfterSorting
+INSTRUMENTATION_STATUS: test=shrinkingResultKeepsTheLastSnapshotUntilCorrectedPageSucceeds
+INSTRUMENTATION_STATUS: test=keyboardSearchOpensRefocusesAndClearsFromTheToolbar
+INSTRUMENTATION_STATUS: test=sameAccountReloginClosesSearchAndSortWithoutApplyingTheDraft
+INSTRUMENTATION_STATUS: test=compactPagerOnlyAppearsForMultiplePagesOutsideDetails
+INSTRUMENTATION_STATUS: test=failedRefreshWithdrawsConfirmationAndBlocksOldDetailsUntilRetry
+INSTRUMENTATION_STATUS: test=returningFromProcessDetailsKeepsTheScrolledListPosition
+INSTRUMENTATION_STATUS: test=readExceptionCanRetryWithoutExposingPrivateDetailsOrEndingAProcess
+INSTRUMENTATION_STATUS: test=splitProcessDetailsStartAtTopAndHeaderBackLeavesWorkspace
+Time: 47.262
+OK (26 tests)
+INSTRUMENTATION_CODE: -1
+
+1140-layout-build.log 2027-01-02T10:47:40.789358+08:00
+    32 个警告
+    0 个错误
+
+1140-layout.log 2027-01-02T10:47:55.605581+08:00
+PASS: Task Manager inspects retained samples, gaps, rates and live rollovers.
+PASS: Task Manager leaves gaps in the rendered trend and preserves valid zero readings.
+PASS: Task Manager distinguishes duplicate resource names and preserves selection by ID.
+PASS: Task Manager control handoff during confirmation blocks termination and administrator mode, keeps refresh.
+PASS: 100-row process refresh preserves stable rows, focus and sorting, and clears reused PID selection.
+PASS: Session invalidation removes process data, blocks controls and ignores late pages and monitoring errors.
+PASS: Task Manager commands and content at en-US, Light.
+PASS: Task Manager commands and content at en-US, Dark.
+PASS: Task Manager commands and content at zh-CN, Light.
+PASS: Task Manager commands and content at zh-CN, Dark.
+PASS: Task Manager commands and content at ja-JP, Light.
+PASS: Task Manager commands and content at ja-JP, Dark.
+
+1140-linux-host-operation-authorization.log 2027-01-02T10:46:52.567207+08:00
+Host operation authorization checks passed.
+Host file authorization source checks passed.
+PASS critical suppression grant binds the reviewed alert, version, expiry and UTF-8 reason.
+PASS process DELETE rejects PID-only, missing mode, zero time, force field and force query; current contract dispatched once.
+PASS process response withheld after workspace revocation during query.
+PASS process controller handoff preserves ordinary read, blocks privileged query, icon and both termination modes.
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1140-linux-performance-handoff.log 2027-01-02T10:47:07.185224+08:00
+PASS two live SignalR connections, revoked observer disconnected, reconnect 403, peer advanced and last unsubscribe removed sample demand.
+
+1140-linux-performance.log 2027-01-02T10:47:29.693306+08:00
+PASS HTTP RESIDENCY 1: Wrapped info and history endpoints retain their exact successful response metadata
+PASS HTTP RESIDENCY 2: Actual Results.Ok JSON writes execute while a real coordinator lease is held
+PASS HTTP RESIDENCY 3: Successful JSON execution releases protection and restores the original request token
+PASS HTTP RESIDENCY 4: Actual Results.File byte transfer executes under work protection without changing content
+PASS HTTP RESIDENCY 5: File completion releases its lease and restores the caller token
+PASS HTTP RESIDENCY 6: An unfinished response execution owns its actual work lease
+PASS HTTP RESIDENCY 7: Client cancellation signals the response but cannot detach a non-cooperative result Task
+PASS HTTP RESIDENCY 8: Actual cancelled response completion returns protection and restores the original token
+PASS HTTP RESIDENCY 9: Coordinator stop signals the response token and waits for the real unfinished execution
+PASS HTTP RESIDENCY 10: Coordinator drain follows actual response completion rather than cancellation notification
+PASS HTTP RESIDENCY 11: Closed coordinator refuses response execution without invoking the inner result
+PASS HTTP RESIDENCY 12: Response failure propagates while returning its lease and restoring the original request token
+PASS HTTP RESIDENCY 13: Precancelled response performs neither lease admission nor inner execution
+PASS HTTP RESIDENCY 14: Actual process endpoint rejects insufficient elevation before business or response lease admission
+PASS HTTP RESIDENCY 15: Response admission failure after a termination receipt cannot replay the actual endpoint business operation
+PASS HUB CONNECTION 1: Actual Hub connect holds continuous protection before subscribing without starting collection
+PASS HUB CONNECTION 2: Repeated Hub subscribe is idempotent and retains the single connection lease
+PASS HUB CONNECTION 3: Unsubscribe removes membership and demand while connected lifetime remains protected
+PASS HUB CONNECTION 4: Actual Hub disconnect cleans up membership exactly once and returns its continuous lease
+PASS HUB CONNECTION 5: Duplicate connection identity cannot replace or leak the original protected owner
+PASS HUB CONNECTION 6: Original connection remains removable after rejected duplicate admission
+PASS HUB CONNECTION 7: Precancelled connection creates neither membership nor lasting work
+PASS HUB CONNECTION 8: Distinct connections independently hold leases and one unsubscribe cannot end another connection's demand
+PASS HUB CONNECTION 9: Completed disconnect removes its entry so the same identity can connect again with fresh protection
+PASS HUB CONNECTION 10: Disconnect aborts connection but cannot detach an unfinished Add task
+PASS HUB CONNECTION 11: Late Add cannot resurrect demand and is removed before its connection lease ends
+PASS HUB CONNECTION 12: Host stop withdraws demand but preserves protection while real group cleanup is unfinished
+PASS HUB CONNECTION 13: Closed owner rejects new connection admission without replacing in-flight protection
+PASS HUB CONNECTION 14: Completed group cleanup drains host owner without replaying Remove
+PASS HUB CONNECTION 15: Coordinator stop aborts a subscribed connection and waits for its actual cleanup
+PASS HUB CONNECTION 16: Coordinator drain completes only after connection cleanup and demand withdrawal
+PASS HUB CONNECTION 17: Closed coordinator rejects connections without unprotected fallback
+PASS HUB CONNECTION 18: Coordinator stopping cannot cancel or detach an already-started explicit Remove task
+PASS HUB CONNECTION 19: Started Remove finishes once before connection drain without a second cleanup Remove
+PASS HUB CONNECTION 20: Connection-aborted token cleans up without relying on a later Hub callback
+PASS HUB CONNECTION 21: Failed Add is not replayed; final cleanup removes possible membership before releasing protection
+PASS HUB CONNECTION 22: Unknown Remove outcome withdraws demand while retaining fault responsibility and its lease without replay
+PASS HUB CONNECTION 23: Stop reports retained cleanup failure and does not falsely release or retry it
+PASS HUB CONNECTION 24: Final disconnect Remove failure retains its lease and fault while withdrawing sampling demand
+PASS HUB CONNECTION 25: Stop surfaces failed final disconnect cleanup without replaying the unknown Remove
+PASS BROADCAST RESIDENCY 1: Only authorized performance subscribers receive a sample after revocation and lookup failure
+PASS BROADCAST RESIDENCY 2: Resubscription cannot reuse a pending sample authorization
+PASS BROADCAST RESIDENCY 3: Idle broadcast takes no lease and performs no send
+PASS BROADCAST RESIDENCY 4: Actual typed Hub send holds a real coordinator work lease
+PASS BROADCAST RESIDENCY 5: Queued snapshots do not acquire work leases or start parallel sends
+PASS BROADCAST RESIDENCY 6: Four-slot DropOldest queue preserves only the four newest waiting snapshots
+PASS BROADCAST RESIDENCY 7: Completed broadcast stop unsubscribes and holds no work protection
+PASS BROADCAST RESIDENCY 8: Stopped broadcast does not accept later sampler events
+PASS BROADCAST RESIDENCY 9: Coordinator shutdown waits for an unfinished non-cooperative typed send
+PASS BROADCAST RESIDENCY 10: Stop wait timeout cannot detach the actual send or release its lease
+PASS BROADCAST RESIDENCY 11: Actual send completion precedes drain, unsubscribe and zero leases without sending queued shutdown data
+PASS BROADCAST RESIDENCY 12: Completed shutdown clears all queued snapshot references
+PASS BROADCAST RESIDENCY 13: Closed coordinator refuses broadcast send without unprotected fallback and removes the handler
+PASS BROADCAST RESIDENCY 14: Synchronous disposal closes reception but retains an unfinished send's protection
+PASS BROADCAST RESIDENCY 15: Disposed broadcaster finishes its real send and releases its event ownership
+PASS BROADCAST RESIDENCY 16: Failed typed send returns protection without replaying or sending queued snapshots
+PASS BROADCAST RESIDENCY 17: Send failure unsubscribes and clears queued snapshot references before completion
+Performance sampler checks passed.
+
+1140-linux-process-termination.log 2027-01-02T10:46:59.527894+08:00
+PASS PROCESS RESIDENCY 1: Administrator snapshot uses real protection through materialization and returns its lease
+PASS PROCESS RESIDENCY 2: A cached query still acquires work protection without making another Helper call
+PASS PROCESS RESIDENCY 3: Coordinator rejection cannot bypass admission through a previously cached snapshot
+PASS PROCESS RESIDENCY 4: Owner shutdown drops cached snapshots and CPU baselines without invalidating caller-owned materialized results
+PASS PROCESS RESIDENCY 5: Waiting for the existing snapshot gate is also covered by a real lease
+PASS PROCESS RESIDENCY 6: Cancelling a cache-gate waiter returns only its own lease without starting a second collection
+PASS PROCESS RESIDENCY 7: Snapshot transport keeps the original request cancellation token and a real work lease
+PASS PROCESS RESIDENCY 8: Owner and coordinator cannot finish while a cancelled request still owns an unfinished transport task
+PASS PROCESS RESIDENCY 9: Closed owner rejects new queries without invoking Helper
+PASS PROCESS RESIDENCY 10: Cancelling stop wait cannot release a still-running query lease
+PASS PROCESS RESIDENCY 11: Cancelled snapshot never populates cache and actual completion precedes final cleanup
+PASS PROCESS RESIDENCY 12: Termination retains exact PID/start time and original cancellation semantics under a real lease
+PASS PROCESS RESIDENCY 13: Cancellation and shutdown cannot discard an unfinished termination task or its protection
+PASS PROCESS RESIDENCY 14: Unverified termination receipt is preserved instead of fabricated success or automatic replay
+PASS PROCESS RESIDENCY 15: Termination is issued once and the lease ends only after receipt and cache invalidation
+PASS PROCESS RESIDENCY 16: Ordinary termination uses only its existing control port and receives the same module protection
+PASS PROCESS RESIDENCY 17: Ordinary permission failure still requests elevation without secretly invoking Helper
+PASS PROCESS RESIDENCY 18: Invalid termination identity is rejected before lease or external execution
+PASS PROCESS RESIDENCY 19: Failed coordinator admission cannot perform either termination path
+PASS PROCESS 1: Linux status fixture accepts tab-separated UID and threads
+PASS PROCESS 2: Linux status fixture accepts space-separated fields
+PASS PROCESS 3: Missing or malformed Linux owner remains unknown
+PASS PROCESS 4: Nonpositive PID rejected without an OS action
+PASS PROCESS 5: Missing instance time rejected without an OS action
+PASS PROCESS 6: Cancellation rejected before opening or terminating a process
+PASS PROCESS 7: Current request retains all timestamp ticks
+PASS PROCESS 8: Current unsuccessful receipt retains permission and problem facts
+PASS PROCESS 9: Isolated test child reached its wait state
+PASS PROCESS 10: Wrong start time cannot terminate the test child
+PASS PROCESS 11: Confirmed test child instance is terminated and exit observed
+PASS PROCESS 12: Already exited instance never returns fabricated success
+Process termination checks passed: 12.
+
+1140-linux-session-valid.log 2027-01-02T10:46:54.083070+08:00
+PASS sessionValid: workspace control alone cannot suppress a critical incident
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: live workspace can subscribe to guardian logs
+PASS sessionValid: handed-over device can still observe but cannot control
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: expired workspace controller lease
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS alert delivery checks live workspace, observer role, takeover, cancellation, disconnect, logout, no resurrection and security version.
+PASS process response withheld after workspace revocation during query.
+PASS process controller handoff preserves ordinary read, blocks privileged query, icon and both termination modes.
+
+1140-live-TaskManager.log 2027-01-02T10:49:26.727273+08:00
+relaxkonos.taskmanager: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1140-pack-TaskManager.log 2027-01-02T10:49:18.268522+08:00
+relaxkonos.taskmanager.roapp
+
+1140-package-http.log 2027-01-02T10:49:39.144406+08:00
+WebSocket upgrade 101 count=1
+PASS installed Task Manager observer received a later live sample over SignalR.
+Installed Task Manager received host samples and handled process search over loopback HTTP.
+relaxkonos.taskmanager: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1140-release-build.log 2027-01-02T10:48:04.818812+08:00
+    113 个警告
+    0 个错误
+
+1140-server-build.log 2027-01-02T10:46:49.534793+08:00
+    24 个警告
+    0 个错误
+
+1140-unit.log 2027-01-02T10:49:48.180254+08:00
+273 suites, 2223 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.SystemProcessWireTest 3 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.data.SystemRepositoryTest 9 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.manage.ManageViewModelTest 7 tests, 0 skipped, 0 errors, 0 failures
+
+1140-win-host-operation-authorization.log 2027-01-02T10:46:51.770463+08:00
+Host operation authorization checks passed.
+Host file authorization source checks passed.
+PASS critical suppression grant binds the reviewed alert, version, expiry and UTF-8 reason.
+PASS process DELETE rejects PID-only, missing mode, zero time, force field and force query; current contract dispatched once.
+PASS process response withheld after workspace revocation during query.
+PASS process controller handoff preserves ordinary read, blocks privileged query, icon and both termination modes.
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1140-win-performance-handoff.log 2027-01-02T10:47:03.296307+08:00
+PASS two live SignalR connections, revoked observer disconnected, reconnect 403, peer advanced and last unsubscribe removed sample demand.
+
+1140-win-performance.log 2027-01-02T10:47:19.486254+08:00
+PASS HTTP RESIDENCY 1: Wrapped info and history endpoints retain their exact successful response metadata
+PASS HTTP RESIDENCY 2: Actual Results.Ok JSON writes execute while a real coordinator lease is held
+PASS HTTP RESIDENCY 3: Successful JSON execution releases protection and restores the original request token
+PASS HTTP RESIDENCY 4: Actual Results.File byte transfer executes under work protection without changing content
+PASS HTTP RESIDENCY 5: File completion releases its lease and restores the caller token
+PASS HTTP RESIDENCY 6: An unfinished response execution owns its actual work lease
+PASS HTTP RESIDENCY 7: Client cancellation signals the response but cannot detach a non-cooperative result Task
+PASS HTTP RESIDENCY 8: Actual cancelled response completion returns protection and restores the original token
+PASS HTTP RESIDENCY 9: Coordinator stop signals the response token and waits for the real unfinished execution
+PASS HTTP RESIDENCY 10: Coordinator drain follows actual response completion rather than cancellation notification
+PASS HTTP RESIDENCY 11: Closed coordinator refuses response execution without invoking the inner result
+PASS HTTP RESIDENCY 12: Response failure propagates while returning its lease and restoring the original request token
+PASS HTTP RESIDENCY 13: Precancelled response performs neither lease admission nor inner execution
+PASS HTTP RESIDENCY 14: Actual process endpoint rejects insufficient elevation before business or response lease admission
+PASS HTTP RESIDENCY 15: Response admission failure after a termination receipt cannot replay the actual endpoint business operation
+PASS HUB CONNECTION 1: Actual Hub connect holds continuous protection before subscribing without starting collection
+PASS HUB CONNECTION 2: Repeated Hub subscribe is idempotent and retains the single connection lease
+PASS HUB CONNECTION 3: Unsubscribe removes membership and demand while connected lifetime remains protected
+PASS HUB CONNECTION 4: Actual Hub disconnect cleans up membership exactly once and returns its continuous lease
+PASS HUB CONNECTION 5: Duplicate connection identity cannot replace or leak the original protected owner
+PASS HUB CONNECTION 6: Original connection remains removable after rejected duplicate admission
+PASS HUB CONNECTION 7: Precancelled connection creates neither membership nor lasting work
+PASS HUB CONNECTION 8: Distinct connections independently hold leases and one unsubscribe cannot end another connection's demand
+PASS HUB CONNECTION 9: Completed disconnect removes its entry so the same identity can connect again with fresh protection
+PASS HUB CONNECTION 10: Disconnect aborts connection but cannot detach an unfinished Add task
+PASS HUB CONNECTION 11: Late Add cannot resurrect demand and is removed before its connection lease ends
+PASS HUB CONNECTION 12: Host stop withdraws demand but preserves protection while real group cleanup is unfinished
+PASS HUB CONNECTION 13: Closed owner rejects new connection admission without replacing in-flight protection
+PASS HUB CONNECTION 14: Completed group cleanup drains host owner without replaying Remove
+PASS HUB CONNECTION 15: Coordinator stop aborts a subscribed connection and waits for its actual cleanup
+PASS HUB CONNECTION 16: Coordinator drain completes only after connection cleanup and demand withdrawal
+PASS HUB CONNECTION 17: Closed coordinator rejects connections without unprotected fallback
+PASS HUB CONNECTION 18: Coordinator stopping cannot cancel or detach an already-started explicit Remove task
+PASS HUB CONNECTION 19: Started Remove finishes once before connection drain without a second cleanup Remove
+PASS HUB CONNECTION 20: Connection-aborted token cleans up without relying on a later Hub callback
+PASS HUB CONNECTION 21: Failed Add is not replayed; final cleanup removes possible membership before releasing protection
+PASS HUB CONNECTION 22: Unknown Remove outcome withdraws demand while retaining fault responsibility and its lease without replay
+PASS HUB CONNECTION 23: Stop reports retained cleanup failure and does not falsely release or retry it
+PASS HUB CONNECTION 24: Final disconnect Remove failure retains its lease and fault while withdrawing sampling demand
+PASS HUB CONNECTION 25: Stop surfaces failed final disconnect cleanup without replaying the unknown Remove
+PASS BROADCAST RESIDENCY 1: Only authorized performance subscribers receive a sample after revocation and lookup failure
+PASS BROADCAST RESIDENCY 2: Resubscription cannot reuse a pending sample authorization
+PASS BROADCAST RESIDENCY 3: Idle broadcast takes no lease and performs no send
+PASS BROADCAST RESIDENCY 4: Actual typed Hub send holds a real coordinator work lease
+PASS BROADCAST RESIDENCY 5: Queued snapshots do not acquire work leases or start parallel sends
+PASS BROADCAST RESIDENCY 6: Four-slot DropOldest queue preserves only the four newest waiting snapshots
+PASS BROADCAST RESIDENCY 7: Completed broadcast stop unsubscribes and holds no work protection
+PASS BROADCAST RESIDENCY 8: Stopped broadcast does not accept later sampler events
+PASS BROADCAST RESIDENCY 9: Coordinator shutdown waits for an unfinished non-cooperative typed send
+PASS BROADCAST RESIDENCY 10: Stop wait timeout cannot detach the actual send or release its lease
+PASS BROADCAST RESIDENCY 11: Actual send completion precedes drain, unsubscribe and zero leases without sending queued shutdown data
+PASS BROADCAST RESIDENCY 12: Completed shutdown clears all queued snapshot references
+PASS BROADCAST RESIDENCY 13: Closed coordinator refuses broadcast send without unprotected fallback and removes the handler
+PASS BROADCAST RESIDENCY 14: Synchronous disposal closes reception but retains an unfinished send's protection
+PASS BROADCAST RESIDENCY 15: Disposed broadcaster finishes its real send and releases its event ownership
+PASS BROADCAST RESIDENCY 16: Failed typed send returns protection without replaying or sending queued snapshots
+PASS BROADCAST RESIDENCY 17: Send failure unsubscribes and clears queued snapshot references before completion
+Performance sampler checks passed.
+
+1140-win-process-termination.log 2027-01-02T10:46:58.341754+08:00
+PASS PROCESS RESIDENCY 1: Administrator snapshot uses real protection through materialization and returns its lease
+PASS PROCESS RESIDENCY 2: A cached query still acquires work protection without making another Helper call
+PASS PROCESS RESIDENCY 3: Coordinator rejection cannot bypass admission through a previously cached snapshot
+PASS PROCESS RESIDENCY 4: Owner shutdown drops cached snapshots and CPU baselines without invalidating caller-owned materialized results
+PASS PROCESS RESIDENCY 5: Waiting for the existing snapshot gate is also covered by a real lease
+PASS PROCESS RESIDENCY 6: Cancelling a cache-gate waiter returns only its own lease without starting a second collection
+PASS PROCESS RESIDENCY 7: Snapshot transport keeps the original request cancellation token and a real work lease
+PASS PROCESS RESIDENCY 8: Owner and coordinator cannot finish while a cancelled request still owns an unfinished transport task
+PASS PROCESS RESIDENCY 9: Closed owner rejects new queries without invoking Helper
+PASS PROCESS RESIDENCY 10: Cancelling stop wait cannot release a still-running query lease
+PASS PROCESS RESIDENCY 11: Cancelled snapshot never populates cache and actual completion precedes final cleanup
+PASS PROCESS RESIDENCY 12: Termination retains exact PID/start time and original cancellation semantics under a real lease
+PASS PROCESS RESIDENCY 13: Cancellation and shutdown cannot discard an unfinished termination task or its protection
+PASS PROCESS RESIDENCY 14: Unverified termination receipt is preserved instead of fabricated success or automatic replay
+PASS PROCESS RESIDENCY 15: Termination is issued once and the lease ends only after receipt and cache invalidation
+PASS PROCESS RESIDENCY 16: Ordinary termination uses only its existing control port and receives the same module protection
+PASS PROCESS RESIDENCY 17: Ordinary permission failure still requests elevation without secretly invoking Helper
+PASS PROCESS RESIDENCY 18: Invalid termination identity is rejected before lease or external execution
+PASS PROCESS RESIDENCY 19: Failed coordinator admission cannot perform either termination path
+PASS PROCESS 1: Linux status fixture accepts tab-separated UID and threads
+PASS PROCESS 2: Linux status fixture accepts space-separated fields
+PASS PROCESS 3: Missing or malformed Linux owner remains unknown
+PASS PROCESS 4: Nonpositive PID rejected without an OS action
+PASS PROCESS 5: Missing instance time rejected without an OS action
+PASS PROCESS 6: Cancellation rejected before opening or terminating a process
+PASS PROCESS 7: Current request retains all timestamp ticks
+PASS PROCESS 8: Current unsuccessful receipt retains permission and problem facts
+PASS PROCESS 9: Windows helper snapshot contains the current instance and Toolhelp parent metadata
+PASS PROCESS 10: Windows token owner resolves to a nonempty account
+PASS PROCESS 11: An entirely failed enumeration reports its cause instead of an empty successful snapshot
+PASS PROCESS 12: Windows icon lookup rejects a different process instance
+PASS PROCESS 13: Windows confirmed instance icon is encoded as PNG
+PASS PROCESS 14: Real Windows icon payload belongs to this provider's instance cache
+PASS PROCESS 15: Disposed real icon provider clears retained payload and does not resume caching
+PASS PROCESS 16: Windows User ordinary list works without the helper
+PASS PROCESS 17: Windows User ordinary icons and termination use the service account
+PASS PROCESS 18: Windows User administrator mode consumes the helper snapshot
+PASS PROCESS 19: Windows User administrator query, icon and termination use dedicated helper operations
+PASS PROCESS 20: Unavailable helper reports failure instead of a successful empty or partial list
+PASS PROCESS 21: Ordinary cache remains available when the administrator helper fails
+PASS PROCESS 22: Inconsistent helper snapshot is rejected rather than cached
+PASS PROCESS 23: Empty full-host helper snapshot is rejected rather than displayed as zero processes
+PASS PROCESS 24: Windows System ordinary list works without the helper
+PASS PROCESS 25: Windows System ordinary icons and termination use the service account
+PASS PROCESS 26: Windows System administrator mode consumes the helper snapshot
+PASS PROCESS 27: Windows System administrator query, icon and termination use dedicated helper operations
+PASS PROCESS 28: Unavailable helper reports failure instead of a successful empty or partial list
+PASS PROCESS 29: Ordinary cache remains available when the administrator helper fails
+PASS PROCESS 30: Inconsistent helper snapshot is rejected rather than cached
+PASS PROCESS 31: Empty full-host helper snapshot is rejected rather than displayed as zero processes
+PASS PROCESS 32: Windows User HTTP ordinary process query returns live rows without helper access
+PASS PROCESS 33: Windows User HTTP administrator query returns helper measurements through the actual sampler
+PASS PROCESS 34: Isolated test child reached its wait state
+PASS PROCESS 35: Wrong start time cannot terminate the test child
+PASS PROCESS 36: Confirmed test child instance is terminated and exit observed
+PASS PROCESS 37: Already exited instance never returns fabricated success
+Process termination checks passed: 37.
+
+1140-win-session-valid.log 2027-01-02T10:46:53.295548+08:00
+PASS sessionValid: workspace control alone cannot suppress a critical incident
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: live workspace can subscribe to guardian logs
+PASS sessionValid: handed-over device can still observe but cannot control
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: expired workspace controller lease
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS alert delivery checks live workspace, observer role, takeover, cancellation, disconnect, logout, no resurrection and security version.
+PASS process response withheld after workspace revocation during query.
+PASS process controller handoff preserves ordinary read, blocks privileged query, icon and both termination modes.

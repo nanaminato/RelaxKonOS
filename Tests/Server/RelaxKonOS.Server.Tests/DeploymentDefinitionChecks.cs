@@ -189,6 +189,16 @@ internal static class DeploymentDefinitionChecks
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
         using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Forbidden, "Read permission must not grant definition edits.");
         http.DefaultRequestHeaders.Remove("X-Test-Role"); http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        foreach (var mismatchHeader in new[] { "X-Ambiguous-Subject", "X-Swapped-Device", "X-Swapped-Workspace" })
+        {
+            http.DefaultRequestHeaders.Add(mismatchHeader, "1");
+            using var deniedRead = await http.GetAsync(route);
+            using var deniedWrite = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default);
+            http.DefaultRequestHeaders.Remove(mismatchHeader);
+            Check(deniedRead.StatusCode == HttpStatusCode.Forbidden && deniedWrite.StatusCode == HttpStatusCode.Forbidden,
+                "Deployment read or mutation accepted a mismatched login: " + mismatchHeader);
+        }
+        Console.WriteLine("PASS deployment reads and mutations denied for conflicting subject, swapped device or workspace.");
         foreach (var role in new[] { "reader", "controller" })
         {
             http.DefaultRequestHeaders.Remove("X-Test-Role");

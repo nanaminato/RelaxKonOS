@@ -150,8 +150,15 @@ internal static partial class JointDeploymentAcceptance
     internal static void AddNativeObservationFixture(IServiceCollection services)
     {
         var accounts = new RelaxKonOS.Server.Storage.InMemoryUserRepository();
+        var sessions = new RelaxKonOS.Server.Storage.InMemorySessionRepository();
         foreach (var user in new[] { ModuleTestAuthentication.Admin, ModuleTestAuthentication.Observer })
+        {
             accounts.Add(new() { Id = Guid.Parse(user), SecurityVersion = 1 });
+            sessions.Add(new() { Id = ModuleTestAuthentication.Login(user), UserId = Guid.Parse(user),
+                WorkspaceId = ModuleTestAuthentication.Workspace, DeviceId = ModuleTestAuthentication.Device,
+                Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active, AuthenticationMethod = "system" });
+        }
+        services.AddSingleton<RelaxKonOS.Server.Storage.ISessionRepository>(sessions);
         services.AddSingleton<RelaxKonOS.Server.Storage.IUserRepository>(accounts);
         services.AddSingleton<RelaxKonOS.Server.Identity.SessionValidityService>();
         services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver, NoNativeUserExecution>();

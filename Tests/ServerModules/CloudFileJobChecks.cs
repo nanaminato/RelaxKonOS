@@ -26,7 +26,7 @@ internal static class CloudFileJobChecks
         var key = owner.ToString();
         async Task RunAsync(FileOperationKind kind, FileOperationItem item, string? reference)
         {
-            var work = jobs.Start(key, principal, new(Guid.NewGuid(), kind, [item], Cloud: new(connection, reference, Directory: true)));
+            var work = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), kind, [item], Cloud: new(connection, reference, Directory: true)));
             while (true)
             {
                 var result = jobs.Get(key, work.Id);
@@ -86,7 +86,7 @@ internal static class CloudFileJobChecks
 
         var serverDirectory = Directory.CreateDirectory(Path.Combine(root, "server-files")).FullName;
         var destination = Path.Combine(serverDirectory, "download.txt");
-        var download = jobs.Start(key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
+        var download = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
             [new("space name.txt", destination)], Cloud: new(connection, reference)));
         var downloaded = await Finish(download.Id);
         check(downloaded.State == FileOperationState.Completed && File.Exists(destination)
@@ -96,45 +96,53 @@ internal static class CloudFileJobChecks
 
         var retryDestination = Path.Combine(serverDirectory, "retry.txt");
         rejectDownload(true);
-        var retry = jobs.Start(key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
+        var retry = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
             [new("space name.txt", retryDestination)], Cloud: new(connection, reference)));
         var credentials = (await Wait(retry.Id, result => result.Issue is not null)).Issue
             ?? throw new InvalidOperationException("Missing cloud credential issue.");
         check(credentials.Code == CloudStorageApi.CredentialsRejected && !File.Exists(retryDestination),
             "cloud job waits for credential recovery before writing the destination");
         rejectDownload(false);
-        jobs.Decide(key, retry.Id, new(credentials.Id, FileOperationDecision.Retry));
+        try
+        {
+            jobs.Decide(kind => kind != FileOperationKind.CloudDownload, key, retry.Id, new(credentials.Id, FileOperationDecision.Retry));
+            throw new InvalidOperationException("Reduced permission resumed a cloud download.");
+        }
+        catch (UnauthorizedAccessException) { }
+        check(jobs.Get(key, retry.Id).Issue?.Id == credentials.Id && !File.Exists(retryDestination),
+            "cloud job rechecks its original operation before accepting a retry");
+        jobs.Decide(static _ => true, key, retry.Id, new(credentials.Id, FileOperationDecision.Retry));
         check((await Finish(retry.Id)).State == FileOperationState.Completed && File.ReadAllText(retryDestination) == "file-content",
             "cloud job retries the same connection after credential recovery");
 
         await File.WriteAllTextAsync(destination, "existing", timeout.Token);
-        var replace = jobs.Start(key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
+        var replace = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
             [new("space name.txt", destination)], Cloud: new(connection, reference)));
         var issue = (await Wait(replace.Id, result => result.Issue is not null)).Issue
             ?? throw new InvalidOperationException("Missing cloud download conflict.");
         check(issue.Choices.Contains(FileOperationDecision.Replace) && File.ReadAllText(destination) == "existing",
             "Cloud download waits for the existing file-operation conflict decision");
-        jobs.Decide(key, replace.Id, new(issue.Id, FileOperationDecision.Replace));
+        jobs.Decide(static _ => true, key, replace.Id, new(issue.Id, FileOperationDecision.Replace));
         check((await Finish(replace.Id)).State == FileOperationState.Completed && File.ReadAllText(destination) == "file-content",
             "Cloud download publishes staged data after an explicit replace");
 
-        var cancel = jobs.Start(key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
+        var cancel = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
             [new("space name.txt", destination)], Cloud: new(connection, reference)));
         await Wait(cancel.Id, result => result.Issue is not null);
-        jobs.Cancel(key, cancel.Id);
+        jobs.Cancel(static _ => true, key, cancel.Id);
         check((await Finish(cancel.Id)).State == FileOperationState.Cancelled && File.ReadAllText(destination) == "file-content"
             && !Directory.EnumerateFiles(serverDirectory, "*.rkup").Any(),
             "Cancelling a cloud download preserves the existing destination and leaves no staging file");
 
         var source = Path.Combine(serverDirectory, "new.txt");
         await File.WriteAllTextAsync(source, "new", timeout.Token);
-        var upload = jobs.Start(key, principal, new(Guid.NewGuid(), FileOperationKind.CloudUpload,
+        var upload = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), FileOperationKind.CloudUpload,
             [new(source)], Cloud: new(connection, null)));
         issue = (await Wait(upload.Id, result => result.Issue is not null)).Issue
             ?? throw new InvalidOperationException("Missing cloud upload conflict.");
         check(issue.Code == "conflict" && issue.Choices.Contains(FileOperationDecision.Replace),
             "Cloud upload offers an explicit replacement after a create-only conflict");
-        jobs.Decide(key, upload.Id, new(issue.Id, FileOperationDecision.KeepBoth));
+        jobs.Decide(static _ => true, key, upload.Id, new(issue.Id, FileOperationDecision.KeepBoth));
         var uploaded = await Finish(upload.Id);
         check(uploaded.State == FileOperationState.Completed && uploaded.CompletedSources.SequenceEqual([source]),
             $"Cloud upload publishes Server bytes under the generated sibling name ({uploaded.State}: {uploaded.Issue?.Message})");
@@ -142,14 +150,14 @@ internal static class CloudFileJobChecks
         var tree = Directory.CreateDirectory(Path.Combine(serverDirectory, "tree-upload")).FullName;
         Directory.CreateDirectory(Path.Combine(tree, "empty"));
         await File.WriteAllTextAsync(Path.Combine(tree, "payload.txt"), "new", timeout.Token);
-        var treeUpload = jobs.Start(key, principal, new(Guid.NewGuid(), FileOperationKind.CloudUpload,
+        var treeUpload = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), FileOperationKind.CloudUpload,
             [new(tree)], Cloud: new(connection, null, Directory: true)));
         var uploadedTree = await Wait(treeUpload.Id, result => result.Issue is not null);
         check(uploadedTree.State == FileOperationState.Completed && uploadedTree.CompletedSources.SequenceEqual([tree]),
             $"Cloud upload copies a directory and its empty child ({uploadedTree.State}: {uploadedTree.Issue?.Message})");
 
         var treeReference = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("tree-download/")).TrimEnd('=');
-        var treeDownload = jobs.Start(key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
+        var treeDownload = jobs.Start(static _ => true, key, principal, new(Guid.NewGuid(), FileOperationKind.CloudDownload,
             [new("tree-download", serverDirectory)], Cloud: new(connection, treeReference, Directory: true)));
         var downloadedTree = await Wait(treeDownload.Id, result => result.Issue is not null);
         var treeDestination = Path.Combine(serverDirectory, "tree-download");

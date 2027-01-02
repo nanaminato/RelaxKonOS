@@ -97,11 +97,14 @@ internal static partial class NginxNativeChecks
     }
 
     private static async Task HttpAsync(NginxReadSession api, ClaimsPrincipal user, string reference, string root,
-        NginxPreviewSession preview, FixtureAuthority authority, NginxSiteDirectories directories, PinnedValidation? validator)
+        NginxPreviewSession preview, FixtureAuthority authority, NginxSiteDirectories directories, PinnedValidation? validator,
+        RelaxKonOS.Server.Storage.ISessionRepository sessions)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddAuthentication("test")
+            .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<IServerModeResolver>(new UploadSessionChecks.SystemMode());
         builder.Services.AddSingleton(api);
@@ -120,6 +123,7 @@ internal static partial class NginxNativeChecks
         var executions = new FixtureExecutions(root, validator);
         builder.Services.AddSingleton(new NginxApplySession(api, preview, elevations, operations, executions));
         await using var app = builder.Build();
+        app.UseAuthentication();
         app.Use(async (context, next) => { context.User = user; await next(); });
         app.UseAuthorization();
         app.MapNativeNginx();
@@ -301,19 +305,33 @@ internal static partial class NginxNativeChecks
             "Preview is distinct from write authorization, including for the first site.");
         identity.RemoveClaim(identity.FindFirst("write")!);
         var workspace = identity.FindFirst("workspace_id")!;
+        var sid = identity.FindFirst("sid")!;
+        var peer = sessions.Add(new()
+        {
+            Id = Guid.NewGuid(), UserId = Guid.Parse(identity.FindFirst("sub")!.Value),
+            WorkspaceId = Guid.NewGuid(), DeviceId = Guid.Parse(identity.FindFirst("device_id")!.Value),
+            AuthenticationMethod = "system", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active
+        });
         identity.RemoveClaim(workspace);
-        identity.AddClaim(new("workspace_id", Guid.NewGuid().ToString()));
+        identity.AddClaim(new("workspace_id", peer.WorkspaceId.ToString()));
         try
         {
+            using var swappedWorkspace = await client.GetAsync(query);
+            TestAssert.Assert(swappedWorkspace.StatusCode == HttpStatusCode.Forbidden, $"A changed workspace cannot borrow the old login ({swappedWorkspace.StatusCode}).");
+            identity.RemoveClaim(sid);
+            identity.AddClaim(new("sid", peer.Id.ToString()));
             using var foreign = await client.GetAsync(query);
             TestAssert.Assert(foreign.StatusCode == HttpStatusCode.NotFound, "Operation queries are workspace-bound.");
             using var other = await client.GetAsync(sitesRoute);
             TestAssert.Assert(other.StatusCode == HttpStatusCode.NotFound, "The HTTP reader never reuses another workspace's reference.");
+            Console.WriteLine("PASS Nginx mismatched workspace 403, distinct live login in other workspace 404 for receipt and site reference.");
         }
         finally
         {
             identity.RemoveClaim(identity.FindFirst("workspace_id")!);
             identity.AddClaim(workspace);
+            identity.RemoveClaim(identity.FindFirst("sid")!);
+            identity.AddClaim(sid);
             await operations.StopAsync(default);
         }
     }

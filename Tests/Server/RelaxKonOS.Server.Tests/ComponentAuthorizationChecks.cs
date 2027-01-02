@@ -101,8 +101,7 @@ internal sealed class ComponentAuthorizationChecks : IComponentLifecycleAdapter,
             app.UseAuthentication();
             app.Use((http, next) =>
             {
-                var identity = new ClaimsIdentity(principal.Identity!);
-                identity.AddClaim(new("role", "controller"));
+                var identity = ObservationAuthorizationChecks.AsController(principal);
                 if (http.Request.Headers.ContainsKey("X-Unknown-Session"))
                 {
                     identity.RemoveClaim(identity.FindFirst("sid")!);

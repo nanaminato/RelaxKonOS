@@ -188,6 +188,10 @@ internal static class ModuleManagementHttpChecks
 internal sealed class ModuleTestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
+    internal static readonly Guid Workspace = Guid.NewGuid();
+    internal static readonly Guid Device = Guid.NewGuid();
+    private static readonly Guid AdminSession = Guid.NewGuid(), ObserverSession = Guid.NewGuid(), SecondSession = Guid.NewGuid();
+    internal static Guid Login(string user) => user == Admin ? AdminSession : user == Observer ? ObserverSession : SecondSession;
     internal const string Admin = "10000000-0000-0000-0000-000000000001";
     internal const string Observer = "10000000-0000-0000-0000-000000000002";
     internal const string SecondAdmin = "10000000-0000-0000-0000-000000000003";
@@ -196,9 +200,9 @@ internal sealed class ModuleTestAuthentication(IOptionsMonitor<AuthenticationSch
         var id = Request.Headers["test-user"].ToString();
         if (id is not (Admin or Observer or SecondAdmin)) return Task.FromResult(AuthenticateResult.NoResult());
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", id),
-            new Claim("sid", "ff778f5b-07a6-4117-baae-ec7159e5d5a9"), new Claim("security_version", "1"),
-            new Claim("workspace_id", "4a28ceaf-d6c2-4271-8265-339a49d644e2"),
-            new Claim("device_id", "6eb80853-f2a0-4f75-a0db-e267db4e02ac"),
+            new Claim("sid", Login(id).ToString()), new Claim("security_version", "1"),
+            new Claim("workspace_id", Workspace.ToString()),
+            new Claim("device_id", Device.ToString()),
             new Claim("amr", "system"), new Claim("auth_time", "1"), new Claim("role", id == Observer ? "observer" : "controller")], Scheme.Name));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
     }

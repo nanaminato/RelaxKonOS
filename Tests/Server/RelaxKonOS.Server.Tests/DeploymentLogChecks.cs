@@ -20,6 +20,8 @@ internal sealed class DeploymentLogChecks
     private readonly Guid _subject = Guid.NewGuid();
     private readonly Guid _session = Guid.NewGuid();
     private readonly Guid _regularDevice = Guid.NewGuid();
+    private readonly Guid _otherSession = Guid.NewGuid();
+    private readonly Guid _otherWorkspace = Guid.NewGuid();
     private readonly Guid _regularSession = Guid.NewGuid();
     private readonly InMemorySessionRepository _sessions = new();
     private readonly Guid _device = Guid.NewGuid();
@@ -100,8 +102,10 @@ internal sealed class DeploymentLogChecks
     {
         var users = existing ?? _users;
         users.Add(new() { Id = _subject, SecurityVersion = 1 });
-        _sessions.Add(new() { Id = _session, UserId = _subject, AuthenticationMethod = "system", Status = SessionStatus.Active });
-        _sessions.Add(new() { Id = _regularSession, UserId = _subject, AuthenticationMethod = "system", Status = SessionStatus.Active });
+        _sessions.Add(new() { Id = _session, WorkspaceId = _workspace, DeviceId = _device, UserId = _subject, AuthenticationMethod = "system", Status = SessionStatus.Active });
+        _sessions.Add(new() { Id = _otherSession, WorkspaceId = _otherWorkspace, DeviceId = _regularDevice,
+            UserId = _subject, AuthenticationMethod = "system", Status = SessionStatus.Active });
+        _sessions.Add(new() { Id = _regularSession, WorkspaceId = _workspace, DeviceId = _regularDevice, UserId = _subject, AuthenticationMethod = "system", Status = SessionStatus.Active });
         if (existing == null) services.AddSingleton<IUserRepository>(users);
         services.AddSingleton<ISessionRepository>(_sessions);
         services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(_subject));
@@ -119,8 +123,14 @@ internal sealed class DeploymentLogChecks
         {
             var logs = http.Request.Headers.ContainsKey("X-Log-Read") ||
                 http.Request.Path.StartsWithSegments(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath);
-            claims.AddClaims([new("sub", _subject.ToString()), new("sid", (logs ? _session : _regularSession).ToString()),
-                new("workspace_id", (http.Request.Headers.ContainsKey("X-Other-Workspace") ? Guid.NewGuid() : _workspace).ToString()), new("device_id", (logs ? _device : _regularDevice).ToString()),
+            var other = http.Request.Headers.ContainsKey("X-Other-Workspace");
+            if (claims.FindFirst(ClaimTypes.NameIdentifier) is { } placeholder) claims.RemoveClaim(placeholder);
+            if (http.Request.Headers.ContainsKey("X-Ambiguous-Subject"))
+                claims.AddClaim(new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()));
+            var workspace = http.Request.Headers.ContainsKey("X-Swapped-Workspace") ? Guid.NewGuid() : other ? _otherWorkspace : _workspace;
+            var device = http.Request.Headers.ContainsKey("X-Swapped-Device") ? Guid.NewGuid() : logs ? _device : _regularDevice;
+            claims.AddClaims([new("sub", _subject.ToString()), new("sid", (other ? _otherSession : logs ? _session : _regularSession).ToString()),
+                new("workspace_id", workspace.ToString()), new("device_id", device.ToString()),
                 new("amr", "system"), new("auth_time", "1"), new("security_version", "1")]);
         }
         await next();
