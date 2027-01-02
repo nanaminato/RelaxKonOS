@@ -54,7 +54,12 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         lock (_gate) { Ensure(); return [.. _ledger.Credentials.Where(x => x.Owner == owner).Select(x => new GitBuildCredentialDto(x.Id, x.Name))]; }
     }
 
-    public GitBuildCredentialDto SetCredential(Guid owner, GitBuildCredentialRequest request)
+    private static void RequireAccess(Func<bool> current)
+    {
+        if (!current()) throw new GitBuildProblem("git-build.access-revoked", 403);
+    }
+
+    public GitBuildCredentialDto SetCredential(Guid owner, GitBuildCredentialRequest request, Func<bool> current)
     {
         if (request.Name is not { Length: >= 1 and <= 80 } || string.IsNullOrWhiteSpace(request.Name)
             || request.Token is not { Length: >= 1 and <= 4096 }
@@ -63,21 +68,25 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         lock (_gate)
         {
             Ensure();
+            RequireAccess(current);
             if (_ledger.Credentials.Any(x => x.Owner == owner && x.Name == request.Name.Trim()))
                 throw new GitBuildProblem("git-build.credential-name-conflict");
             var entry = new Credential(Guid.NewGuid(), owner, request.Name.Trim(), _protector.Protect(request.Token));
-            Save(_ledger with { Credentials = [.. _ledger.Credentials, entry] });
+            if (!Save(_ledger with { Credentials = [.. _ledger.Credentials, entry] }, current))
+                throw new GitBuildProblem("git-build.access-revoked", 403);
             return new GitBuildCredentialDto(entry.Id, entry.Name);
         }
     }
 
-    public async Task<GitBuildResolvedDto> ResolveAsync(Guid owner, GitBuildResolveRequest request, CancellationToken ct)
+    public async Task<GitBuildResolvedDto> ResolveAsync(Guid owner, GitBuildResolveRequest request, Func<bool> current, CancellationToken ct)
     {
         var url = ValidUrl(request.RepositoryUrl);
         var reference = ValidRef(request.Reference);
         if (request.CredentialId is not null && new Uri(url).Host != "github.com")
             throw new GitBuildProblem("git-build.private-host-unsupported", 400);
+        RequireAccess(current);
         using var credential = ReserveCredential(owner, request.CredentialId);
+        RequireAccess(current);
         var env = GitEnvironment(credential?.Value);
         var result = await RunAsync("git", ["ls-remote", "--exit-code", url, reference], env, TimeSpan.FromSeconds(30), ct);
         if (result.ExitCode != 0) throw new GitBuildProblem("git-build.ref-unavailable");
@@ -88,6 +97,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         // ambiguous tag object as a build input.
         if (reference.StartsWith("refs/tags/", StringComparison.Ordinal))
         {
+            RequireAccess(current);
             var peeled = await RunAsync("git", ["ls-remote", "--exit-code", url, reference + "^{}"], env, TimeSpan.FromSeconds(30), ct);
             var line = peeled.Lines.FirstOrDefault();
             if (peeled.ExitCode == 0 && line is not null && line.Length >= 40 && Sha.IsMatch(line[..40]))
@@ -96,12 +106,14 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         return new GitBuildResolvedDto(url, reference, matches[0][0].ToLowerInvariant());
     }
 
-    public async Task<GitBuildRefDto[]> RefsAsync(Guid owner, GitBuildResolveRequest request, CancellationToken ct)
+    public async Task<GitBuildRefDto[]> RefsAsync(Guid owner, GitBuildResolveRequest request, Func<bool> current, CancellationToken ct)
     {
         var url = ValidUrl(request.RepositoryUrl);
         if (request.CredentialId is not null && new Uri(url).Host != "github.com")
             throw new GitBuildProblem("git-build.private-host-unsupported", 400);
+        RequireAccess(current);
         using var credential = ReserveCredential(owner, request.CredentialId);
+        RequireAccess(current);
         var result = await RunAsync("git", ["ls-remote", url, "refs/heads/*", "refs/tags/*"],
             GitEnvironment(credential?.Value), TimeSpan.FromSeconds(30), ct);
         if (result.ExitCode != 0) throw new GitBuildProblem("git-build.ref-unavailable");
@@ -132,7 +144,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         return operation;
     }
 
-    public async Task<GitBuildOperationDto> StartAsync(Guid owner, GitBuildRequest request, string key, CancellationToken ct)
+    public async Task<GitBuildOperationDto> StartAsync(Guid owner, GitBuildRequest request, string key, Func<bool> current, CancellationToken ct)
     {
         if (key is not { Length: >= 8 and <= 128 } || key.Any(char.IsControl)) throw new GitBuildProblem("git-build.idempotency-required", 400);
         var url = ValidUrl(request.RepositoryUrl);
@@ -149,6 +161,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         lock (_gate)
         {
             Ensure();
+            RequireAccess(current);
             var replay = FindReplay(keyHash);
             if (replay is not null)
             {
@@ -158,9 +171,11 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             if (_recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
         }
         CheckBuilderOptions();
-        using var admission = GitBuildSocket.Open(await SelectEngineAsync(ct));
-        await CheckBuilderAsync(admission, ct);
-        var resolved = await ResolveAsync(owner, new GitBuildResolveRequest(url, reference, canonical.CredentialId), ct);
+        var selected = await SelectEngineAsync(ct);
+        RequireAccess(current);
+        using var admission = GitBuildSocket.Open(selected);
+        await CheckBuilderAsync(admission, ct, () => RequireAccess(current));
+        var resolved = await ResolveAsync(owner, new GitBuildResolveRequest(url, reference, canonical.CredentialId), current, ct);
         if (!string.Equals(resolved.CommitSha, canonical.CommitSha, StringComparison.Ordinal))
             throw new GitBuildProblem("git-build.ref-moved");
         GitBuildOperationDto operation;
@@ -168,6 +183,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         lock (_gate)
         {
             Ensure();
+            RequireAccess(current);
             var previous = FindReplay(keyHash);
             if (previous is not null)
             {
@@ -185,7 +201,8 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             workLease = _workLeases.Acquire();
             try
             {
-                Save(_ledger with { Builds = [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)] });
+                if (!Save(_ledger with { Builds = [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)] }, current))
+                    throw new GitBuildProblem("git-build.access-revoked", 403);
                 _active.Add(operation.Id, CancellationTokenSource.CreateLinkedTokenSource(workLease.Stopping));
             }
             catch { workLease.Dispose(); throw; }
@@ -213,13 +230,14 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         return operation;
     }
 
-    public GitBuildOperationDto Cancel(Guid owner, Guid id)
+    public GitBuildOperationDto Cancel(Guid owner, Guid id, Func<bool> current)
     {
         lock (_gate)
         {
             Ensure();
             var entry = _ledger.Builds.FirstOrDefault(x => x.Owner == owner && x.Operation.Id == id)
                 ?? throw new GitBuildProblem("git-build.not-found", 404);
+            RequireAccess(current);
             if (_active.TryGetValue(id, out var source)) source.Cancel();
             return entry.Operation;
         }
@@ -240,7 +258,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Clamp(_options.TimeoutMinutes, 1, 120)));
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, _active[id].Token);
             var ct = linked.Token;
-            await CheckBuilderAsync(engine, ct);
+            await CheckBuilderAsync(engine, ct, ct.ThrowIfCancellationRequested);
             UpdateEntry(id, entry => entry with { DispatchStarted = false });
             var token = Token(owner, request.CredentialId);
             var uri = request.RepositoryUrl + "?ref=" + Uri.EscapeDataString(request.CommitSha)
@@ -372,9 +390,10 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             throw new GitBuildProblem("git-build.builder-unconfigured", 503);
     }
 
-    private async Task CheckBuilderAsync(GitBuildSocket engine, CancellationToken ct)
+    private async Task CheckBuilderAsync(GitBuildSocket engine, CancellationToken ct, Action beforeRead)
     {
         CheckBuilderOptions();
+        beforeRead();
         var details = await RunDockerAsync(engine, ["buildx", "inspect", _options.BuilderName], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (details.ExitCode != 0 || !HasExpectedBuilderEndpoint(details.Lines, _options.BuilderContainer))
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
@@ -383,12 +402,15 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             + "\"NanoCpus\":{{json .HostConfig.NanoCpus}},\"CpuQuota\":{{json .HostConfig.CpuQuota}},\"CpuPeriod\":{{json .HostConfig.CpuPeriod}},"
             + "\"NetworkMode\":{{json .HostConfig.NetworkMode}},\"Binds\":{{if index .HostConfig \"Binds\"}}true{{else}}false{{end}},\"Mounts\":{{if index .HostConfig \"Mounts\"}}true{{else}}false{{end}},"
             + "\"VolumesFrom\":{{if index .HostConfig \"VolumesFrom\"}}true{{else}}false{{end}},\"CapAdd\":{{if index .HostConfig \"CapAdd\"}}true{{else}}false{{end}},\"PidMode\":{{json (index .HostConfig \"PidMode\")}}}";
+        beforeRead();
         var inspect = await RunDockerAsync(engine, ["inspect", "--format", hostPolicy, _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (inspect.ExitCode != 0 || inspect.Lines.Count != 1) throw new GitBuildProblem("git-build.builder-unavailable", 503);
+        beforeRead();
         var identity = await RunDockerAsync(engine, ["inspect", "--format", "{{.Config.User}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         var user = identity.Lines.FirstOrDefault()?.Trim();
         if (identity.ExitCode != 0 || string.IsNullOrWhiteSpace(user) || user.Split(':', 2)[0] is "0" or "root")
             throw new GitBuildProblem("git-build.builder-unrestricted", 503);
+        beforeRead();
         var running = await RunDockerAsync(engine, ["inspect", "--format", "{{.State.Running}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (running.ExitCode != 0 || running.Lines.FirstOrDefault()?.Trim() != "true")
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
