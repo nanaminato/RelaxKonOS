@@ -284,6 +284,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
                 Domain = expected is null ? application.Domain : binding?.SiteId == application.SiteId ? publishedSite?.DomainsDisplay : null,
                 CurrentRevisionId = revisionId,
                 ManagedComposeProof = managedComposeProof,
+                RetainedEngine = null,
                 CatalogTemplateId = revision.CatalogTemplateId,
                 CatalogTemplateVersion = revision.CatalogTemplateVersion,
                 ContainerName = runtimeBinding?.Name ?? application.ContainerName,
@@ -305,13 +306,19 @@ internal sealed partial class ApplicationDeploymentCatalogStore
             UpdatedAt = DateTimeOffset.UtcNow,
         });
 
-    internal ApplicationRecord MarkRetained(Guid applicationId) => Update(applicationId, application => application with
-    {
-        ContainerName = null,
-        ContainerId = null,
-        DesiredState = ApplicationDesiredState.Retained,
-        UpdatedAt = DateTimeOffset.UtcNow,
-    });
+    internal ApplicationRecord MarkRetained(ApplicationRecord expected, string engine) =>
+        Update(expected.Id, application => application == expected && !application.ManagedCompose &&
+            application.CurrentRevisionId != null && application.CatalogTemplateId != null &&
+            application.DesiredState != ApplicationDesiredState.Retained && ApplicationDeploymentValidation.IsValidReference(engine, 64)
+            ? application with
+            {
+                ContainerName = null,
+                ContainerId = null,
+                DesiredState = ApplicationDesiredState.Retained,
+                RetainedEngine = engine,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            }
+            : throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict));
 
     /// <summary>Records the optional reverse-proxy association resolved by the server.</summary>
     public ApplicationRecord BindSite(ApplicationRecord target, string instance, Protocol.WebServers.WebServerSiteDto site)
@@ -459,6 +466,11 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         && ApplicationDeploymentValidation.IsValidVolumes(application.Volumes)
         && ApplicationDeploymentValidation.IsValidConfiguration(application.Configuration)
         && ValidCatalogReference(application.CatalogTemplateId, application.CatalogTemplateVersion)
+        && (application.DesiredState == ApplicationDesiredState.Retained && !application.ManagedCompose
+            ? application.CurrentRevisionId != null && application.CatalogTemplateId != null &&
+                application.ContainerName == null && application.ContainerId == null &&
+                ApplicationDeploymentValidation.IsValidReference(application.RetainedEngine, 64)
+            : application.RetainedEngine == null)
         && (application.ManagedComposeProof is null ? !application.ManagedCompose || application.CurrentRevisionId is null
             : application.ManagedCompose && application.CurrentRevisionId is not null && application.ManagedComposeProof.Length is > 0 and <= 65536)
         && (!application.ManagedCompose || application.CatalogTemplateId is not null && application.SourceKind == ApplicationSourceKind.Image

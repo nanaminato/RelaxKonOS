@@ -7,7 +7,7 @@ internal static class DockerAlertHandoffChecks
 {
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(30);
 
-    private static EventAlertStore Ledger(string root) => new(new TestHostEnvironment(root),
+    internal static EventAlertStore Ledger(string root) => new(new TestHostEnvironment(root),
         new EventAlertsOptions { DatabasePath = "docker-handoff.db" },
         new ObservabilitySanitizer(new ObservabilityOptions { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) }));
 

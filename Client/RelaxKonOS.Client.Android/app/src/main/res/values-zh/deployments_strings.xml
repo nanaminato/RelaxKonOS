@@ -131,6 +131,9 @@
     <string name="deployments_queued">部署已排队：%1$s</string>
     <string name="deployments_read_only">当前版本提供只读查看；创建和启停等操作尚未接入。</string>
     <string name="deployments_readiness">就绪检查方式：%1$s</string>
+    <string name="deployments_restored">已恢复原实例。</string>
+    <string name="deployments_candidate_unverified">候选容器尚未核实。请核对容器身份，再重启服务器复查。</string>
+    <string name="deployments_retained_unknown">保留数据的操作结果尚未核实。请先核对原操作，再进行变更。</string>
     <string name="deployments_recovery">操作留下了需要处理的资源，请检查服务器后再决定是否重试。</string>
     <string name="deployments_replacement_note">新部署将替换运行中的修订，服务可能短暂中断。</string>
     <string name="deployments_revision">当前修订：%1$s</string>

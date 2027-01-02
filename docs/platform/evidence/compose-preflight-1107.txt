@@ -1,0 +1,69 @@
+compose-preflight-1107 | selected assertions, see report for scope and prior failed attempts.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --docker-compose-code-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --docker-compose-code-only"
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --compose-windows-uninstall-live
+first = prior diagnostic run before adding volume and label comparison. native = final build. Both blocked.
+
+SHA256
+30396f19b29fd8cc0cbf8fef7bfec87a48b689a969d4f5b3d50116b10a701540  RelaxKonOS.Server/Docker/ComposeSourceRemoval.cs
+fb573abd340a1a3f07705a7d388e41ca7f01d6a83c8fb58f319c6f4f5971c867  RelaxKonOS.Server/Docker/ComposeUninstallSelection.cs
+5aaad9485b438454ca148a5d8011c9e6baca13a2b3da39f7306d9f11a4cceb47  RelaxKonOS.Server/Docker/DockerComposeService.cs
+6a86bab3834f6a0441654ae7bad31c36a1ba6fecd68d0d7adba6dfd6f1363a61  RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs
+79808f27d3d36961ca4542cda72ed62286434e439d48cd595725357cc22d9b1f  RelaxKonOS.Server/Docker/WindowsComposeUninstall.cs
+b4547c4b3633c0f37ac8e28dac0204fdbc5e936db9ecbb25542158dd882f9ece  Tests/Server/RelaxKonOS.Server.Tests/DockerComposeExecutionChecks.cs
+49b9ef589b40cdea72bc4377330e936396d7dfbea7a5f019d1d84d8b1be914fd  Tests/Server/RelaxKonOS.Server.Tests/WindowsComposeUninstallChecks.cs
+59a4206fcf0becf1e233e0f85844d749bcca8663ffbcfbb82136159542b207ce  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+b0838ebbb5813de13db5d4bba51e0c5c99dbe97abf821de6db6a64a9446700f1  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+dd709b9fd740cbe1bf5678105081a01d01be66371ee6f35435f8836e4892124b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+99cf064621e09bb18151a5e1d5b267ea36a9565c974b38fdbe9421dd6052147a  artifacts/1107-build-Server.log
+2d1fb4521af51240f73fcc96ee80653badd369879ca7a8854c1e83ecf2366a69  artifacts/1107-win-docker-compose-code.log
+2009272d8892eb068490f291bb9bc84baefba572bf5aa078d2bb4183d6a1da5e  artifacts/1107-linux-docker-compose-code.log
+ae24f8ebbb141cd65888f63e5fb544f762fbcbece58679fba6fad583affc5e6c  artifacts/1107-first.log
+b05dab2d1bc1a8170bb47486958cbaf32d9e080b758372326220a2d32c29604c  artifacts/1107-native.log
+
+1107-build-Server.log 2027-01-02T05:37:28.102956+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:14.90
+
+1107-win-docker-compose-code.log 2027-01-02T05:37:31.751704+08:00
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS Compose incomplete login refused before lease, late control loss and equivalent principal replacement suppressed definitions.
+PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and Linux personal mode.
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose final preflight preserved all files before unlink: extra
+PASS Compose final preflight preserved all files before unlink: resolved
+PASS Compose final preflight preserved all files before unlink: receipt
+PASS Compose final preflight preserved all files before unlink: cancel
+PASS Compose final preflight preserved all files before unlink: expired
+PASS Compose final preflight preserved all files before unlink: unsafe
+PASS Compose final preflight preserved all files before unlink: late-cancel
+PASS Compose discard locked second file reports partial failure and refuses a new review.
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS Windows Compose private pipe fixture, repeated read-only inventory, 14 refusals including reused volume name and changed labels and verified unlink.
+
+1107-linux-docker-compose-code.log 2027-01-02T05:37:34.186300+08:00
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS Compose incomplete login refused before lease, late control loss and equivalent principal replacement suppressed definitions.
+PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and Linux personal mode.
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose final preflight preserved all files before unlink: extra
+PASS Compose final preflight preserved all files before unlink: resolved
+PASS Compose final preflight preserved all files before unlink: receipt
+PASS Compose final preflight preserved all files before unlink: cancel
+PASS Compose final preflight preserved all files before unlink: expired
+PASS Compose final preflight preserved all files before unlink: unsafe
+PASS Compose final preflight preserved all files before unlink: late-cancel
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+
+1107-first.log 2027-01-02T05:36:39.518866+08:00
+Unhandled exception. RelaxKonOS.Server.Docker.DockerReadException: docker.invalid_inventory
+at RelaxKonOS.Server.Docker.LocalDockerInventoryReader.<>c__DisplayClass145_0.<InspectWindowsSourceAsync>g__RequireSeparate|1(String path) line 80
+at RelaxKonOS.Server.Docker.LocalDockerInventoryReader.<>c__DisplayClass145_0.<<InspectWindowsSourceAsync>g__Inventory|0>d.MoveNext() line 66
+
+1107-native.log 2027-01-02T05:37:34.566408+08:00
+BLOCKED Windows Compose local inventory: docker.invalid_inventory
+exit=2

@@ -267,7 +267,7 @@ internal class BackupRecoveryEditor(
         preflightFeedbackVersion++
         state = state.copy(selectedBackupId = backupId, preflight = null)
         preflightJob = scope.launch {
-            val result = try { withContext(ioDispatcher) { backups.preflight(owner, backupId) } }
+            val result = try { withContext(ioDispatcher) { backups.preflight(owner, applicationId, backupId) } }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { ApiResult.Transport(null) }
             if (current && state.selectedBackupId == backupId) state = state.copy(preflight = result)

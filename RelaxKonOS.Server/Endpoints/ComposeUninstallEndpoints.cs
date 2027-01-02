@@ -79,6 +79,7 @@ public static partial class DockerEndpoints
             }
         }
         else impact = await compose.InspectDiscardAsync(name, ct);
+        if (!await ObservationRequestAccess.For(http).CurrentAsync()) return Results.Forbid();
         try
         {
             var selected = ComposeUninstallSelection.Capture(compose.SourceDirectory, name, plan!,
@@ -89,6 +90,7 @@ public static partial class DockerEndpoints
                 return Results.Ok(new DockerSourceUninstallReview(name, plan!, selected.Revision, proof.ReviewId, Expiry(proof.ReviewId)));
             }
             reviews.Verify(http.User, name, purpose, new(selected.Revision, request.Review.ReviewId, true));
+            if (!await ObservationRequestAccess.For(http).CurrentAsync()) return Results.Forbid();
             var result = business.AuthorizeCompose(http.User, selected, ct);
             return result == null ? Results.Conflict() : Results.Ok(result);
         }

@@ -7,8 +7,23 @@ using RelaxKonOS.Server.Docker;
 internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
 {
     private WebApplication host = null!;
+    internal RelaxKonOS.Server.ApplicationDeployments.ApplicationVolumeRecord? RetentionMount { get; set; }
+    internal object[] ExtraMounts { get; set; } = [];
+    internal string Platform { get; set; } = "linux";
+    internal string EngineId { get; set; } = "fixture-daemon";
+    internal Action? BeforeContainerList { get; set; }
 
-    internal Task<LocalDockerInventoryReader> OpenAsync(CancellationToken ct)
+    internal Task<LocalDockerInventoryReader> OpenAsync(CancellationToken ct) => Task.FromResult(Open());
+
+    internal string? SystemEngineId { get; set; }
+
+    internal LocalDockerInventoryReader OpenSystem()
+    {
+        if (SystemEngineId != null) EngineId = SystemEngineId;
+        return Open();
+    }
+
+    private LocalDockerInventoryReader Open()
     {
         var address = new Uri(host.Urls.Single());
         async ValueTask<Stream> Connect(CancellationToken token)
@@ -21,7 +36,7 @@ internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
             }
             catch { socket.Dispose(); throw; }
         }
-        return Task.FromResult(new LocalDockerInventoryReader("fixture", Connect));
+        return new LocalDockerInventoryReader("fixture", Connect);
     }
 
     internal void Map(WebApplication app)
@@ -64,11 +79,22 @@ internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
             var containers = engine.Containers.Values;
             if (containers.Count != 0) detached = false;
             object result;
-            if (path == "info") result = new { ID = "fixture-daemon", SystemTime = "2026-12-01T00:00:00Z" };
+            if (path == "info") result = new { ID = EngineId, OSType = Platform, Architecture = "x86_64", SystemTime = "2026-12-01T00:00:00Z" };
+            else if (engine.RetentionContainer is { } original && RetentionMount is { } mount &&
+                path == $"containers/{original.Id}/json")
+                result = new
+                {
+                    original.Id, Name = "/" + original.Name, Config = new { original.Labels },
+                    Mounts = new object[] { new { Type = "volume", volume.Driver, volume.Name, Destination = mount.ContainerPath,
+                        RW = !mount.ReadOnly, Source = volume.Mountpoint } }.Concat(ExtraMounts).ToArray()
+                };
             else if (path == "networks")
                 result = detached ? System.Array.Empty<object>() : new object[] { new { Id = networkId, network.Name, network.Labels } };
             else if (path == "containers/json")
+            {
+                BeforeContainerList?.Invoke();
                 result = containers.Select(c => new { c.Id, Names = new[] { "/" + c.Name }, c.Labels, Mounts = System.Array.Empty<object>() });
+            }
             else if (network != null && path == "networks/" + network.Name)
                 result = new
                 {

@@ -1,0 +1,149 @@
+descriptor-picker-1126
+Windows desktop: dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -p:RunAnalyzers=false -v quiet, dotnet run --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --deployments-only.
+Android project Gradle 9.7.1 --offline :app:testDebugUnitTest --tests *BackupRecovery*Test --tests *DeploymentHttpTest :app:compileDebugAndroidTestKotlin
+Gradle --offline -PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true :app:compileDebugAndroidTestKotlin then :app:assembleDebug :app:assembleDebugAndroidTest
+Android emulator -avd Medium_Tablet -port 5586 -read-only -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect. adb -s emulator-5586 install -r -t <each APK>. No physical device.
+tools/Run-Instrumentation.ps1 -Device emulator-5586 -IsolatedReview -Classes app.relaxkonos.mobile.testing.DescriptorPickerReviewTest -ExpectedTests 3 (synthetic gateway).
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet. docker image inspect busybox:1.37 --format "{{.Id}}".
+Android project tools/Run-DeviceRecoveryReview.ps1 -Device emulator-5586 -Emulator -ServerAddress 10.0.2.2 -Kind <subscription | guardian | deployment>. Add -DeploymentImageId <image ID> -DeploymentMode <system | user> for deployment.
+joint-system/user first run used -DeploymentEmulator (driver SHA256 80562635CB96BE78D841AA688D3A50D45C2160165BDC2C41D3F71F15CE69B262), final-system/user repeat with unified switch -Emulator. Test identities and loopback servers only. All validation suites exited 0.
+Combined logs exclude one-use inputs. Unit summary extracted from Gradle XML.
+
+SHA256
+89811d24eb40a5c132f16bd74298a09c1c4329b1622c3dbe7a41eaf84398e9e3  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/BackupRecovery.kt
+d03ca6434029c26665195539a17b186094474ec4d29934ff6e4d3b910e1f3ca6  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/DeploymentHttpTest.kt
+2a1903e939c6321ed82ab05d729553889355be98e56b7e6941786564bbbbdee8  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/deployments/BackupRecoveryEditorTest.kt
+90e09b31edc97a3ba3b857575b4c80cbb195621a39f907ab49b1460e2b697814  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/deployments/BackupRecoveryFlowTest.kt
+e96682621d29e8b9b2bc493c944be83feb5d3d785614c047760f214dc2664c1c  Client/RelaxKonOS.Client.Android/app/src/processReview/java/app/relaxkonos/mobile/testing/DescriptorPickerReviewTest.kt
+a9eedc20265ec14cc70b6503447df72185b6de24d4023f838a8139d4f3f4d275  Client/RelaxKonOS.Client.Android/app/src/sharedTest/java/app/relaxkonos/mobile/core/net/DeploymentDescriptorFixture.kt
+7841d81875c15ebf2db3a1bf1345255a1b0698dae31e503c8aa8dc028e7d75fa  Applications/RelaxKonOS.App.ApplicationDeployments/ApplicationDeploymentsViewModel.Recovery.cs
+c74824a52a8be6c5e6f75199ebaa7374171e84666d408b254611641b8add7db9  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ApplicationDeploymentsWorkspaceChecks.cs
+4e6e653d1cccd67f1cf8fc8a95e67746df65a5dd651989121685d84991c0d719  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDeviceReview.cs
+b128a6335f40c8e7ffd4d48ca3cd2259db15d646ee8535bbc7d461d47785ec56  Client/RelaxKonOS.Client.Android/tools/Run-DeviceRecoveryReview.ps1
+39bbe246128e4b89b74b585b4328949802632191999cea6cfb7b8a8899babd55  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+06516237a786dd6dde42988ea814a6011048e805c9eca066c218da03a9e76e34  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+ebe0d3d8288970cda5bf5d141a35442114de5880049021e2656cc078ef2b198a  Tests/Server/RelaxKonOS.Server.Tests/GuardianDeviceRecoveryChecks.cs
+5aa0708a985f3d9ab143590612ebeef3691004384b693f9873e5b2d3b549473d  Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs
+53b7bdf3a39bcd39b6c0409dae7082531202ecb1a0a53a718a7a823786aa6e58  Client/RelaxKonOS.Client.Android/tools/Run-Instrumentation.ps1
+b01f563106880cb49a4aa122538f0c9585a9d3773b35e73638aa7658b460db2c  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+5f5928fdf28785a240f2ca2af5c44e62d5b7757edccac7f94f16a6ec94c380e5  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+8980a6f6ce4ccc666ced6a89c6562bc24b9419b4c451dd6b00f2d9487012430d  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+737e5ba62fa866260c442e0c8f9b23412efdc3b5d52abcccabb8b9ebf1127a39  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3d6f3beb2de8bf92bf649fdc25b2f9e7260f1ff2f6a71baa25dbdb652e742001  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+ef1a8dda1afc6f3be6b049b8d053649e2f30d2537e6f9ecbdedc076a54b63baf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+031dd1f51bab0c20431dce15fb6f6af4d9de5cd85c49c6f487fbfe9c81df4f49  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+938f72aea20770c13ba0ef16dee4ddae08dcf5ef517add835414d72dd91fff38  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ApplicationDeployments.dll
+43aa652e45f6862d31921f306d414a5b0820774e9739d0efd36d358711df4a0f  artifacts/1126-adb.log
+84c5d689f15784296157665f479e88d9dadc92e66abce9f1a5be58b116345d69  artifacts/1126-android.log
+77ac67d0c3c3ea5882964355261eadb3867d455bd1cf75fd5e8a3f522e5abddc  artifacts/1126-apk.log
+2a825fbf303fe4c23b204bdde128cc24bee129224f40a9ae5482a1222f6966fe  artifacts/1126-client-build.log
+18083647cc2f437f83cac3e3cba0e973addd1492f3692b43672bfe66269a4410  artifacts/1126-desktop.log
+846e93aab1f0ddae4809f9a868d774e2671883bd779569eed7b729e8db10be2e  artifacts/1126-final-system.log
+6d684b63117780879a51fb9186bc44905aba26aadf51b7a6cf53e1cd2bd23137  artifacts/1126-final-user.log
+0d9208ae3dbf38326e3d8d3a2f358cf96adad1f1c2de875c3da5cdbe442857d7  artifacts/1126-image.log
+7ed66e6aa3cbd5ac9bc3251590c5ec5f2899ad7bf3a942896e4735113927e84b  artifacts/1126-joint-guardian.log
+f8317f8969e88e2b00141f280c2dff9e65c523bc5a0f11f6ab42e366fcdd1a5f  artifacts/1126-joint-subscription.log
+2973eaf6c695d7af8e0596945c1ef59a14b2bc24c51b6a6a01e14311ea9e89dd  artifacts/1126-joint-system.log
+531086add4564acc082f0d5470d78cf331662c908a3e766a8d73e4e0604e4bad  artifacts/1126-joint-user.log
+2f7a994a9f3fb77f54b19674ed94015c314eb45023aee84626122a26d243537b  artifacts/1126-picker.log
+35d6bc56abc25f2a24310d91ffc59a928b18c134c2f2ae08cb55de37a7a49957  artifacts/1126-process.log
+debcf0644aae6811812660f18be25603616b158fc5cef0a682b66eb761ce8139  artifacts/1126-server-build.log
+9f91f248e3f01f44e0f6b199ab9a1eb82104e92a02cf4f8ae22c9651d54193dc  artifacts/1126-unit.log
+
+1126-adb.log 2027-01-02T07:51:41.972930+08:00
+adb exit=0 online=0
+
+1126-android.log 2027-01-02T07:50:21.735181+08:00
+> Task :app:testDebugUnitTest
+BUILD SUCCESSFUL in 28s
+
+1126-apk.log 2027-01-02T07:53:10.735181+08:00
+BUILD SUCCESSFUL in 19s
+
+1126-client-build.log 2027-01-02T07:51:00.379862+08:00
+    123 个警告
+    0 个错误
+
+已用时间 00:00:10.66
+
+1126-desktop.log 2027-01-02T07:51:20.799436+08:00
+PASS: Export checks the selected application.
+PASS seven malformed deployment envelopes rejected before confirmation.
+PASS: Existing, oversized, cancelled and obsolete restores are refused.
+PASS: Restore uses a stable key and refreshes the recovered application.
+Application deployment workspace checks passed (D:\RelaxKon\RelaxKonOS\Tests\Client\RelaxKonOS.WindowPreviews.Tests\bin\Debug\net10.0\preview-qa\application-deployments).
+
+1126-final-system.log 2027-01-02T07:57:36.032780+08:00
+Time: 5.888
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1126-final-user.log 2027-01-02T07:58:20.302686+08:00
+Time: 4.857
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1126-image.log 2027-01-02T07:54:52.092185+08:00
+sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+
+1126-joint-guardian.log 2027-01-02T07:56:27.222264+08:00
+Time: 3.397
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device guardian recovery across two isolated Agents, restored once and stopped.
+
+1126-joint-subscription.log 2027-01-02T07:56:21.506395+08:00
+Time: 3.708
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device subscription recovery across separate databases and protection rings.
+
+1126-joint-system.log 2027-01-02T07:55:36.957870+08:00
+Time: 5.053
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1126-joint-user.log 2027-01-02T07:56:21.284395+08:00
+Time: 4.883
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1126-picker.log 2027-01-02T07:53:41.115098+08:00
+Time: 12.501
+OK (3 tests)
+INSTRUMENTATION_CODE: -1
+
+1126-process.log 2027-01-02T07:51:47.774565+08:00
+BUILD SUCCESSFUL in 5s
+
+1126-server-build.log 2027-01-02T07:54:51.899944+08:00
+    25 个警告
+    0 个错误
+
+已用时间 00:00:15.47
+
+1126-unit.log 2027-01-02T07:58:44.491722+08:00
+app.relaxkonos.mobile.core.net.BackupRecoveryWireTest tests=3 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.DeploymentHttpTest tests=17 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.BackupRecoveryRequestJournalTest tests=2 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryEditorTest tests=18 failures=0 errors=0 skipped=0

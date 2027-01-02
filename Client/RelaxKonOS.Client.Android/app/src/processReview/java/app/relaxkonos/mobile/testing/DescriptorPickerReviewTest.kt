@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.testing
 
+import app.relaxkonos.mobile.core.net.descriptorFixture
 import android.app.UiAutomation
 import android.content.Intent
 import android.net.Uri
@@ -117,7 +118,7 @@ class DescriptorPickerReviewTest {
         val fileName = "$id.rkdeploy"
         val review = reviewRoute()
         val applicationId = review?.first() ?: id
-        val bytes = """{"Manifest":{"Domain":"application-deployments.descriptor.$id","BundleId":"${UUID.randomUUID()}","SchemaVersion":1},"Fixture":true}""".encodeToByteArray()
+        val bytes = descriptorFixture(id, UUID.randomUUID().toString()).encodeToByteArray()
         val container = (rule.activity.application as RelaxKonApplication).container
         val restores = AtomicInteger()
         val exported = java.util.concurrent.atomic.AtomicReference(bytes)

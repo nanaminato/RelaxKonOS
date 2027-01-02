@@ -281,7 +281,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         return
 
     def reinstall(expected='succeeded'):
-        return wait(api(path+'/catalog-reinstall', dict(revisionId=revision, confirmed=True),
+        return wait(api(path+'/catalog-reinstall', dict(revisionId=revision, expectedUpdatedAt=api(path)['application']['updatedAt'], confirmed=True),
                         expected=202, key=uuid.uuid4().hex), expected)
 
     def still_retained():
@@ -344,7 +344,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         return terminal
 
     def cancel_reinstall(deny_engine):
-        body = dict(revisionId=revision, confirmed=True)
+        body = dict(revisionId=revision, expectedUpdatedAt=api(path)['application']['updatedAt'], confirmed=True)
         operation = api(path+'/catalog-reinstall', body, expected=202, key=uuid.uuid4().hex)
         query = prefix+'operations/'+operation['operationId']
         awaiting_health(query)
@@ -402,7 +402,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     assert original_input.read_text() == config
 
     def rollback(expected=202):
-        return api(route+'/rollback', dict(revisionId=first, confirmed=True), expected=expected,
+        return api(route+'/rollback', dict(revisionId=first, expectedUpdatedAt=api(route)['application']['updatedAt'], confirmed=True), expected=expected,
                    key=uuid.uuid4().hex, expected_problem='application-deployment.resource_conflict' if expected == 409 else None)
 
     def running_id():

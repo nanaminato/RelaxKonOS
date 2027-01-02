@@ -102,7 +102,7 @@ internal static class ComposeCrashChecks
                 { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = PathToDb }).Build();
             var keys = DataProtectionProvider.Create(Directory.CreateDirectory(Path.Combine(root, "keys")));
             return new(new(config, new TestHostEnvironment(root), keys, TimeProvider.System),
-                Sources, this, this, TimeProvider.System, Allowed);
+                Sources, this, this, TimeProvider.System, Allowed, token => Allowed(Grant, token));
         }
 
         private static Task<DockerInventorySnapshot> Observe(DockerReadGrant grant, CancellationToken ct)
@@ -138,7 +138,7 @@ internal static class ComposeCrashChecks
         }
 
         public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
-            Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
+            Func<CancellationToken, Task<bool>> canObserve, Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
         {
             await beginDispatch(ct);
             Writes++;

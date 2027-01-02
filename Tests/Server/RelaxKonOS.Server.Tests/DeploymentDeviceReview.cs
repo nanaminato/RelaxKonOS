@@ -14,6 +14,13 @@ internal sealed class DeploymentDeviceReview
     private int exports, imports;
     private volatile bool active;
 
+    // Android Emulator maps 10.0.2.2 to the development machine's loopback.
+    // During picker handoff this listener admits only the two one-use requests.
+    internal DeploymentDeviceReview()
+    {
+        listen = peer = IPAddress.Loopback;
+    }
+
     public DeploymentDeviceReview(string host, string tablet)
     {
         listen = SubscriptionRecoveryChecks.PrivateAddress(host);
@@ -23,7 +30,8 @@ internal sealed class DeploymentDeviceReview
 
     public void Configure(WebApplicationBuilder builder)
     {
-        builder.WebHost.UseUrls("http://127.0.0.1:0", $"http://{listen}:0");
+        if (listen.Equals(IPAddress.Loopback)) builder.WebHost.UseUrls("http://127.0.0.1:0");
+        else builder.WebHost.UseUrls("http://127.0.0.1:0", $"http://{listen}:0");
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 2 * 1024 * 1024);
     }
 
@@ -32,7 +40,8 @@ internal sealed class DeploymentDeviceReview
         app.Use(async (context, next) =>
         {
             var connection = context.Connection;
-            if (IPAddress.Loopback.Equals(connection.LocalIpAddress) && IPAddress.Loopback.Equals(connection.RemoteIpAddress))
+            if ((!listen.Equals(IPAddress.Loopback) || !active) &&
+                IPAddress.Loopback.Equals(connection.LocalIpAddress) && IPAddress.Loopback.Equals(connection.RemoteIpAddress))
             {
                 await next();
                 return;

@@ -6,23 +6,81 @@ using RelaxKonOS.Server.EventAlerts;
 
 namespace RelaxKonOS.Server.Docker;
 
+internal sealed record DockerContainerCandidate(string Id, string Name, string Image, string ImageId, string State);
+
 internal sealed partial class LocalDockerInventoryReader
 {
     private CatalogRows? catalog;
+    private bool catalogStarted;
+
+    private void BeginCatalog()
+    {
+        if (catalogStarted) throw new InvalidOperationException("Inventory reader already used.");
+        catalogStarted = true;
+    }
+
+    // A database hint must never require unrelated Engine inventories, nor report
+    // recovery of a full inventory health incident after reading only containers.
+    internal static async Task<IReadOnlyList<DockerContainerCandidate>?> ContainerCandidatesAsync(DockerReadGrant grant,
+        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
+    {
+        using var reader = Open(grant.Endpoint, trackProcess: true);
+        return await reader.ReadContainerCandidatesAsync(grant, current, ct);
+    }
+
+    internal async Task<IReadOnlyList<DockerContainerCandidate>?> ReadContainerCandidatesAsync(DockerReadGrant grant,
+        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
+    {
+        BeginCatalog();
+        if (grant.Scope.Policy != Observations.ObservationPolicy.Docker ||
+            grant.Generation == Guid.Empty || grant.Generation != grant.Scope.SessionId ||
+            grant.Scope.SubjectId == Guid.Empty || grant.Scope.WorkspaceId == Guid.Empty ||
+            grant.Scope.DeviceId == Guid.Empty || string.IsNullOrWhiteSpace(grant.EngineId) ||
+            string.IsNullOrWhiteSpace(grant.Endpoint)) throw new UnauthorizedAccessException();
+        async Task RequireCurrent()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!await current(ct)) throw new UnauthorizedAccessException();
+        }
+        await RequireCurrent();
+        if (await EngineIdAsync(grant, ct) != grant.EngineId) return null;
+        await RequireCurrent();
+        // SQL hints carry no port, mount, label or mutation evidence. Never fetch
+        // container details or infer empty bindings when the summary omits them.
+        var rows = new List<DockerContainerCandidate>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        using (var document = await GetAsync(grant.Endpoint, "containers/json?all=1", ct))
+        {
+            foreach (var row in Array(document.RootElement))
+            {
+                ct.ThrowIfCancellationRequested();
+                var id = Text(row, "Id");
+                var state = Text(row, "State");
+                var image = Text(row, "Image");
+                if (!DockerResourceCatalog.IsFullId(id) || !ids.Add(id) ||
+                    string.IsNullOrWhiteSpace(state) || string.IsNullOrWhiteSpace(image)) throw Invalid();
+                rows.Add(new(id, ContainerName(row), image, ContainerImageId(row), state));
+            }
+        }
+        await RequireCurrent();
+        if (await EngineIdAsync(grant, ct) != grant.EngineId) return null;
+        await RequireCurrent();
+        return rows;
+    }
 
     internal static async Task<DockerResourceCatalog?> CatalogAsync(DockerReadGrant grant, DockerApiHealth? health,
-        CancellationToken ct)
+        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
     {
         using var reader = Open(grant.Endpoint, trackProcess: health != null);
-        return await reader.ReadCatalogAsync(grant, health, ct);
+        return await reader.ReadCatalogAsync(grant, health, current, ct);
     }
 
     internal async Task<DockerResourceCatalog?> ReadCatalogAsync(DockerReadGrant grant, DockerApiHealth? health,
-        CancellationToken ct)
+        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
     {
-        if (catalog != null) throw new InvalidOperationException("Inventory reader already used.");
+        BeginCatalog();
         catalog = new CatalogRows();
-        var observation = await ObserveInventoryAsync(grant, health, ct);
+        var observation = await ObserveInventoryAsync(grant, health, current, ct);
         return catalog.Complete(observation);
     }
 

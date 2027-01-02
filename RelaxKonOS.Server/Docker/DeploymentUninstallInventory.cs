@@ -8,14 +8,28 @@ internal sealed partial class LocalDockerInventoryReader
 {
     // Never resolve the uninstalling administrator's CLI context. A second list
     // on the same connection must agree with every individual inspection.
-    internal static async Task<string> DetachedDeploymentAsync(Guid id, CancellationToken ct, DeploymentVolumeBinding[]? compose = null)
+    internal static LocalDockerInventoryReader OpenUninstallEngine() =>
+        Open(OperatingSystem.IsWindows() ? WindowsEngine : "unix:///var/run/docker.sock");
+
+    internal async Task<string> DetachedDeploymentAsync(Guid id, CancellationToken ct, DeploymentVolumeBinding[]? compose)
     {
-        var local = OperatingSystem.IsWindows() ? WindowsEngine : "unix:///var/run/docker.sock";
-        using var reader = Open(local);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(12));
-        return compose is null ? await reader.DetachedDeploymentOnConnectionAsync(id, limit.Token)
-            : await reader.CheckComposeRetirementAsync(id, compose, limit.Token);
+        if (compose != null) return await CheckComposeRetirementAsync(id, compose, limit.Token);
+        // Preserve the Linux workload preflight on this connection, without a separate CLI context.
+        var expected = await DeploymentEngineAsync(limit.Token);
+        if (await DetachedDeploymentOnConnectionAsync(id, limit.Token) != expected) throw Invalid();
+        return expected;
+    }
+
+    internal async Task<string> DeploymentEngineAsync(CancellationToken ct)
+    {
+        using var info = await GetAsync(endpoint, "info", ct);
+        var root = info.RootElement;
+        if (!ContainerImageFacts.IsSupportedPlatform(Text(root, "OSType"), Text(root, "Architecture"))) throw Invalid();
+        var engine = Text(root, "ID");
+        if (string.IsNullOrWhiteSpace(engine)) throw Invalid();
+        return ApplicationDeploymentValidation.Reference(engine);
     }
 
     internal async Task<string> DetachedDeploymentOnConnectionAsync(Guid id, CancellationToken ct,

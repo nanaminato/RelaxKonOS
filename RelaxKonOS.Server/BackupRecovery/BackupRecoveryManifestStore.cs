@@ -44,6 +44,7 @@ internal sealed partial class BackupRecoveryManifestStore
                 || _ledger.Entries.Where(x => x.Manifest.State != BackupRecoveryOperationState.Failed)
                     .Select(x => x.Manifest.BackupId).Intersect(_ledger.Retirements.Select(x => x.BackupId)).Any()
                 || _ledger.Entries.Select(x => x.Manifest.BackupId).Distinct().Count() != _ledger.Entries.Length
+                || _ledger.Entries.Select(x => x.IdempotencyReference).Distinct().Count() != _ledger.Entries.Length
                 || _ledger.Entries.Select(x => x.Manifest.OperationId).Distinct().Count() != _ledger.Entries.Length
                 || _ledger.Entries.Any(entry => !Valid(entry))) throw new JsonException();
         }
@@ -52,7 +53,7 @@ internal sealed partial class BackupRecoveryManifestStore
 
     public BackupManifestEntry[] Read()
     {
-        lock (_gate) { EnsureAvailable(); return [.. _ledger.Entries.OrderByDescending(x => x.Manifest.CreatedAt)]; }
+        lock (_gate) { EnsureAvailable(); CheckCurrent(); return [.. _ledger.Entries.OrderByDescending(x => x.Manifest.CreatedAt)]; }
     }
 
     public BackupManifestEntry? Get(Guid backupId) => Read().FirstOrDefault(x => x.Manifest.BackupId == backupId);
@@ -67,6 +68,7 @@ internal sealed partial class BackupRecoveryManifestStore
         lock (_gate)
         {
             EnsureAvailable();
+            CheckCurrent();
             if (_ledger.Removals.Any(x => x.Reference == idempotencyReference)) throw RemovalConflict();
             var existing = _ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == idempotencyReference);
             if (existing is not null)

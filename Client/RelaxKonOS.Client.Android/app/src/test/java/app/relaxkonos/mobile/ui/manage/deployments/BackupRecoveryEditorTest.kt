@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.deployments
 
+import app.relaxkonos.mobile.core.net.descriptorFixture
 import app.relaxkonos.mobile.*
 import app.relaxkonos.mobile.core.auth.*
 import app.relaxkonos.mobile.core.net.*
@@ -21,6 +22,8 @@ class BackupRecoveryEditorTest {
     private var reads = 0
     private var reconciliations = 0
     private var sends = 0
+    private var preflightResponse: ApiResult<BackupPreflight> = ApiResult.Transport(null)
+    private var manifestResponse: ApiResult<BackupManifest> = ApiResult.Transport(null)
     private var onCreate: suspend () -> ApiResult<BackupManifest> = { ApiResult.Transport(null) }
     private val uninstall = reviewedForUninstall()
     private fun reviewedForUninstall() = BackupRemovalReview("uplan-" + "2".repeat(32), manifest.backupId, applicationId,
@@ -71,7 +74,8 @@ class BackupRecoveryEditorTest {
         override suspend fun createDefinitionBackup(serverUrl: String, accessToken: String, applicationId: String, idempotencyKey: String): ApiResult<BackupManifest> {
             sends++; return onCreate()
         }
-        override suspend fun backupPreflight(serverUrl: String, accessToken: String, backupId: String): ApiResult<BackupPreflight> = ApiResult.Transport(null)
+        override suspend fun backupPreflight(serverUrl: String, accessToken: String, backupId: String): ApiResult<BackupPreflight> = preflightResponse
+        override suspend fun backupManifest(serverUrl: String, accessToken: String, backupId: String) = manifestResponse
     }
     private val journal = BackupRecoveryRequestJournal(object : BackupRecoveryRequestStorage {
         var bytes: ByteArray? = null
@@ -99,11 +103,45 @@ class BackupRecoveryEditorTest {
         return editor
     }
 
+    @Test fun mismatchedResponsesDoNotCompleteRequestsOrReportReadiness() = runTest {
+        val editor = reviewForUninstall()
+        editor.dismissUninstall()
+        val owner = session.state.value as SessionState.Active
+        val foreign = manifest.copy(applicationId = "foreign")
+        val ready = BackupPreflight(manifest.backupId, applicationId, null, true, true, emptyList())
+        for (wrong in listOf(ready.copy(backupId = "foreign"), ready.copy(sourceApplicationId = "foreign"))) {
+            preflightResponse = ApiResult.Success(wrong)
+            editor.select(manifest.backupId)
+            runCurrent()
+            assertTrue(editor.state.preflight is ApiResult.Transport)
+        }
+        preflightResponse = ApiResult.Success(ready)
+        editor.select(manifest.backupId)
+        runCurrent()
+        assertEquals(ApiResult.Success(ready), editor.state.preflight)
+        manifestResponse = ApiResult.Success(manifest.copy(backupId = "foreign"))
+        assertTrue(repository.manifest(owner, manifest.backupId) is ApiResult.Transport)
+        for (wrong in listOf(foreign.copy(backupId = "x", operationId = "y"), manifest.copy(operationId = "other"), manifest.copy(backupId = "other"))) {
+            onManifests = { ApiResult.Success(listOf(manifest, wrong)) }
+            assertTrue(repository.manifests(owner, applicationId) is ApiResult.Transport)
+        }
+        onCreate = { ApiResult.Success(foreign) }
+        assertTrue(repository.createDefinitionBackup(owner, applicationId) is ApiResult.Transport)
+        val pending = journal.pending(owner, applicationId)!!
+        onReconcile = { ApiResult.Success(foreign) }
+        assertTrue(repository.reconcileDefinitionBackup(owner, applicationId) is ApiResult.Transport)
+        assertEquals(pending.idempotencyKey, journal.pending(owner, applicationId)?.idempotencyKey)
+        onReconcile = { ApiResult.Success(manifest) }
+        assertEquals(ApiResult.Success(manifest), repository.reconcileDefinitionBackup(owner, applicationId))
+        assertFalse(repository.hasPendingDefinitionBackup(owner, applicationId))
+        editor.close()
+    }
+
     private suspend fun TestScope.batchEditor(): BackupRecoveryEditor {
         val editor = reviewForUninstall()
         editor.dismissUninstall()
         val first = manifest.copy(state = "verified")
-        onManifests = { ApiResult.Success(listOf(first, first.copy(backupId = other.backupId))) }
+        onManifests = { ApiResult.Success(listOf(first, first.copy(backupId = other.backupId, operationId = "second-operation"))) }
         editor.load()
         runCurrent()
         return editor
@@ -289,7 +327,7 @@ class BackupRecoveryEditorTest {
         assertFalse(repository.canTransfer(observer))
         val id = java.util.UUID.randomUUID().toString()
         val file = DeploymentDescriptor.read(
-            """{"Manifest":{"Domain":"application-deployments.descriptor.$id","BundleId":"$id","SchemaVersion":1}}""".encodeToByteArray()
+            descriptorFixture(id, id).encodeToByteArray()
         )
         assertTrue(runCatching { repository.exportDescriptor(observer, id) }.exceptionOrNull() is IllegalArgumentException)
         assertTrue(runCatching { repository.restoreDescriptor(observer, file) }.exceptionOrNull() is IllegalArgumentException)

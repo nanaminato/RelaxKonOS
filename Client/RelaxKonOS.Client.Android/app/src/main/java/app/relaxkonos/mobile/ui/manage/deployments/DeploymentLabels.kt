@@ -5,6 +5,13 @@ import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.ui.common.UiMessage
 import app.relaxkonos.mobile.ui.common.problemMessage
 
+internal fun deploymentRecoveryLabel(code: String): Int = when (code) {
+    "application-deployment.previous_instance_restored" -> R.string.deployments_restored
+    "application-deployment.candidate_unverified" -> R.string.deployments_candidate_unverified
+    "application-deployment.retained_outcome_unknown" -> R.string.deployments_retained_unknown
+    else -> R.string.deployments_recovery
+}
+
 internal fun deploymentLabel(value: String): Int = when (value) {
     "image" -> R.string.deployment_image
     "javaJar" -> R.string.deployment_java

@@ -42,30 +42,57 @@ class DeploymentControlRepositoryTest {
         session.login(ServerConnectionIdentityRules.direct("https://control-review.invalid"), "review", "test".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `rollback and reinstall restore the exact revision timestamp and key after restart`() = runTest {
+        val owner = owner()
+        val version = "2026-10-01T00:00:00.1234567+08:00"
+        for (kind in listOf("rollback", "reinstall")) {
+            val storage = MemoryDeploymentControlStorage()
+            fun open() = DeploymentRepository(gateway, session, controlJournal = DeploymentControlJournal(storage))
+            val sent = mutableListOf<List<String>>()
+            val action: suspend (String, String, String, String, String, String) -> ApiResult<DeploymentOperation> =
+                { _, _, id, revision, stamp, key ->
+                    sent.add(listOf(id, revision, stamp, key))
+                    if (sent.size == 1) ApiResult.Transport(null)
+                    else ApiResult.Success(DeploymentOperation("op", id, kind, "queued", "queued", null, null, null, null, true))
+                }
+            gateway.onRollbackDeployment = if (kind == "rollback") action else null
+            gateway.onReinstallDeployment = if (kind == "reinstall") action else null
+            val first = open()
+            if (kind == "rollback") first.rollback(owner, "app", "revision", version, "key")
+            else first.reinstallCatalog(owner, "app", "revision", version, "key")
+            val second = open()
+            assertEquals(version, second.pendingControl(owner, "app")?.expectedUpdatedAt)
+            assertTrue(second.retryControl(owner, "app") is ApiResult.Success)
+            assertEquals(List(2) { listOf("app", "revision", version, "key") }, sent)
+            assertEquals(null, open().pendingControl(owner, "app"))
+        }
+    }
+
     @Test fun `lost rollback receipt blocks a fresh key and a different control`() = runTest {
         val owner = owner(); var sends = 0
-        gateway.onRollbackDeployment = { _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onRollbackDeployment = { _, _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
         gateway.onDeleteDeployment = { _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
-        repository.rollback(owner, "review-app", "review-revision", "original-key")
-        repository.rollback(owner, "review-app", "review-revision", "fresh-key")
+        repository.rollback(owner, "review-app", "review-revision", "2026-10-01T00:00:00.1234567Z", "original-key")
+        repository.rollback(owner, "review-app", "review-revision", "2026-10-01T00:00:00.1234567Z", "fresh-key")
         repository.delete(owner, "review-app", "2026-10-01T00:00:00.1234567Z", "delete-key")
         assertEquals(1, sends)
     }
     @Test fun `unexpected dispatched exception returns safe failure`() = runTest {
         val owner = owner()
-        gateway.onDeploymentLifecycle = { _, _, _, _, _ -> throw IllegalStateException("private provider detail") }
-        assertEquals(ApiResult.Transport(null), repository.lifecycle(owner, "review-app", DeploymentLifecycleAction.Restart, "original-key"))
+        gateway.onDeploymentLifecycle = { _, _, _, _, _, _ -> throw IllegalStateException("private provider detail") }
+        assertEquals(ApiResult.Transport(null), repository.lifecycle(owner, "review-app", DeploymentLifecycleAction.Restart, "2026-10-01T00:00:00.1234567Z", "original-key"))
     }
     @Test fun `recreated repository retries persisted original action and key`() = runTest {
         val owner = owner(); val storage = MemoryDeploymentControlStorage()
         val first = DeploymentRepository(gateway, session, controlJournal = DeploymentControlJournal(storage))
         val keys = mutableListOf<String>()
-        gateway.onDeploymentLifecycle = { _, _, id, action, key ->
+        gateway.onDeploymentLifecycle = { _, _, id, action, version, key ->
+            assertEquals("2026-10-01T00:00:00.1234567Z", version)
             assertEquals(DeploymentLifecycleAction.Stop, action); keys.add(key)
             if (keys.size == 1) ApiResult.Transport(null)
             else ApiResult.Success(DeploymentOperation("review-operation", id, "stop", "queued", "queued", null, null, null, null, true))
         }
-        first.lifecycle(owner, "review-app", DeploymentLifecycleAction.Stop, "original-key")
+        first.lifecycle(owner, "review-app", DeploymentLifecycleAction.Stop, "2026-10-01T00:00:00.1234567Z", "original-key")
         val restored = DeploymentRepository(gateway, session, controlJournal = DeploymentControlJournal(storage))
         assertNotNull(restored.pendingControl(owner, "review-app"))
         assertTrue(restored.retryControl(owner, "review-app") is ApiResult.Success)
@@ -99,8 +126,8 @@ class DeploymentControlRepositoryTest {
     }
     @Test fun `foreign successful receipt cannot complete pending request`() = runTest {
         val owner = owner()
-        gateway.onRollbackDeployment = { _, _, _, _, _ -> ApiResult.Success(DeploymentOperation("review-operation", "other-app", "rollback", "queued", "queued", null, null, null, null, true)) }
-        assertEquals(ApiResult.Transport(null), repository.rollback(owner, "review-app", "review-revision", "original-key"))
+        gateway.onRollbackDeployment = { _, _, _, _, _, _ -> ApiResult.Success(DeploymentOperation("review-operation", "other-app", "rollback", "queued", "queued", null, null, null, null, true)) }
+        assertEquals(ApiResult.Transport(null), repository.rollback(owner, "review-app", "review-revision", "2026-10-01T00:00:00.1234567Z", "original-key"))
         assertNotNull(repository.pendingControl(owner, "review-app"))
     }
     @Test fun `storage failure prevents sending and corrupt records are not replaced`() = runTest {

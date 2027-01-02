@@ -87,7 +87,7 @@ internal static class DeploymentDefinitionChecks
             var backups = services.GetRequiredService<BackupRecoveryManifestStore>();
             var id = Guid.NewGuid();
             var operation = guardOperations.Create(id, "guard-fixture", DeploymentOperationKind.Deploy, "fixture", "deploy",
-                ApplicationDeploymentValidation.Reference("deploy"), ApplicationDeploymentService.Resources(id), out _).Operation;
+                ApplicationDeploymentValidation.Reference("deploy"), out _).Operation;
             var backup = backups.Create(id, null, "fixture", ApplicationDeploymentValidation.Reference("backup"), out _).Manifest;
             var pending = await guard.InspectOrphanedWorkAsync(services, context, default);
             Check(pending.Count == 2 && pending.All(item => !item.RecoveryRequired)
@@ -122,7 +122,7 @@ internal static class DeploymentDefinitionChecks
         var engine = DispatchProxy.Create<IDockerEngineService, DefinitionReadEngine>();
         var clients = new FixtureHttpClientFactory([]);
         var runtime = new ApplicationDeploymentRuntime(engine, options, clients, NullLogger<ApplicationDeploymentRuntime>.Instance);
-        var manager = new ApplicationDeploymentManager(catalog, secrets, operations, runtime, new ApplicationContainerObservation(engine), options,
+        var manager = new ApplicationDeploymentManager(catalog, secrets, operations, runtime, DefinitionReadEngine.Observation(engine), options,
             new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance));
         var created = await manager.CreateAsync(new CreateApplicationRequest("website", ApplicationSourceKind.Image,
             HostPort: 9080, HealthCheckPath: "/ready", Limits: new(1.5, 16L * 1024 * 1024 + 1, 512),
@@ -136,7 +136,7 @@ internal static class DeploymentDefinitionChecks
             record.CatalogTemplateId, record.CatalogTemplateVersion), out _);
         var preciseVersion = DateTimeOffset.Parse("2026-10-01T00:00:00.1234567+00:00");
         catalog.Activate(created.Id, revision.Id, preciseVersion);
-        var baseline = (await manager.SnapshotAsync(created.Id, default)).Application;
+        var baseline = (await manager.SnapshotAsync(created.Id, static () => Task.CompletedTask, default)).Application;
         var request = new UpdateApplicationRequest("renamed", baseline.WorkloadKind, baseline.ReadinessLevel, baseline.UpdatedAt,
             baseline.HealthCheckPath, baseline.ContainerPort, baseline.HostPort, baseline.BindAddress, baseline.Limits, baseline.Volumes,
             [new("TEXT", " value=kept "), new("TOKEN", "rotated_secret", true, 1)], baseline.SiteId);
@@ -179,11 +179,11 @@ internal static class DeploymentDefinitionChecks
         app.UseAuthentication();
         logChecks.Attach(app);
         app.MapLogsTimelineEndpoints();
-        DefinitionBackupRemovalChecks.Map(app);
+        app.MapBackupRecoveryEndpoints();
         app.UseAuthorization(); app.MapApplicationDeploymentEndpoints(); await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var http = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(20) };
-        await DefinitionBackupRemovalChecks.RunAsync(app.Services, http.BaseAddress, created.Id);
+        await DefinitionBackupRemovalChecks.RunAsync(app.Services, http.BaseAddress, created.Id, logChecks);
         var route = ApplicationDeploymentApiRoutes.Application(created.Id);
         using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Anonymous definition updates must be denied.");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
@@ -239,12 +239,24 @@ internal static class DeploymentDefinitionChecks
         Check(!secrets.Has(created.Id, "TOKEN", 3) && !secrets.Has(created.Id, "SECOND", 1)
             && unchangedLedger.SequenceEqual(File.ReadAllBytes(activeSecretsPath)) && !Directory.EnumerateFiles(Path.GetDirectoryName(activeSecretsPath)!, "*.stage").Any(),
             "Late validation failure must not publish any part of the credential batch.");
+        http.DefaultRequestHeaders.Add("X-Other-Workspace", "1");
+        using (var foreign = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
+        {
+            var body = await foreign.Content.ReadAsStringAsync();
+            Check(foreign.StatusCode == HttpStatusCode.Conflict && body.Contains(ApplicationDeploymentProblemCodes.IdempotencyConflict)
+                && !body.Contains("rotated_secret") && foreign.Headers.CacheControl?.NoStore == true,
+                "Another workspace replayed a definition or received secret values.");
+        }
+        http.DefaultRequestHeaders.Remove("X-Other-Workspace");
+        http.DefaultRequestHeaders.Add("X-Log-Read", "1");
         using (var replay = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
         {
             var replayed = await replay.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);
             Check(replay.IsSuccessStatusCode && replayed!.UpdatedAt == saved.UpdatedAt && replayed.Configuration.Single(x => x.IsSecret).SecretVersion == 2,
                 "A repeated key must return the original response without rotating or updating again.");
         }
+        http.DefaultRequestHeaders.Remove("X-Log-Read");
+        Console.WriteLine("PASS update replay conflicts across workspaces and succeeds for a second device in the same workspace.");
         foreach (var (target, draft) in new[]
         {
             (route, request with { Name = "different" }),
@@ -272,7 +284,7 @@ internal static class DeploymentDefinitionChecks
             && manager.ReadReceipt(unchanged).Configuration.Single(x => x.IsSecret).Value == "rotated_secret",
             "Saving a displayed secret without changes must preserve its value and version.");
         saved = unchanged;
-        operations.Create(created.Id, saved.Name, DeploymentOperationKind.Deploy, "fixture", "active-fixture", ApplicationDeploymentValidation.Reference("active"), [], out _);
+        operations.Create(created.Id, saved.Name, DeploymentOperationKind.Deploy, "fixture", "active-fixture", ApplicationDeploymentValidation.Reference("active"), out _);
         http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "blocked-save");
         using (var blocked = await http.PutAsJsonAsync(route, request with { ExpectedUpdatedAt = saved.UpdatedAt }, RelaxKonOsJsonOptions.Default))
             Check(blocked.StatusCode == HttpStatusCode.Conflict && (await blocked.Content.ReadAsStringAsync()).Contains(ApplicationDeploymentProblemCodes.ResourceConflict),
@@ -284,10 +296,20 @@ internal static class DeploymentDefinitionChecks
             readEngine.ReadProblem = problem;
             using var response = await http.GetAsync(ApplicationDeploymentApiRoutes.Applications);
             var applications = await response.Content.ReadFromJsonAsync<ApplicationDto[]>(RelaxKonOsJsonOptions.Default);
-            Check(response.IsSuccessStatusCode && applications!.Single().ActualState == ApplicationActualState.Unknown,
+            Check(response.IsSuccessStatusCode && applications!.Length == 3 && applications.Single(x => x.Id == created.Id).ActualState == ApplicationActualState.Unknown,
                 "Docker read failure must preserve definitions with unknown observed state instead of returning HTTP 500: " + problem);
         }
         readEngine.ReadProblem = null;
+        readEngine.OnList = () =>
+        {
+            readEngine.EngineId = Guid.NewGuid().ToString();
+            return Task.FromResult<IReadOnlyList<DockerContainerDto>>([]);
+        };
+        var switched = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(route, RelaxKonOsJsonOptions.Default);
+        Check(switched!.Application is { ActualState: ApplicationActualState.Unknown, DriftProblemCode: null },
+            "A foreign empty inventory must not be treated as a missing container.");
+        readEngine.OnList = null;
+        Console.WriteLine("PASS deployment empty inventory on replaced engine withheld without missing-container drift.");
         var other = await manager.CreateAsync(new CreateApplicationRequest("other-app", ApplicationSourceKind.Image, ApplicationWorkloadKind.Worker,
             ApplicationReadinessLevel.Process, HealthCheckPath: null, Configuration: [new("OTHER", "other_1", true)]), "definition-test", default);
         for (var index = 2; index <= 4; index++) secrets.Set(other.Id, "OTHER", "other_" + index);
@@ -409,6 +431,28 @@ internal static class DeploymentDefinitionChecks
         RejectCorruptCatalog();
         Console.WriteLine("PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.");
         await logChecks.VerifyAsync(http.BaseAddress, catalog, created.Id);
+        var reboundId = new string('e', 64);
+        readEngine.OnList = () =>
+        {
+            catalog.BindRuntime(created.Id, ApplicationDeploymentValidation.ContainerName(created.Id), reboundId, ApplicationDesiredState.Running);
+            return Task.FromResult<IReadOnlyList<DockerContainerDto>>([]);
+        };
+        var rebound = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(route, RelaxKonOsJsonOptions.Default);
+        Check(rebound!.Application is { ActualState: ApplicationActualState.Unknown, DriftProblemCode: null }
+            && rebound.Application.ContainerId == reboundId, "Previous inventory crossed a runtime rebind.");
+        Console.WriteLine("PASS deployment rebind during list returned the new definition without stale runtime evidence.");
+        var start = readEngine.Calls.Count;
+        readEngine.OnList = () =>
+        {
+            logChecks.RevokeRegular();
+            return Task.FromResult<IReadOnlyList<DockerContainerDto>>([new(new string('f', 64),
+                ApplicationDeploymentValidation.ContainerName(created.Id), "fixture", "running", "running")]);
+        };
+        using var revoked = await http.GetAsync(route);
+        Check(revoked.StatusCode == HttpStatusCode.Forbidden &&
+            readEngine.Calls.Skip(start).SequenceEqual([nameof(IDockerEngineService.ListContainersAsync)]),
+            "Access revoked during listing must prevent further container inspection.");
+        Console.WriteLine("PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.");
         await app.StopAsync();
         Console.WriteLine("BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.");
     }
@@ -418,6 +462,10 @@ internal static class DeploymentDefinitionChecks
 
 public class DefinitionReadEngine : DispatchProxy
 {
+    internal string EngineId { get; set; } = "fixture-engine";
+    internal static ApplicationContainerObservation Observation(IDockerEngineService engine) =>
+        new(new DeploymentObservationEngine(_ => Task.FromResult(("fixture", (engine as DefinitionReadEngine)?.EngineId ?? "engine")),
+            endpoint => endpoint == "fixture" ? engine : throw new InvalidOperationException()));
     public List<string> Calls { get; } = [];
     public string? ReadProblem { get; set; }
     public Func<Task<IReadOnlyList<DockerContainerDto>>>? OnList { get; set; }

@@ -4,6 +4,7 @@ internal sealed class ComposeReadbackFixture : IDockerInventoryReader
 {
     internal EngineFact[] Rows = [];
     internal string Drift = "";
+    internal Action? OnRead;
     private EngineFact[] volumes = [];
 
     internal ComposeCompletion Complete(DockerReadGrant grant, Guid id, VerifiedComposeCandidate entry)
@@ -21,11 +22,16 @@ internal sealed class ComposeReadbackFixture : IDockerInventoryReader
             ComposeVolumePlan.Evidence(entry.Project, entry.Impacts, Rows, volumes)!);
     }
 
-    public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct) =>
-        Task.FromResult(Drift == "engine" ? "wrong" : grant.EngineId);
-
-    public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct)
+    public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct)
     {
+        OnRead?.Invoke();
+        return Task.FromResult(Drift == "engine" ? "wrong" : grant.EngineId);
+    }
+
+    public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind,
+        Func<Task> requireCurrent, CancellationToken ct)
+    {
+        OnRead?.Invoke();
         if (kind == EngineResourceKind.Volume)
             return Task.FromResult<IReadOnlyList<EngineFact>>(Drift switch
             {

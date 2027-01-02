@@ -3574,8 +3574,8 @@ public static class ComposeFixturePipe
                         while ($inputStream.ReadLine()) { }
                         $body = switch -CaseSensitive ($line) {
                             'GET /v1.47/info HTTP/1.1' {
-                                if ($state.Changed) { $state.ChangedReads++; '{"ID":"replaced"}' }
-                                else { '{"ID":"fixture"}' }
+                                if ($state.Changed) { $state.ChangedReads++; '{"ID":"replaced","OSType":"linux","Architecture":"amd64"}' }
+                                else { '{"ID":"fixture-daemon","OSType":"linux","Architecture":"amd64"}' }
                             }
                             'GET /v1.47/containers/json?all=1 HTTP/1.1' { '[]' }
                             'GET /v1.47/images/json?all=1 HTTP/1.1' { $state.ImageReads++; '[]' }

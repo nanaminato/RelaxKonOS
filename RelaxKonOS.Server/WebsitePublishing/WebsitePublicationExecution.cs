@@ -87,7 +87,8 @@ internal sealed class WebsitePublicationExecution : IDisposable
             var application = RequireRecord(id);
             if (application != _target) return false;
             var view = await observation.ObserveAsync(application, ct);
-            return ApplicationDeploymentMapper.ActualState(application, view.Container, view.EngineAvailable) == ApplicationActualState.Running;
+            return catalog.CanPublishWebsite(application)
+                && ApplicationDeploymentMapper.ActualState(application, view) == ApplicationActualState.Running;
         }
         private ApplicationRecord RequireRecord(Guid id) => catalog.Find(id)
             ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);

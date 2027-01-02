@@ -1,0 +1,148 @@
+deployment-owner-1098 | selected assertions, see report for scope and prior failed attempts.
+Windows and isolated Linux, run from repository root. Local image required.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Cases: --deployment-definition-only --catalog-update-only --deployment-progress-only (each separately)
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case>
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/test:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll <case>
+Earlier pre-split Linux run lacked Linux apphost. Nested mount failed before launch. Successful separate PTY check follows.
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$apphost=(Resolve-Path RelaxKonOS.Server/bin/Debug/net10.0/linux-x64/RelaxKonOS.Server).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" -v "${apphost}:/apphost:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'mkdir /tmp/runner; cp -R /test/. /tmp/runner/; cp /apphost /tmp/runner/RelaxKonOS.Server; chmod 755 /tmp/runner/RelaxKonOS.Server; exec dotnet /tmp/runner/RelaxKonOS.Server.Tests.dll --terminal-lifecycle-only'
+Windows temporary hosts against Docker Desktop Linux engine.
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --deployment-retain-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec <user|system>
+
+SHA256
+232d903408e8925dd4b2361d5b52220a02cbf330539d5872567ef07be06808f1  RelaxKonOS.Server/Endpoints/ObservationRequestAccess.cs
+bd92627beb305ff4721d3e8b27da872af19c6802802de7dc79dbbd46670bad15  RelaxKonOS.Server/Endpoints/ApplicationDeploymentEndpoints.cs
+5bc45dfc4e929cc2105f2121e06a6951965bc4dfa11b1ce6c3b42eb13d0eb71d  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+8327627c7abdecf3436e0c2c0b9aa4216fd065e19afb0af9041421ee8f665372  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentOperationStore.cs
+949ebc41115f2e0dd4207d77f1a02965cee5ccff3db86049ba7b392a05cdf67c  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDefinitionChecks.cs
+6c1a970b23875460e22b9e327da5c6847374d13a184873396e354aea069bb055  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+88e395b13b1221695a7711f9d6c20251d1955bc721b4f5f1949f3498c1a7814b  Tests/Server/RelaxKonOS.Server.Tests/ApplicationDeploymentDiagnosticsVerification.cs
+99a3b5f73a2600af7628c85926924dd23c340dcbb2cf05f02958ece03da7dc96  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+a1736453782de3e48495ffa0a3639013281ed1d2566e46d902a95850ebcc05bd  Tests/Server/RelaxKonOS.Server.Tests/ApplicationDeploymentProgressVerification.cs
+20c48d02cf02512e5074b82b54b2439e20e74051eab72bd38e96f4fad775ade4  Tests/Server/RelaxKonOS.Server.Tests/TerminalResidencyChecks.cs
+843509f75e0bd9c694020f73a53668e1490b9beb1850741fcb27b23e52c57f4a  RelaxKonOS.Server/bin/Debug/net10.0/linux-x64/RelaxKonOS.Server
+07d7f44c8da11fcce93bab303006599e5f1a14365980995b84d23b0f45056de4  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+c5f1176c47e2040bec56251da026b974db054c89ee9a83d00aec4350e06f89ee  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+2ed60bb1e62e7e65782d3c0514c63a9e9397e9877daaff38278056b75559c1ae  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+6e1d97693a04bbb83203b488f69d92005560c32508f7deaf9b28528b749e5637  artifacts/1098-build.log
+ce42051e64eb7c6e33192fb574260abd7cb98d97f551192aa32ffbdf0f35a3e3  artifacts/1098-deployment-definition-only.log
+da58babe83dde2e4eaa4f8de7ccf796745fb27a9a81bca4c29757a649d9ce539  artifacts/1098-catalog-update-only.log
+4e47ff3d9d48fb49430955c3d02ca314e2e00deecc0fd8bd1ac98a5df81759f0  artifacts/1098-deployment-progress-only.log
+6d75ca72d5a711df06a5f4f203a5af4623c59bcc8484df0edbda0df8b11be112  artifacts/1098-linux-deployment-definition-only.log
+f008c4486826491ee3a35b8b8cc63fb6f0ad564d34a95765826d918d765fca7b  artifacts/1098-linux-catalog-update-only.log
+4e47ff3d9d48fb49430955c3d02ca314e2e00deecc0fd8bd1ac98a5df81759f0  artifacts/1098-linux-deployment-progress-only.log
+034a567911f07e642f4963a5a4b6656148cde6de11bfa7729f76f44282e479c9  artifacts/1098-linux-pty-failure.log
+6fad7f993b63bba22000cf5f3fc7a7c21b27b0a560e9b9c5785dd2755f532546  artifacts/1098-linux-terminal.log
+27a1ecd8146147241cf812b878fdc145e97b8f6ffbd562026c87e77b4fbd58b5  artifacts/1098-linux-terminal-retry.log
+da1597c10604e57c181bafb0452b6af236d2ded9abf2495c372e80aec059bcb1  artifacts/1098-user.log
+05511ebe460b09de10c2045262d8641dd8f6e35de80de4a362e125e409db61a8  artifacts/1098-system.log
+
+1098-build.log 2027-01-02T04:24:48.382031+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.25
+
+1098-deployment-definition-only.log 2027-01-02T04:24:51.462427+08:00
+PASS update replay conflicts across workspaces and succeeds for a second device in the same workspace.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1098-catalog-update-only.log 2027-01-02T04:25:02.043628+08:00
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS catalog installation replay rejected another workspace before dispatch.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1098-deployment-progress-only.log 2027-01-02T04:25:08.259204+08:00
+PASS duplicate deployment keys, mismatched owners, malformed references and detached audit records refused on reopen.
+PASS foreign workspace cannot read or evict another deployment upload.
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+1098-linux-deployment-definition-only.log 2027-01-02T04:25:09.898127+08:00
+PASS update replay conflicts across workspaces and succeeds for a second device in the same workspace.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1098-linux-catalog-update-only.log 2027-01-02T04:25:18.017685+08:00
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS catalog installation replay rejected another workspace before dispatch.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1098-linux-deployment-progress-only.log 2027-01-02T04:25:21.185262+08:00
+PASS duplicate deployment keys, mismatched owners, malformed references and detached audit records refused on reopen.
+PASS foreign workspace cannot read or evict another deployment upload.
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+1098-linux-pty-failure.log 2027-01-02T04:23:43.556693+08:00
+Unhandled exception. System.ComponentModel.Win32Exception (2): An error occurred trying to start process '/test/RelaxKonOS.Server' with working directory '/'. No such file or directory
+
+1098-linux-terminal.log 2027-01-02T04:25:19.931374+08:00
+OCI mount point creation refused on read-only parent before starting the test.
+
+1098-linux-terminal-retry.log 2027-01-02T04:25:52.657367+08:00
+PASS TERMINAL RESIDENCY 17: Own native Unix PTY waits for its real reader, then confirms and reaps the bound root through pidfd
+Terminal residency checks passed: 17
+Terminal Hub contract checks passed.
+PASS TerminalHub logout isolates concurrent login sessions and refuses expired reattachment.
+PASS ObservationHub logout isolates concurrent login sessions and refuses expired reattachment.
+
+1098-user.log 2027-01-02T04:26:00.874807+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved User mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved User mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1098-system.log 2027-01-02T04:26:41.787324+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved System mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved System mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.

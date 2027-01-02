@@ -1,0 +1,88 @@
+deployment-port-recovery-1108 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet and dotnet build Tests/ServerModules --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --catalog-update-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --catalog-update-only"
+First live attempt overlapped catalog tests. Serial runs passed. Final Server.Tests rebuild adds created/running/exited live probes. DLL hashes below are for the final build.
+Windows docker image inspect busybox:1.37 --format "{{.Id}}" and verify local ID, no RK_TEST_DEPLOYMENTS_* overrides.
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --deployment-mounted-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec <user|system> separately
+
+SHA256
+2afb86b1656c4812b1cccf4101a12fe2eac82dd45ba7cfebde610a7afbe80e36  RelaxKonOS.Server/Docker/DockerCliEngineService.DeploymentMounts.cs
+2bd46a1c5a25156e5be370675cab2f9d299ee1e07c9f1f68bbd0789058de3420  RelaxKonOS.Server/Docker/IDockerEngineService.cs
+c2aa6f937d0a166bef6f648e132abf51266f284ed2fc7b0cb72f9612b38c9e0e  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentRuntime.cs
+d85b37652ea7349836e1e5b6ed1862f2b0becfe87daafc19bd833ddd18d18f09  RelaxKonOS.Server/BackupRecovery/DeploymentCatalogRecovery.cs
+2c6284bd05144ec80f8ffcd537ffc7630091d21d40ffc38474642a8c1ee0db2f  Tests/ServerModules/Program.cs
+dfab3e1472dae0f0d9917354b8c91f2165afc4f0bdc335fdc22e04f5875a0461  Tests/Server/RelaxKonOS.Server.Tests/DeploymentSiteRecoveryChecks.cs
+5ecdf5c46858511c9ce7be98334e5515eb91d5b062e952dde4c2a7bd0253627b  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+72a16c27115fb6f118cea4428d9ef21c95a4fee4b723869d446c8943fa106405  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+59a4206fcf0becf1e233e0f85844d749bcca8663ffbcfbb82136159542b207ce  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+0ccfd9c1f7254bf9ef449dd4f5da71982e316416f77cb94b2f58b92ff3ce331e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+630748fd80e2dfbc150b909f65d7247a9645dfdcd4d43804cb10db40921fe976  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+f50189506cc6c0f7e9afd8601d96c37eb28000ca1603ab2ca892f17c3f812b3d  artifacts/1108-build-Server.log
+43cccc60b80eeb53fd08c62746a1eed450e8fff105ed06b61850462cfa6d0ac0  artifacts/1108-build-ServerModules.log
+0b74cc75b93c284185f6de2d45ff12fe81f083420c874f7bc678a262c43da206  artifacts/1108-win-catalog-update.log
+096cba8f283876458cd7763cf483b5d2b3513664e1407793eafaa7ffbcf94429  artifacts/1108-linux-catalog-update.log
+838973caff543ac1d58eee45937997713349325aa1ab8b9ec219a7af0b561e67  artifacts/1108-first.log
+b8161697b4b715f2a4ffc17e3c70d68df693814ae3277e59b47c27b61eae0cea  artifacts/1108-final-build-Server.log
+71e9f3bf941b6b40a9dad893da021c2037aba013cc5da01708f93e1c8656b2cd  artifacts/1108-final-mounted-user.log
+f2ce9be948876270aa7196a0a8b246f0b221a417cdae1c7c9940e95e5dfc3086  artifacts/1108-final-mounted-system.log
+
+1108-build-Server.log 2027-01-02T05:40:29.773811+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:16.08
+
+1108-build-ServerModules.log 2027-01-02T05:40:42.809789+08:00
+    180 个警告
+    0 个错误
+
+已用时间 00:00:12.75
+
+1108-win-catalog-update.log 2027-01-02T05:40:55.872649+08:00
+PASS deployment descriptor checks configured and live ports, stopped state, extra bindings and implicit publishing.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1108-linux-catalog-update.log 2027-01-02T05:41:04.058527+08:00
+PASS deployment descriptor checks configured and live ports, stopped state, extra bindings and implicit publishing.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1108-first.log 2027-01-02T05:40:52.790007+08:00
+Unhandled exception. System.InvalidOperationException: Create failed: docker.engine_busy
+
+1108-final-build-Server.log 2027-01-02T05:42:36.566069+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.53
+
+1108-final-mounted-user.log 2027-01-02T05:43:13.068241+08:00
+PASS real deployment port evidence created, rejected missing, wildcard, changed port and wrong state.
+PASS real deployment port evidence running, rejected missing, wildcard, changed port and wrong state.
+PASS real deployment port evidence exited, rejected missing, wildcard, changed port and wrong state.
+Resolved User mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1108-final-mounted-system.log 2027-01-02T05:43:48.695705+08:00
+PASS real deployment port evidence created, rejected missing, wildcard, changed port and wrong state.
+PASS real deployment port evidence running, rejected missing, wildcard, changed port and wrong state.
+PASS real deployment port evidence exited, rejected missing, wildcard, changed port and wrong state.
+Resolved System mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.

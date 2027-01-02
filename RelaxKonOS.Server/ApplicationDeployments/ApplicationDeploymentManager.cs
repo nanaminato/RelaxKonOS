@@ -1,5 +1,4 @@
 using RelaxKonOS.Protocol.ApplicationDeployments;
-using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
@@ -42,18 +41,20 @@ internal sealed partial class ApplicationDeploymentManager(
     /// Share one listing and inspect each matching container to verify its binding. When the engine cannot be reached the observed state is
     /// reported as unknown rather than invented: an unreachable engine is not a stopped workload.
     /// </summary>
-    public async Task<ApplicationDto[]> ListAsync(CancellationToken cancellationToken)
+    public async Task<ApplicationDto[]> ListAsync(Func<Task> requireCurrent, CancellationToken cancellationToken)
     {
-        IReadOnlyList<DockerContainerDto>? containers;
-        try { containers = await observation.ListAsync(cancellationToken); }
-        catch (ApplicationDeploymentException) { containers = null; }
-
+        var applications = catalog.ReadApplications();
+        var views = await observation.ObserveBatchAsync(applications, requireCurrent, cancellationToken);
+        // The catalog replaces immutable records on edit or rebind. Never attach a
+        // previous record's runtime evidence to the newly selected deployment.
+        var observed = applications.Select((app, i) => (app, view: views[i])).ToDictionary(row => row.app.Id);
+        var currentApplications = catalog.ReadApplications();
         var revisions = catalog.ReadRevisionsAll().ToDictionary(revision => revision.Id);
         var result = new List<ApplicationDto>();
-        foreach (var application in catalog.ReadApplications())
+        foreach (var application in currentApplications)
         {
-            var view = containers is null ? new ApplicationContainerObservation.RuntimeView(null, false, false)
-                : await observation.InspectAsync(application, containers, cancellationToken);
+            var view = observed.TryGetValue(application.Id, out var row) && ReferenceEquals(row.app, application)
+                ? row.view : default;
             result.Add(ApplicationDeploymentMapper.Describe(application,
                 application.CurrentRevisionId is { } currentId && revisions.TryGetValue(currentId, out var current) ? current : null,
                 view.Container, view.EngineAvailable, view.Owned, secrets: null));
@@ -61,10 +62,13 @@ internal sealed partial class ApplicationDeploymentManager(
         return result.ToArray();
     }
 
-    public async Task<ApplicationDeploymentSnapshotDto> SnapshotAsync(Guid applicationId, CancellationToken cancellationToken)
+    public async Task<ApplicationDeploymentSnapshotDto> SnapshotAsync(Guid applicationId, Func<Task> requireCurrent, CancellationToken cancellationToken)
     {
         var application = Require(applicationId);
-        var view = await observation.ObserveAsync(application, cancellationToken);
+        var view = (await observation.ObserveBatchAsync([application], requireCurrent, cancellationToken))[0];
+        var latest = Require(applicationId);
+        if (!ReferenceEquals(latest, application)) view = default;
+        application = latest;
         var revisions = catalog.ReadRevisions(applicationId);
         var current = revisions.FirstOrDefault(revision => revision.Id == application.CurrentRevisionId);
         var active = operations.GetActive(applicationId);

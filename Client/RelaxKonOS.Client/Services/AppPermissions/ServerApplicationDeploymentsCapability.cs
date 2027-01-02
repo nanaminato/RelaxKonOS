@@ -97,18 +97,18 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
 
     public Task<DeploymentOperationDto> DeployAsync(Guid applicationId, DeployApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.DeployAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
-            result => Matches(result, applicationId));
+            operation => Matches(operation, applicationId) && operation.Kind == DeploymentOperationKind.Deploy);
 
     public Task<CatalogApplicationUpdatePreviewDto> PreviewCatalogUpdateAsync(Guid applicationId, string templateVersion, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.PreviewCatalogUpdateAsync(applicationId, templateVersion, token), manage: false, cancellationToken);
 
     public Task<DeploymentOperationDto> UpdateCatalogAsync(Guid applicationId, UpdateCatalogApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.UpdateCatalogAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
-            result => Matches(result, applicationId));
+            operation => Matches(operation, applicationId) && operation.Kind == DeploymentOperationKind.Deploy);
 
     public Task<DeploymentOperationDto> RollbackAsync(Guid applicationId, RollbackApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.RollbackAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
-            result => Matches(result, applicationId));
+            operation => Matches(operation, applicationId) && operation.Kind == DeploymentOperationKind.Rollback);
 
     public Task<CatalogRemovalReview> ReviewCatalogUninstallAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ReviewCatalogUninstallAsync(applicationId, token), manage: true, cancellationToken);
@@ -146,15 +146,17 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
 
     public Task<DeploymentOperationDto> ReinstallCatalogAsync(Guid applicationId, ReinstallCatalogApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ReinstallCatalogAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
-            result => Matches(result, applicationId));
+            operation => Matches(operation, applicationId) && operation.Kind == DeploymentOperationKind.Reinstall);
 
     public Task<DeploymentOperationDto> LifecycleAsync(Guid applicationId, string action, ApplicationLifecycleRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.LifecycleAsync(applicationId, action, request, idempotencyKey, token), manage: true, cancellationToken,
-            result => Matches(result, applicationId));
+            operation => Matches(operation, applicationId) && (action, operation.Kind) is
+                ("start", DeploymentOperationKind.Start) or ("stop", DeploymentOperationKind.Stop) or
+                ("restart", DeploymentOperationKind.Restart));
 
     public Task<DeploymentOperationDto> DeleteAsync(Guid applicationId, DeleteApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.DeleteAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
-            result => Matches(result, applicationId));
+            operation => Matches(operation, applicationId) && operation.Kind == DeploymentOperationKind.Delete);
 
     public Task<DeploymentOperationDto?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.GetOperationAsync(operationId, token), manage: false, cancellationToken,

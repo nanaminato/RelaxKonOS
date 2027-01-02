@@ -9,7 +9,7 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 internal sealed partial class ApplicationDeploymentManager
 {
     private static readonly IDataProtector RemovalProofs = new EphemeralDataProtectionProvider()
-        .CreateProtector("RelaxKonOS.ApplicationDeployments.RetainedRemoval.v1");
+        .CreateProtector("RelaxKonOS.ApplicationDeployments.RetainedRemoval.v2");
     private static readonly RecordRemovalDriver.Selection RetainedInstance = new(
         "application-deployments.instances", "relaxkonos.application-deployments",
         "Remove the retained definition, revision history and secret versions. Preserve all Docker volumes and backups.");
@@ -26,7 +26,7 @@ internal sealed partial class ApplicationDeploymentManager
     {
         var app = Retained(id);
         var engine = await VerifyRemovalAsync(app, uninstall, ct);
-        var approval = InspectRemoval(app, scope, null, null, ct, engine);
+        var approval = InspectRemoval(app, scope, null, null, ct, engine, uninstall);
         return approval.Review with { Proof = Proofs(scope, uninstall)
             .Protect(JsonSerializer.Serialize(approval)) };
     }
@@ -57,7 +57,7 @@ internal sealed partial class ApplicationDeploymentManager
         if (approval.Review.ExpiresAt <= DateTimeOffset.UtcNow) throw RemovalConflict();
         var app = Retained(id);
         var engine = await VerifyRemovalAsync(app, true, ct);
-        return InspectRemoval(app, scope, approval, null, ct, engine).Selection ?? throw RemovalConflict();
+        return InspectRemoval(app, scope, approval, null, ct, engine, uninstall: true).Selection ?? throw RemovalConflict();
     }
 
     internal async Task<CatalogRemovalReceipt> ApplyRemovalAsync(Guid id, BusinessRemovalScope scope,
@@ -69,8 +69,8 @@ internal sealed partial class ApplicationDeploymentManager
         if (catalog.RemovalReceipt(id, review.PlanId, scope) is { } prior) return prior;
         if (review.ExpiresAt <= DateTimeOffset.UtcNow) throw RemovalConflict();
         var app = Retained(id);
-        await VerifyRemovalAsync(app, false, ct);
-        InspectRemoval(app, scope, approval, authorized, ct);
+        var engine = await VerifyRemovalAsync(app, false, ct);
+        InspectRemoval(app, scope, approval, authorized, ct, engine, uninstall: false);
         return catalog.RemovalReceipt(id, review.PlanId, scope) ?? throw RemovalConflict();
     }
 
@@ -92,29 +92,34 @@ internal sealed partial class ApplicationDeploymentManager
         return binding;
     }
 
-    private async Task<string?> VerifyRemovalAsync(ApplicationRecord app, bool uninstall, CancellationToken ct)
+    internal Func<Docker.LocalDockerInventoryReader> OpenUninstallInventory { get; init; } =
+        Docker.LocalDockerInventoryReader.OpenUninstallEngine;
+
+    private async Task<string> VerifyRemovalAsync(ApplicationRecord app, bool uninstall, CancellationToken ct)
     {
-        if (!app.ManagedCompose)
-        {
-            await runtime.RequireDetachedAsync(app.Id, ct);
-            return uninstall ? await runtime.UninstallEngineAsync(app.Id, ct) : null;
-        }
-        var binding = OriginalBinding(app);
-        var claims = catalog.ComposeClaims(binding, secrets);
+        var binding = app.ManagedCompose ? OriginalBinding(app) : null;
+        var claims = binding == null ? null : catalog.ComposeClaims(binding, secrets);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
             using var inventory = await OpenRemovalInventory(budget.Token);
-            var engine = await inventory.CheckComposeRetirementAsync(app.Id, claims, budget.Token);
-            if (engine != binding.Engine) throw RemovalConflict();
-            return uninstall ? engine : null;
+            var engine = await inventory.DetachedDeploymentAsync(app.Id, budget.Token, claims);
+            if (engine != (binding?.Engine ?? app.RetainedEngine)) throw RemovalConflict();
+            // The offline executor does not inherit the interactive Docker context.
+            // Do not issue a ticket for a different daemon behind the system socket.
+            if (uninstall)
+            {
+                using var system = OpenUninstallInventory();
+                if (engine != await system.DetachedDeploymentAsync(app.Id, budget.Token, claims)) throw RemovalConflict();
+            }
+            return engine;
         }
         catch (Exception error) when (!ct.IsCancellationRequested && VolumeReadFailure(error)) { throw RemovalConflict(); }
     }
 
     private Approval InspectRemoval(ApplicationRecord expected, BusinessRemovalScope scope, Approval? approval,
-        Func<bool>? authorized, CancellationToken ct, string? engine = null)
+        Func<bool>? authorized, CancellationToken ct, string engine, bool uninstall)
     {
         var id = expected.Id;
         Approval? result = null;
@@ -137,11 +142,11 @@ internal sealed partial class ApplicationDeploymentManager
                 foreach (var field in revisions.SelectMany(r => r.Configuration).Concat(app.Configuration).Where(f => f.IsSecret))
                     if (!secrets.Has(id, field.Name, field.SecretVersion)) throw RemovalConflict();
                 var inputs = secrets.InspectRetained(id);
-                var stamp = ApplicationDeploymentValidation.Reference(catalog.RemovalStamp(id) + inputs.Stamp);
+                var stamp = ApplicationDeploymentValidation.Reference(catalog.RemovalStamp(id) + inputs.Stamp + engine);
                 var review = new CatalogRemovalReview(approval?.Review.PlanId ?? $"uplan-{Guid.NewGuid():N}", id, app.Name,
                     app.CurrentRevisionId!.Value, revisions.Length, inputs.Count, volumes,
                     approval?.Review.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(2), "");
-                var selected = engine == null ? null : catalog.PrepareUninstall(review, scope, secrets, operations, engine);
+                var selected = uninstall ? catalog.PrepareUninstall(review, scope, secrets, operations, engine) : null;
                 result = new(review, stamp, selected);
                 if (approval is null) return app;
                 if (selected != null)

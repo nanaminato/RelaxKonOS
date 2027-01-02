@@ -5,6 +5,23 @@ using RelaxKonOS.Server.Stateless;
 
 internal static class BusinessTransferChecks
 {
+    internal static byte[] WithCredentialWatermark(byte[] data, string keyFile)
+    {
+        var key = File.ReadAllBytes(keyFile);
+        try
+        {
+            var bundle = EncryptedBusinessStateVault.Decode(data);
+            var m = bundle.Manifest;
+            using var payload = EncryptedBusinessStateVault.Restore<System.Text.Json.JsonDocument>(
+                bundle, m.Domain, m.HostId, m.SubjectId, 0, key).Value ?? throw new InvalidDataException();
+            var marked = EncryptedBusinessStateVault.Export(m.Domain, m.HostId, m.SubjectId, 1, key, payload);
+            using var verified = EncryptedBusinessStateVault.Restore<System.Text.Json.JsonDocument>(
+                marked, m.Domain, m.HostId, m.SubjectId, 1, key).Value ?? throw new InvalidDataException();
+            return EncryptedBusinessStateVault.Encode(marked);
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
     internal static byte[] Transfer(string kind, bool send, Guid source, Guid owner, Guid destination, Guid recipient,
         byte[] key, byte[] next, byte[] data, bool refuse = false, string? fingerprint = null)
     {
@@ -47,13 +64,18 @@ internal static class BusinessTransferChecks
     {
         var executable = Path.Combine(AppContext.BaseDirectory,
             OperatingSystem.IsWindows() ? "RelaxKonOS.Server.exe" : "RelaxKonOS.Server");
-        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
+        // Framework-dependent runs may share a test output directory across operating systems.
+        var host = Environment.ProcessPath;
+        var useDotnet = Path.GetFileNameWithoutExtension(host) == "dotnet";
+        var start = new System.Diagnostics.ProcessStartInfo(useDotnet ? host! : executable)
         {
             ArgumentList = { "business-transfer", send ? "send" : "receive", kind, source.ToString("D"),
                 owner.ToString("D"), destination.ToString("D"), recipient.ToString("D"),
                 EncryptedBusinessStateVault.KeyFingerprint(next) },
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
-        }) ?? throw new InvalidOperationException();
+        };
+        if (useDotnet) start.ArgumentList.Insert(0, Path.Combine(AppContext.BaseDirectory, "RelaxKonOS.Server.dll"));
+        using var process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var wire = new MemoryStream();
         try

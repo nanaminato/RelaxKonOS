@@ -19,11 +19,14 @@ internal interface IDockerInventoryReader
 {
     // The reader must pin every read to the authorized endpoint, including identity probes.
     Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct);
-    Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct);
+    Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind,
+        Func<Task> requireCurrent, CancellationToken ct);
 }
 
 internal sealed partial class DockerEngineObservation(IDockerInventoryReader reader, TimeProvider clock)
 {
+    private sealed class AccessRevokedException : UnauthorizedAccessException;
+
     // Readers are single-connection. References must survive a fresh reader within this process.
     private static readonly byte[] Secret = RandomNumberGenerator.GetBytes(32);
 
@@ -35,11 +38,11 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
         (await ObserveAsync(grant, ct)).Resources;
 
     internal Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct) =>
-        ObserveAsync(grant, ct, null);
+        ObserveAsync(grant, ct, null, null);
 
     // Internal evidence only. Keep native IDs and labels off the wire.
     internal async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct,
-        Action<IReadOnlyList<EngineFact>>? capture)
+        Action<IReadOnlyList<EngineFact>>? capture, Func<CancellationToken, Task<bool>>? current)
     {
         ct.ThrowIfCancellationRequested();
         if (grant.Scope.Policy != ObservationPolicy.Docker || grant.Scope.SubjectId == Guid.Empty ||
@@ -48,29 +51,47 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
 
         var sources = new List<ObservationSource>();
         var facts = new List<EngineFact>();
-        try
+        // Session and controller loss must escape the native I/O error filters.
+        // Otherwise a denial looks like a partial list and the next GET still runs.
+        async Task CheckAsync()
         {
-            if (await reader.EngineIdAsync(grant, ct) != grant.EngineId) return Missing();
-            foreach (var kind in Enum.GetValues<EngineResourceKind>())
-            {
-                ct.ThrowIfCancellationRequested();
-                var source = "docker." + kind.ToString().ToLowerInvariant();
-                try
-                {
-                    var rows = await reader.ReadAsync(grant, kind, ct);
-                    facts.AddRange(ValidateRows(kind, rows, ct));
-                    sources.Add(new(source, ObservationSourceStatus.Succeeded, []));
-                }
-                catch (Exception e) when (ReadFailure(e))
-                {
-                    sources.Add(Failed(source, e is NotSupportedException));
-                }
-            }
-            if (await reader.EngineIdAsync(grant, ct) != grant.EngineId) return Missing();
+            ct.ThrowIfCancellationRequested();
+            if (current != null && !await current(ct)) throw new AccessRevokedException();
+            ct.ThrowIfCancellationRequested();
         }
-        catch (Exception e) when (ReadFailure(e)) { return Missing(e is NotSupportedException); }
 
-        ct.ThrowIfCancellationRequested();
+        async Task<DockerInventorySnapshot?> IdentityFailureAsync()
+        {
+            await CheckAsync();
+            bool unsupported = false;
+            try
+            {
+                if (await reader.EngineIdAsync(grant, ct) == grant.EngineId) return null;
+            }
+            catch (Exception e) when (ReadFailure(e)) { unsupported = e is NotSupportedException; }
+            await CheckAsync();
+            return Missing(unsupported);
+        }
+
+        if (await IdentityFailureAsync() is { } initialFailure) return initialFailure;
+        foreach (var kind in Enum.GetValues<EngineResourceKind>())
+        {
+            await CheckAsync();
+            var source = "docker." + kind.ToString().ToLowerInvariant();
+            try
+            {
+                var rows = await reader.ReadAsync(grant, kind, CheckAsync, ct);
+                ValidateRows(kind, rows, ct, healthOnly: false);
+                facts.AddRange(rows);
+                sources.Add(new(source, ObservationSourceStatus.Succeeded, []));
+            }
+            catch (Exception e) when (e is not AccessRevokedException && ReadFailure(e))
+            {
+                sources.Add(Failed(source, e is NotSupportedException));
+            }
+        }
+        if (await IdentityFailureAsync() is { } finalFailure) return finalFailure;
+        await CheckAsync();
         var scope = grant.Scope;
         var engine = Digest(scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.SessionId,
             scope.AppId, grant.Generation, grant.Endpoint, grant.EngineId);
@@ -112,18 +133,20 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
         }
     }
 
-    internal static List<EngineFact> ValidateRows(EngineResourceKind kind, IReadOnlyList<EngineFact> rows, CancellationToken ct)
+    // Only the list probe can accept an unknown binding set. It never returns
+    // resource facts to callers or produces a revision from the summary.
+    internal static void ValidateListHealth(EngineResourceKind kind, IReadOnlyList<EngineFact> rows, CancellationToken ct) =>
+        ValidateRows(kind, rows, ct, healthOnly: true);
+
+    private static void ValidateRows(EngineResourceKind kind, IReadOnlyList<EngineFact> rows, CancellationToken ct, bool healthOnly)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var valid = new List<EngineFact>();
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
-            if (row.Kind != kind || !Valid(row) || !seen.Add(kind == EngineResourceKind.Volume ? row.Name : row.Id))
+            if (row.Kind != kind || !Valid(row, healthOnly) || !seen.Add(kind == EngineResourceKind.Volume ? row.Name : row.Id))
                 throw new DockerReadException("docker.invalid_inventory");
-            valid.Add(row);
         }
-        return valid;
     }
 
     private static bool ReadFailure(Exception e) => e is DockerReadException or IOException or TimeoutException
@@ -140,13 +163,16 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
         .OrderBy(p => p.Protocol, StringComparer.Ordinal).ThenBy(p => p.Target)
         .ThenBy(p => p.Address, StringComparer.Ordinal).ThenBy(p => p.Published).ToArray();
 
-    internal static bool Valid(EngineFact row) => !string.IsNullOrWhiteSpace(row.Name) && row.Kind switch
+    internal static bool Valid(EngineFact row) => Valid(row, healthOnly: false);
+
+    private static bool Valid(EngineFact row, bool healthOnly) => !string.IsNullOrWhiteSpace(row.Name) && row.Kind switch
     {
         EngineResourceKind.Container => FullId(row.Id) && ImageId(row.ImageId)
             && !string.IsNullOrWhiteSpace(row.State) && row.Mounts != null &&
-            row.Ports != null && row.Ports.Distinct().Count() == row.Ports.Count && row.Ports.All(p => p.Protocol is "tcp" or "udp" or "sctp" &&
+            (row.Ports == null ? healthOnly && row.State == "running" :
+                row.Ports.Distinct().Count() == row.Ports.Count && row.Ports.All(p => p.Protocol is "tcp" or "udp" or "sctp" &&
                 p.Target is > 0 and <= 65535 && (p.Published == null ? p.Address.Length == 0 :
-                    p.Published is > 0 and <= 65535 && System.Net.IPAddress.TryParse(p.Address, out _))) &&
+                    p.Published is > 0 and <= 65535 && System.Net.IPAddress.TryParse(p.Address, out _)))) &&
             row.Mounts.All(m => m.Type is "volume" or "bind" or "tmpfs" &&
                 (m.Type == "tmpfs" || !string.IsNullOrWhiteSpace(m.Source)) && !string.IsNullOrWhiteSpace(m.Destination)) &&
             row.Mounts.DistinctBy(m => m.Destination).Count() == row.Mounts.Count,

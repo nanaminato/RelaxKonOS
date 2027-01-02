@@ -4,12 +4,32 @@
 > 应用包目录与受管多服务实例的后续架构见[容器应用平台设计](../platform/RelaxKonOS.ContainerApplications.Design.md)。
 >
 > 冻结日期：2026-09-19。
+
+[桌面部署向导](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-clients-1095) 在操作失败且附带恢复结果时分行显示两项本地化消息，仍按原操作读取诊断。移动端见 [Android 应用部署](../../Client/RelaxKonOS.Client.Android/docs/features/ApplicationDeployments.md)。
+
+[单容器清理 1092](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-compensation-1092) 统一使用非强制移除，防止检查之后已重启的工作负载被强制清理。中断恢复与激活失败回退共用候选清理，停止前后比对操作、应用、角色、修订及序号、镜像、完整容器 ID 与所处阶段的名称。只在停止成功并读到 created 或 exited 时移除。
+
+[卸载实测 1088](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-deletion-1088) 覆盖单容器删除。已绑定的应用缺少原容器时停止卸载，需人工核对引擎与资源。无绑定草稿只取得只读 CLI。删除在同一端点按顺序授权一次强制停止和一次移除，停止失败不再移除。移除前复查完整 ID、修订、标签、名称与停止状态，移除后核对引擎及脱离状态。失败不会自动重建已移除的容器。
+
+[启停与重启验收 1087](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-lifecycle-1087) 覆盖普通单容器应用。命令固定本地端点，原生检查前后核对引擎身份，检查完整 ID、规范名称、受管归属、应用、候选角色和修订。重启只允许按顺序各执行一次停止与启动。提交前验证实际状态，启动后还须通过就绪检查。外部进程仍可能在检查和命令之间修改 Docker 资源。
 >
 > 本文冻结第一阶段（M1–M5）的领域模型、协议、状态机、模板契约、持久化与恢复语义、客户端形态和测试策略。协议一经本文冻结即直接生效：按根目录 `AGENTS.md`，首个正式发布前不保留旧路由、别名、双格式解析或兼容适配器，契约变更在同一次改动内更新全部仓库调用方。
 
 ## 桌面部署观察与回执边界
 
 桌面部署 SDK 在请求开始时记录读取授权版本。管理请求同时记录管理授权版本。交付响应和上传进度前重新核对原连接、角色及相应授权版本。撤销后重新授予只允许新请求。上传进度、日志和连接回调在存在同步上下文时回到调用方的上下文交付。实时日志在投递和执行时分别检查，防止排队期间已失效的回调更新窗口。日志重连核对服务、实际地址、会话、账号、工作区和操作 ID。停止观察只取消该日志连接对共享令牌刷新的等待。
+
+桌面部署向导从提交定义起使用同一个观察令牌。关闭后忽略迟到的定义和操作回执，禁止接续发布和订阅。撤权时停止轮询并清空实时日志、失败诊断和截断标志。诊断必须匹配操作、应用、操作类型、阶段与问题码。关闭观察不会发起取消服务端任务的请求。
+
+操作台账只接受服务端当前序列化格式。每条操作的资源锁由台账按应用 ID 生成，调用方不再提交资源列表。同一应用存在多个阻止变更的操作时拒绝加载。每次读取核对目录和文件身份、单链接及完整文件摘要。发布使用独占的新临时文件，落盘后检查新旧内容并替换，Linux 同步父目录。文件缺失、替换或内容变化将使当前存储实例停止提供操作和回执，返回 503。应保留现场并核实原件后再重开。摘要用于检查加载后的变化，不能替代独立签名或防回退存储。[跨平台文件与目录重装验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-ledger-1099)
+
+定义创建与更新、目录安装和升级、部署、回滚、重装、启停及删除使用观察范围中的账号作为审计主体。请求指纹绑定主机、账号、工作区和应用身份，不包含设备与会话。同账号在另一工作区复用已留存的同一幂等键会收到冲突。原工作区换设备后，具备当前管理权的同一主体可按原键和原请求重试。旧指纹不做兼容匹配。操作台账发现重复幂等引用或操作与审计的主体、应用、类型、资源不一致时拒绝加载并保留原件。[部署回执与台账核验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-owner-1098)
+
+启动、停止和重启均提交用户所见应用的完整 `updatedAt` 作为 `expectedUpdatedAt`。协调器在定义锁内核对后才预留新任务，执行器再核对一次。原请求携带原幂等键重试时优先返回既有操作。新键配旧版本将被拒绝，必须刷新并重新选择动作。连续停止和启动应使用停止后的新版本。[版本冲突与回执验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-lifecycle-1069)
+
+回滚和目录重装均绑定用户确认时的应用定义版本及目标修订 ID。相同修订仍存在时，定义变更也会使旧确认失效。确认后不得直接用最新读取的时间替换原值。原请求重试必须保留时间、修订 ID 和原幂等键。[跨端修订确认验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#revision-confirmation-1070)
+
+桌面工作区在停止、重启、回滚、删除和重装确认返回时复核明细版本和原选中行。回滚还要求原修订仍被选中。切换应用后不采纳上个应用的迟到回执。SDK 对部署、模板更新、回滚、启停、重启、删除和重装的回执核对操作类型。模板更新按服务端返回的 Deploy 类型校验。[桌面向导与工作区验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-wizard-1068)
 
 桌面 SDK 的 `WatchLogs` 使用 `DeploymentLogConnectionState` 区分连接中、实时接收与访问终止。普通断线可重连。服务端每 500 毫秒核对当前订阅，观察作用域失效时发送仅含原操作 ID 的撤回通知。桌面另在无消息期间检查本地授权版本。收到本操作的撤回通知、协商返回 401 或 403、订阅被拒或本地授权发生替换时，向导清除日志和截断标记。原观察停止接收和补读。重新授权后需开启新观察。REST 状态读取独立检查，日志终止不代表部署终止。操作消失或操作、应用、种类不匹配时，向导也会停止订阅并清空日志。服务端撤回投递失败后只重试撤回，成功后仅移除原订阅。见[撤回与重连验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-1051)。
 
@@ -24,6 +44,8 @@
 交付的形状是**停机替换**（stop-and-replace）的发布事务：新实例发布成功并通过对就绪检查后，才删除旧实例并把候选容器改名为规范名称；任一步失败都尽力恢复上一实例与站点配置，且恢复结果与原始错误分开上报。
 
 ### 运行实例身份和丢失目录恢复
+
+部署描述符恢复只接受撤销水位为零的定义包。即使密钥、主体与宿主匹配，携带非零撤销水位的包也会在写入前被拒绝。见[恢复与清理验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#definition-watermark-1125)。
 
 列表与详情共享枚举结果，并对同名容器执行 inspect 核验。替换、启停、回滚和删除使用与目录及修订匹配的完整容器 ID。候选激活时一起提交修订和运行绑定。禁止从名称或标签推断先前的运行绑定。同名替换时实际状态为未知，拒绝读取替换容器日志。删除前检查额外实例，显式删卷时在停服前和真正删除前均核对卷名称、驱动、角色、应用归属及共享引用。
 
@@ -98,7 +120,19 @@ Goal §2 把「单服务 Compose 项目」列入第一阶段范围，实施清�
 
 ### 独立销毁已保留的模板实例
 
+单服务模板进入保留状态前，服务端要求原容器仍在，并核对完整容器 ID、规范名称、应用与修订标签。它先读取所选本机引擎的 ID 摘要，停止和删除前复核，删除后再检查同一引擎的两份清单和逐项详情。只有核对通过才释放当前修订的挂载输入，在同一次目录写入中清除运行绑定并保存 `retainedEngine`。记录中只存引擎 ID 的 SHA-256 摘要。原容器已消失、引擎变更或检查失败时不能据空清单认定停用成功。若已发生原生操作，仍须核对实际资源。
+
+单服务模板重装只使用一次选定的本机 Docker 端点执行预检、就绪检查、创建、启动、改名和失败补偿。每次写入前重新读取引擎 ID，核对保留摘要。创建命令带 `--pull=never`，只接受原修订的完整镜像 ID、候选名称和本次操作标签。每个重装客户端只允许创建一次。后续命令仅针对创建回执中的完整容器 ID，可改名为该实例的规范名称。改名后复核容器仍在运行、标签与 ID 一致，提交时再次比较保留记录。详见[固定端点与创建回执验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#reinstall-1065)。
+
+重装按原修订的声明顺序读取已认证卷凭据。缺少凭据、凭据校验失败或已有销毁尝试时拒绝重装。创建前检查原引擎、卷身份、占用和路径重叠。请求只允许原修订的数据卷和按配置生成的只读密钥目录。启动和改名前通过原生清单复核候选容器、操作标签、卷来源、目标路径及读写模式，防止同名卷被重新创建后误用。[原卷验证范围](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#reinstall-volumes-1066)
+
+重装客户端在创建前读取当前加密台账，核准修订目录、文件清单、权限与每个密钥版本的内容，保留目录身份和该应用密钥记录的摘要。启动及改名前再次核对这些证据，并从原生容器清单确认只读绑定的来源和目标。没有密钥的修订不接受绑定挂载，有密钥的修订只允许该目录绑定至 `/run/relaxkonos/secrets`。额外挂载、错误类型、可写挂载或密钥证据变化会中止操作。补偿删除候选时仍核对原引擎与创建回执，避免因挂载漂移而无法清理候选。清理文件前另行核验所属修订与内容，冲突时保留现场。[密钥目录验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#reinstall-bind-1067)
+
+重装前、创建前、激活前及失败补偿入口会检查保留引擎。成功激活清除该保留摘要。独立销毁、整机卸载评审及离线读取也会复核。单服务保留记录缺少摘要时目录校验失败，不从当前引擎推断旧记录的归属。受管多服务模板使用独立加密激活绑定。见[实测与限制](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retention-engine-1064)。
+
 先经普通卸载进入 `Retained`。独立销毁只处理一份应用定义、全部保留修订、配置回执快照和对应的加密秘密版本。镜像、命名卷、独立备份、历史操作与其他实例保留。单服务模板按定义和修订中声明的不同卷名计算保留卷数。受管多服务模板按所有服务的原卷身份记录计算，检查加密激活绑定、原始引擎和卷集合。残留同项目网络、容器、额外卷、缺卷或使用方会阻止销毁。移除后不能再从该实例发起重装。
+
+评审和确认通过受支持的本机端点读取原生清单。单服务模板先核对引擎支持的 Linux 工作负载平台，在同一连接上读取全部容器、逐项检查，再复查清单和引擎 ID。任一阶段发现实例标签、规范名称或同前缀容器都会阻止删除。评审证明绑定引擎 ID 摘要，签发后切换引擎必须重新评审。卸载授权还要对系统端点独立检查，两处引擎必须一致。旧证明作废，已提交的回执仍可按原计划查询。见[保留实例销毁验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retained-1063)。
 
 1. 评审返回实例 ID、名称、当前修订、修订数、秘密版本数、保留卷数、计划号、到期时间和证明。证明只在签发进程和当前用户、工作区、设备、会话内有效，时限两分钟。
 2. 提交原评审并明确确认实例 ID 和名称。两次请求都要求管理权，检查运行中或结果待核对的操作、站点绑定、残留挂载和引擎里包括改名、停止在内的容器。销毁在定义与秘密存储写锁内使用第 6 阶段执行器，再核对控制权和评审内容。应用目录变更、秘密轮换、证明不符或发布冲突时拒绝。
@@ -189,13 +223,13 @@ LinuxSystem、WindowsSystem 和 WindowsUser 支持向整机卸载器交接一份
 | POST | `/applications/{id}/catalog-removal/apply` | 提交 `review`、`confirmedApplicationId` 和 `confirmedName`，同步返回销毁回执 | Manage |
 | GET | `/applications/{id}/catalog-removal/receipts/{planId}` | 查询持久回执 | Manage |
 | DELETE | `/applications/{id}` | 必须提交确认时完整的 `expectedUpdatedAt` 和 `confirmed=true`。普通应用删除记录，已部署目录实例卸载后保留实例、活动修订、卷及秘密版本 → `202` | Manage |
-| POST | `/applications/{id}/catalog-reinstall` | 确认并提交原实例的保留修订 ID，核对原镜像和自有卷后重装 → `202` | Manage |
+| POST | `/applications/{id}/catalog-reinstall` | 提交确认时的 `expectedUpdatedAt` 与保留修订 ID，核对原镜像和自有卷后重装 → `202` | Manage |
 | GET | `/applications/{id}/revisions` | 修订列表 | Read |
 | GET | `/applications/{id}/operations` | 该应用的近期操作 | Read |
 | GET | `/applications/{id}/logs` | 有界脱敏日志 | Read |
 | POST | `/applications/{id}/deploy` | 发布新修订 → `202` | Manage |
-| POST | `/applications/{id}/rollback` | 回滚到既有修订 → `202` | Manage |
-| POST | `/applications/{id}/start` \| `/stop` \| `/restart` | 生命周期 → `202` | Manage |
+| POST | `/applications/{id}/rollback` | 携带同一快照的 `expectedUpdatedAt` 与目标修订 ID 回滚 → `202` | Manage |
+| POST | `/applications/{id}/start` \| `/stop` \| `/restart` | 携带所见定义的 `expectedUpdatedAt`，接受后返回 `202` | Manage |
 | GET | `/operations/{operationId}` | 操作状态 | Read |
 | GET | `/operations/active?applicationId=` | 该应用的活动操作 | Read |
 | POST | `/operations/{operationId}/cancel` | 请求取消 | Manage |
@@ -203,6 +237,8 @@ LinuxSystem、WindowsSystem 和 WindowsUser 支持向整机卸载器交接一份
 | POST | `/file-references` | 按当前用户读取文件并暂存副本，返回引用 ID | Manage |
 
 普通部署删除在预检前选定受支持的本地 Docker 端点。后续 CLI 读取、停止、移除和卷清理都使用该端点。CLI 写入只允许针对原记录的完整容器 ID 执行立即停止和移除。没有容器绑定时不允许写容器，日志读取实例也不接受写命令。卷仍需独立核对引擎身份、归属、创建时间和占用。[两种 Windows 模式的隔离宿主验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-mounted)使用同一应用测试停服存活、日志与显式带卷删除。
+
+部署列表、详情与后台单项观察共用本机引擎身份核对。列表只读取一次容器清单，按完整 ID 检查容器。每次检查前及整批返回前核对端点与引擎 ID。引擎变化时整批运行状态未知，不据此报告丢失。HTTP 读取在引擎调用之间复核观察授权，读取中被替换的部署记录只返回新定义，不沿用旧状态。见[部署和网站发布验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-1062)。
 
 容器日志与统一时间线使用同一部署读取入口。它独立于 Docker 管理模块，固定到受支持的本地引擎端点，检查引擎 ID、部署更新时间、当前修订、完整容器 ID、规范名称和归属标签。清单与详情必须匹配完整 ID。尚无绑定、没有当前修订或受管 Compose 不提供单容器输出时返回空尾部。绑定失配或引擎读取失败返回 409，统一时间线保留仍可核实的操作记录并标记容器尾部未核实。桌面刷新撤下旧输出，拒绝应用、修订、容器或行数不匹配的回执。
 
@@ -246,7 +282,7 @@ Core 将引擎标识摘要、网络 ID、各服务 ID 与卷指纹按实例、�
 
 宿主能力：`ServerHostCapabilitiesDto.ApplicationDeployments`；描述符常量 `server.application-deployments`；宿主特性 `ServerHostFeature.ApplicationDeployments`。
 
-**User Mode 不支持本能力。** 本领域组合 Docker Engine，因而继承 Docker 边界；无 sudo 的 User Mode 宿主不可达 Engine，不得被提供该功能。`Supports(ApplicationDeployments) == false` 与 `Describe()` 的 `ApplicationDeployments: !user` 必须一致，两者都已按此实现。
+**LinuxUser 不提供应用部署。** 服务端 `ServerModeResolver.Supports` 将 Linux 个人版的 Docker 和应用部署能力一并关闭，`Describe()` 调用相同判断。WindowsUser 允许这些主机能力，实际入口还取决于启用模块与本机引擎访问权。
 
 ### 3.3 问题码
 
@@ -257,7 +293,7 @@ Core 将引擎标识摘要、网络 ID、各服务 ID 与卷指纹按实例、�
 - 输入处理：`file_reference_unavailable`、`archive_unavailable`、`archive_too_large`、`archive_unsafe_entry`、`archive_too_many_entries`、`archive_expanded_too_large`、`archive_content_invalid`、`image_reference_invalid`、`image_not_found`、`image_platform_mismatch`、`registry_authentication_failed`、`registry_unreachable`、`entry_point_invalid`、`runtime_mismatch`、`dependency_install_failed`、`build_failed`、`secret_version_missing`。
 - 运行时：`container_create_failed`、`container_start_failed`、`container_stop_failed`、`container_remove_failed`、`health_check_failed`、`health_check_timeout`、`activation_failed`、`proxy_validation_failed`、`proxy_unavailable`、`volume_create_failed`、`volume_remove_failed`、`staging_cleanup_failed`。
 - 结果：`failed`、`cancelled`、`interrupted`、`not_supported`。
-- 恢复（与原始错误分开上报）：`recovery_failed`、`recovery_unknown`、`previous_instance_restored`、`orphaned_resources`。
+- 恢复（与原始错误分开上报）：`candidate_unverified`、`retained_outcome_unknown`、`recovery_unknown`、`previous_instance_restored`、`orphaned_resources`。
 - 漂移：`drift_container_missing`、`drift_container_externally_modified`、`drift_image_missing`、`drift_volume_missing`、`drift_unowned_resource`。
 
 ### 3.4 严格请求契约
@@ -305,8 +341,8 @@ programEntry, arguments[], selfContained
 | 请求 | 条件 | 未满足时 |
 | --- | --- | --- |
 | `DeployApplicationRequest` | `confirmed = true` | `confirmation_required` 400 |
-| `RollbackApplicationRequest` | `confirmed = true` | `confirmation_required` 400 |
-| `ApplicationLifecycleRequest` | `force` 为真时必须 `confirmed` | `confirmation_required` 400 |
+| `RollbackApplicationRequest`、`ReinstallCatalogApplicationRequest` | `confirmed = true`，非空 `revisionId` 与完整 `expectedUpdatedAt` | 无效请求或缺少确认 400，过期定义 409 |
+| `ApplicationLifecycleRequest` | 必传非默认 `expectedUpdatedAt`，`force` 为真时必须 `confirmed` | 缺少版本或确认 400，版本变化 409 |
 | `DeleteApplicationRequest` | 必传完整 `expectedUpdatedAt` 和 `confirmed=true` | 缺字段、默认时间或未确认返回 400，版本冲突返回 409 |
 
 创建与更新定义不携带 `confirmed`：它们不触达运行实例。
@@ -424,7 +460,7 @@ Core 验证请求并打开当前操作者的暂存归档。所选 Application De
 恢复结果**单独上报**：
 
 - 恢复成功 → `recoveryProblemCode = previous_instance_restored`。
-- 恢复失败 → `recoveryProblemCode = recovery_failed`，且原始 `problemCode` 保持不变。
+- [恢复失败](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-recovery-1094)时保留原始 problemCode，状态为 Interrupted。普通部署与回滚报告 candidate_unverified 并阻止新写入，宿主启动时重核。保留式重装报告 retained_outcome_unknown，不自动重试。仅在核对原容器 ID 与实际状态后才确认原实例恢复。
 - 从未有过上一实例 → 账本绑定清空并记为已恢复。
 
 因此「部分成功」永远不会被呈现为成功，原始错误也永远不会被恢复结果顶替。
@@ -664,7 +700,7 @@ relaxkonos.role={workload|candidate}
 - **结构化参数**：一切 Docker 调用传结构化参数，**不拼接 shell 命令**；容器入口与参数用数组表达并按模板校验。
 - **日志脱敏与长度限制**：应用日志行经 `ApplicationDeploymentLogSanitizer`（复用 Mihomo 域的 `ProxyLogSanitizer`，上限 512 字符）处理后返回；tail 被限在 1–1000。
 - **审计**：记录操作者引用、目标应用、操作类型、结果、operation ID 与资源锁；**不保存凭据与原始构建输出**。操作者以 SHA-256 引用形式存储，不回传明文标识。
-- **授权范围**：读日志、取消任务、访问上传引用都检查资源权限；应用管理**不能绕开 Docker 高权限边界**（这正是 User Mode 被排除的原因）。
+- **授权范围**：读日志、取消任务、访问上传引用都检查资源权限；应用管理**不能绕开 Docker 高权限边界**（LinuxUser 不开放此入口）。
 
 ## 14. 实施顺序与映射
 

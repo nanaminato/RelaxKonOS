@@ -172,7 +172,7 @@ class Acceptance:
                 require(False, "The uninstalled ntfy endpoint is still open.")
         except ConnectionRefusedError:
             pass
-        self.wait(self.api(route + "/catalog-reinstall", "POST", dict(revisionId=revision_id, confirmed=True), uuid4().hex, (202,)))
+        self.wait(self.api(route + "/catalog-reinstall", "POST", dict(revisionId=revision_id, expectedUpdatedAt=retained["updatedAt"], confirmed=True), uuid4().hex, (202,)))
         require(self.snapshot(a)["application"]["currentRevisionId"] == revision_id and self.volume(a) == a_volume,
                 "Reinstall changed the retained instance revision or volume.")
         self.read_ntfy(18081, topic, marker)

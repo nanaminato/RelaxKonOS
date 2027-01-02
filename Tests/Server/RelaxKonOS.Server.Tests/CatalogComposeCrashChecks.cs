@@ -30,7 +30,7 @@ internal static class CatalogComposeCrashChecks
         if (phase == "child")
         {
             var initial = operations.Create(InstanceId, "compose-crash", DeploymentOperationKind.Deploy, Actor, Key,
-                RequestReference, ApplicationDeploymentService.Resources(InstanceId), out _).Operation;
+                RequestReference, out _).Operation;
             var revision = Guid.NewGuid();
             operations.Update(initial.OperationId, prior => prior with
             {
@@ -71,7 +71,7 @@ internal static class CatalogComposeCrashChecks
         try
         {
             operations.Create(InstanceId, "compose-crash", DeploymentOperationKind.Deploy, Actor, "different-key",
-                RequestReference, ApplicationDeploymentService.Resources(InstanceId), out _);
+                RequestReference, out _);
             throw new InvalidOperationException("A conflicting operation was accepted.");
         }
         catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.ResourceConflict) { }

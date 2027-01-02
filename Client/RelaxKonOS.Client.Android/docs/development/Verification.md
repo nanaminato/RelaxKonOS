@@ -692,6 +692,24 @@ Tailscale 操作引用、服务端模块计划、Squid 待处理文件、通知�
 
 部署定义、Guardian 工作负载与订阅的文件选择器专项使用上述独立包与进程测试源集。单独执行 `tools/Run-Instrumentation.ps1 -Device <序列号> -IsolatedReview -Classes app.relaxkonos.mobile.testing.DescriptorPickerReviewTest -ExpectedTests 3`。需要已解锁设备和本地 DocumentsUI 下载目录。核对随机命名的合成文件经系统选择器保存、重新选择、确认前零提交、确认后仅一次提交、内容逐字节相同。订阅未提供新的来源前恢复按钮须禁用。Guardian 必须回读到停用且无进程的工作负载。下载目录首屏没有测试文件时，按随机标识搜索，仅选择完整同名文件。用例只删除本次创建并核对过内容的文件，并等待宿主 Activity 销毁。测试使用生产界面、存储访问框架和模拟网关，不核验服务端密文认证。
 
+### 本机模拟器加密交接
+
+模拟器须安装独立进程验收包和测试 APK。用 Gradle 参数 `-PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true` 构建 `:app:assembleDebug :app:assembleDebugAndroidTest`。从仓库根目录构建 Debug 版 Server 测试与 Guardian Agent，确认已有本机 BusyBox 1.37 镜像。在 Android 项目目录使用 PowerShell 7。下例设备号应替换为本次隔离模拟器编号。
+
+~~~powershell
+$device = 'emulator-5586'
+$image = docker image inspect busybox:1.37 --format '{{.Id}}'
+if ($LASTEXITCODE) { throw 'Missing local test image' }
+foreach ($kind in 'subscription','guardian') {
+    ./tools/Run-DeviceRecoveryReview.ps1 -Device $device -Emulator -ServerAddress 10.0.2.2 -Kind $kind
+}
+foreach ($mode in 'system','user') {
+    ./tools/Run-DeviceRecoveryReview.ps1 -Device $device -Emulator -ServerAddress 10.0.2.2 -Kind deployment -DeploymentImageId $image -DeploymentMode $mode
+}
+~~~
+
+`-Emulator` 核对设备类型和宿主回环地址。临时 Server 只监听本机，部署交接期间只接受带本轮授权的特定导出和恢复请求各一次。使用系统选择器交接真实密文。部署测试会创建并清理独立容器和卷。此验收使用测试身份，不覆盖实体设备、正式安装或真实登录。参见[第 1126 轮证据](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#descriptor-picker-1126)。
+
 ### 订阅、Guardian 与部署定义的密文跨端恢复
 
 在可信测试局域网使用两套临时 ASP.NET Core 服务。应用和测试 APK 构建时同时启用 `-PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true`。测试驱动通过标准输入把本轮授权、应用 ID 和两个端口写入隔离包的私有目录，传给测试运行器的只有随机文件名。用例读后立即删除，驱动在退出时再次清理该文件。先从仓库根目录执行 `dotnet build Tests/Server/RelaxKonOS.Server.Tests`，再从 Android 项目使用 PowerShell 7 执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind subscription -Device <序列号> -ServerAddress <开发机私网IPv4>`。设备须已安装上述独立 APK、解锁并通过 wlan0 获得唯一的私网 IPv4。ADB 负责核对设备、交接临时测试参数和启动用例。文件导出和恢复直接访问开发机的两个临时 HTTP 端口。脚本不修改防火墙。

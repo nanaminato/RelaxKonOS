@@ -131,6 +131,9 @@
     <string name="deployments_queued">Deployment queued: %1$s</string>
     <string name="deployments_read_only">Read-only access in this version. Creation and lifecycle actions are not yet available.</string>
     <string name="deployments_readiness">Readiness check: %1$s</string>
+    <string name="deployments_restored">The previous instance was restored.</string>
+    <string name="deployments_candidate_unverified">The candidate container could not be verified. Check its identity before restarting the server for another check.</string>
+    <string name="deployments_retained_unknown">The operation on retained data is unresolved. Verify the original operation before making changes.</string>
     <string name="deployments_recovery">The operation left resources requiring attention. Inspect the server before retrying.</string>
     <string name="deployments_replacement_note">A new deployment replaces the running revision and may briefly interrupt service.</string>
     <string name="deployments_revision">Current revision: %1$s</string>

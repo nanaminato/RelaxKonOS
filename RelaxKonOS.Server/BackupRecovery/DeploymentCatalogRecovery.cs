@@ -41,8 +41,7 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         StateRestoreResult<Descriptor> result;
         try
         {
-            result = EncryptedBusinessStateVault.Restore<Descriptor>(EncryptedBusinessStateVault.Decode(data),
-                Domain(id), scope.HostId, scope.SubjectId, 0, scope.Key);
+            result = scope.RestoreDefinition<Descriptor>(data, Domain(id));
         }
         catch (JsonException) { throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt); }
         if (result.Outcome == StateRestoreOutcome.KeyUnavailable)
@@ -159,8 +158,8 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
             || details.Mounts.Count != current.Volumes.Length + (bind is null ? 0 : 1) || details.State is not ("running" or "exited" or "created"))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         IReadOnlyList<DockerDeploymentMount> mounts;
-        var port = app.PublishedRoute is null ? null : new DockerDeploymentPort(current.ContainerPort, current.HostPort!.Value);
-        if (port is not null && details.State != "running")
+        var port = new DockerDeploymentPort(current.ContainerPort, current.HostPort, current.BindAddress, details.State);
+        if (app.PublishedRoute is not null && details.State != "running")
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         try { mounts = await runtime.InspectDeploymentMountsAsync(container.Id, bind, port, ct); }
         catch (DockerReadException)

@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Protocol.Docker;
-using System.Security.Claims;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Residency;
@@ -15,6 +14,7 @@ public static partial class DockerEndpoints
     public static IEndpointRouteBuilder MapDockerEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/docker").RequireAuthorization(Observations.ObservationPolicy.Docker.ReadPolicy).WithTags("Docker").RequireHostFeature(ServerHostFeature.Docker);
+        group.AddEndpointFilter(ObservationRequestAccess.DockerFilterAsync);
         // Direct writes, raw configuration and log output require control access. The native inventory has its own scope checks.
         var control = group.MapGroup("").RequireAuthorization(DockerInventoryEndpoints.ManagePolicy);
         group.MapGet("/status", (HttpContext http, CancellationToken _) =>
@@ -50,7 +50,7 @@ public static partial class DockerEndpoints
         // Every mutation is a durable operation. The 202 answers with the record that will still be
         // readable after the phone that asked for it is gone or the server has restarted.
         control.MapPost("/compose/drafts/apply", (DockerStackDeployRequest request, HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator, CancellationToken ct) =>
-            HandleAsync(async () => Accepted(await coordinator.DeployAsync(request, Actor(http.User), Key(http), ct), coordinator)));
+            HandleAsync(async () => Accepted(await coordinator.DeployAsync(ObservationRequestAccess.For(http).CurrentAsync, request, ObservationRequestAccess.For(http).Actor, Key(http), ct), coordinator)));
         group.MapGet("/stacks/{name}/operations", (string name, int? limit, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
             Handle(() => Results.Ok(coordinator.History(name, limit ?? 20))));
         group.MapGet("/stacks/{name}/operations/active", (string name, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
@@ -58,7 +58,7 @@ public static partial class DockerEndpoints
         group.MapGet("/stack-operations/{operationId:guid}", (Guid operationId, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
             Handle(() => coordinator.Get(operationId) is { } operation ? Results.Ok(operation) : Results.NotFound()));
         group.MapGet("/stack-operations/by-request", (HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
-            Handle(() => coordinator.GetByRequest(Actor(http.User), Key(http)) is { } operation ? Results.Ok(operation) : Results.NotFound()));
+            Handle(() => coordinator.GetByRequest(ObservationRequestAccess.For(http).Actor, Key(http)) is { } operation ? Results.Ok(operation) : Results.NotFound()));
         // Why a step failed is a read of the same operation, so it stays a separate call: listing
         // operations must not carry command output nobody asked to see.
         control.MapGet("/stack-operations/{operationId:guid}/diagnostics", (Guid operationId, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
@@ -81,7 +81,7 @@ public static partial class DockerEndpoints
                 var impact = kind == DockerStackOperationKind.Discard
                     ? await compose.InspectDiscardAsync(name, ct)
                     : await compose.InspectActionAsync(name, ct);
-                http.Response.Headers.CacheControl = "no-store";
+                if (!await ObservationRequestAccess.For(http).CurrentAsync()) return Results.Forbid();
                 return Results.Ok(reviews.Issue(http.User, name, action, impact));
             }));
         control.MapPost("/compose/projects/{name}/{action}/apply", (string name, string action,
@@ -95,7 +95,7 @@ public static partial class DockerEndpoints
                 if (!DockerStackValidation.IsValidReference(request.ExpectedRevision))
                     return Problem(DockerStackProblem.DefinitionChanged, 409);
                 DockerApplicationResourcePolicy.RequireUnmanagedProject(name);
-                var actor = Actor(http.User);
+                var actor = ObservationRequestAccess.For(http).Actor;
                 var key = Key(http);
                 var reviews = http.RequestServices.GetRequiredService<DockerProjectReviews>();
                 reviews.RequireLive(http.User);
@@ -105,7 +105,13 @@ public static partial class DockerEndpoints
                 var current = await coordinator.InspectActionAsync(name, kind, http.RequestAborted);
                 if (current.Revision != request.ExpectedRevision) return Problem(DockerStackProblem.DefinitionChanged, 409);
                 reviews.Verify(http.User, name, action, request);
-                return Accepted(await coordinator.ApplyActionAsync(name, kind, current.Revision, request.Confirmed, actor, key, http.RequestAborted), coordinator);
+                async Task<bool> CanQueue()
+                {
+                    if (!await ObservationRequestAccess.For(http).CurrentAsync()) return false;
+                    reviews.Verify(http.User, name, action, request);
+                    return true;
+                }
+                return Accepted(await coordinator.ApplyActionAsync(CanQueue, name, kind, current.Revision, request.Confirmed, actor, key, http.RequestAborted), coordinator);
             }));
         return app;
     }
@@ -149,14 +155,17 @@ public static partial class DockerEndpoints
 
     private static Task ComposeReadAsync(HttpContext context, Func<IDockerComposeService, CancellationToken, Task<IResult>> read) =>
         ResidentScopedResponse.ExecuteAsync(context, context.RequestServices.GetRequiredService<IResidentModuleWorkLeaseSource>(), RelaxKonOS.Server.Startup.ServerModules.DockerId,
-            (services, ct) => HandleAsync(() => read(services.GetRequiredService<IDockerComposeService>(), ct)),
+            async (services, ct) =>
+            {
+                var access = ObservationRequestAccess.For(context);
+                if (!await access.CurrentAsync()) return Results.Forbid();
+                // ResidentScopedResponse revalidates this same observation before serialization.
+                return await HandleAsync(() => read(services.GetRequiredService<IDockerComposeService>(), ct));
+            },
             static error => error is DockerComposeCleanupException);
 
     /// <summary>An idempotency key is mandatory for every action that can change the host.</summary>
     private static string Key(HttpContext http) => http.Request.Headers["Idempotency-Key"].ToString();
-
-    /// <summary>The actor is a stable identifier, never a display name, and is only ever stored hashed.</summary>
-    private static string Actor(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
 
     private static IResult Accepted(DockerStackOperationDto operation, DockerStackOperationCoordinator coordinator)
     {

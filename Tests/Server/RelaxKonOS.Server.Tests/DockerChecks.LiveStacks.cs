@@ -6,10 +6,34 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using RelaxKonOS.Server.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.UserExecution;
 using RelaxKonOS.Server.Startup;
 
 internal static partial class DockerChecks
 {
+private static readonly ObservationScope LiveStackScope = new(Environment.MachineName,
+    Guid.Parse("21af9c85-f2a5-4dc8-8188-1ca06c1e7734"), Guid.Parse("9fff23a3-f501-4be6-9823-81cecd98903f"),
+    Guid.Parse("17c63069-ce5a-4719-934b-4cb9113ddb34"), Guid.Parse("7e6bd9c4-29d0-44a0-ad27-19a2d20f92bf"),
+    null, ObservationPolicy.Docker, null);
+private static string LiveActor => ObservationRequestAccess.Owner(LiveStackScope);
+private static ClaimsPrincipal LiveStackPrincipal() => new(new ClaimsIdentity([
+    new Claim("sub", LiveStackScope.SubjectId.ToString()), new Claim("role", "controller"),
+    new Claim("workspace_id", LiveStackScope.WorkspaceId.ToString()), new Claim("device_id", LiveStackScope.DeviceId.ToString()),
+    new Claim("sid", LiveStackScope.SessionId!.Value.ToString()), new Claim("security_version", "1"),
+    new Claim("amr", "system"), new Claim("auth_time", "1")], "Fixture"));
+
+private static void RegisterLiveStackScope(IServiceCollection services)
+{
+    var users = new InMemoryUserRepository();
+    var user = users.Add(new() { Id = LiveStackScope.SubjectId, SecurityVersion = 1 });
+    services.AddSingleton<IUserRepository>(users);
+    services.AddSingleton<SessionValidityService>();
+    services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(user.Id));
+    services.AddScoped<ObservationScopeFactory>();
+}
+
 /// <summary>
 /// AD04-T1/T3/T5 on a real Compose host. <see cref="VerifyStackOperationsAsync" /> proves what the
 /// coordinator decides once the Engine's answers are chosen for it; this proves that the commands those
@@ -99,9 +123,9 @@ volumes:
         // AD04-T2 — this server exposes no way to supply a variable, and `docker compose config`
         // substitutes an empty string and still exits 0. Refusing has to happen before the Engine runs.
         var variableVersion = DockerStackValidation.DefinitionVersion(project, variableDocument);
-        var refusal = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(
+        var refusal = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(static () => Task.FromResult(true),
             new DockerStackDeployRequest(new DockerStackDefinitionDto(project, variableDocument), variableVersion),
-            "live-actor", "live-key-variable")),
+            LiveActor, "live-key-variable")),
             "A definition with an unset variable was queued instead of refused.");
         TestAssert.Assert(refusal.ProblemCode == DockerStackProblem.VariableUnresolved && refusal.StatusCode == 400,
             $"An unresolved variable was not refused before execution: {refusal.ProblemCode}/{refusal.StatusCode}.");
@@ -116,9 +140,9 @@ volumes:
             + $"{string.Join(", ", preview.Services.Select(service => $"{service.Service}/{service.Image}/[{string.Join(",", service.Ports)}]"))}; "
             + $"volumes {string.Join(",", preview.Volumes)}; networks {string.Join(",", preview.Networks)}");
 
-        var submitted = (await coordinator.DeployAsync(
+        var submitted = (await coordinator.DeployAsync(static () => Task.FromResult(true),
             new DockerStackDeployRequest(new DockerStackDefinitionDto(project, failing), preview.DefinitionVersion),
-            "live-actor", "live-key-failing"));
+            LiveActor, "live-key-failing"));
         var classified = await WaitAsync(coordinator, submitted.OperationId, 180);
         var recordedServices = string.Join(", ", classified.Services.Select(service => $"{service.Service}={service.State} ({service.Status})"));
         var recordedWorker = classified.Services.SingleOrDefault(service => service.Service == "worker");
@@ -154,17 +178,17 @@ volumes:
         var repairedPreview = await compose.PreviewAsync(new DockerStackDefinitionDto(project, repaired));
         TestAssert.Assert(repairedPreview.DefinitionVersion != preview.DefinitionVersion,
             "A changed document produced the same definition version, so an old approval would still be valid.");
-        var repair = (await coordinator.DeployAsync(
+        var repair = (await coordinator.DeployAsync(static () => Task.FromResult(true),
             new DockerStackDeployRequest(new DockerStackDefinitionDto(project, repaired), repairedPreview.DefinitionVersion),
-            "live-actor", "live-key-repair"));
+            LiveActor, "live-key-repair"));
         var recovered = await WaitAsync(coordinator, repair.OperationId, 180);
         TestAssert.Assert(recovered.State == DockerStackOperationState.Succeeded,
             $"A repaired project was not reported as succeeded: {recovered.State}/{recovered.ProblemCode}.");
 
         // Same key and same document: the ledger answers with the operation it already ran.
-        var replay = (await coordinator.DeployAsync(
+        var replay = (await coordinator.DeployAsync(static () => Task.FromResult(true),
             new DockerStackDeployRequest(new DockerStackDefinitionDto(project, repaired), repairedPreview.DefinitionVersion),
-            "live-actor", "live-key-repair"));
+            LiveActor, "live-key-repair"));
         TestAssert.Assert(replay.OperationId == repair.OperationId,
             "A repeated submission created a second live deployment instead of replaying the recorded operation.");
 
@@ -178,7 +202,7 @@ volumes:
 
         // A stopped project still reserves its volume: the containers exist, so their mounts are held.
         var stopped = await WaitAsync(coordinator,
-            (await coordinator.ApplyActionAsync(project, DockerStackOperationKind.Stop, (await compose.InspectActionAsync(project)).Revision, confirmed: true, "live-actor", "live-key-stop")).OperationId, 180);
+            (await coordinator.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Stop, (await compose.InspectActionAsync(project)).Revision, confirmed: true, LiveActor, "live-key-stop")).OperationId, 180);
         TestAssert.Assert(stopped.State == DockerStackOperationState.Succeeded,
             $"Stopping a live project was not reported as succeeded: {stopped.State}/{stopped.ProblemCode}.");
         var afterStop = await engine.GetVolumeAsync(volume);
@@ -190,7 +214,7 @@ volumes:
 
         // Taking the project down removes the containers and the project network, never the named volume.
         var removed = await WaitAsync(coordinator,
-            (await coordinator.ApplyActionAsync(project, DockerStackOperationKind.Delete, (await compose.InspectActionAsync(project)).Revision, confirmed: true, "live-actor", "live-key-delete")).OperationId, 180);
+            (await coordinator.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Delete, (await compose.InspectActionAsync(project)).Revision, confirmed: true, LiveActor, "live-key-delete")).OperationId, 180);
         TestAssert.Assert(removed.State == DockerStackOperationState.Succeeded,
             $"Removing a live project was not reported as succeeded: {removed.State}/{removed.ProblemCode}.");
         var survivor = await engine.GetVolumeAsync(volume);
@@ -234,14 +258,14 @@ services:
     var leases = services.GetRequiredService<IResidentModuleWorkLeaseSource>();
     using var original = NewStackCoordinator(ledgerDirectory, compose, new TestApplicationLifetime(), 4, events, leases);
     await original.StartAsync(default);
-    var deploy = await original.DeployAsync(request, "live-actor", "live-key-stop-witness");
+    var deploy = await original.DeployAsync(static () => Task.FromResult(true), request, LiveActor, "live-key-stop-witness");
     await UntilAsync(() => Task.FromResult(original.Get(deploy.OperationId)?.State == DockerStackOperationState.Succeeded));
     var container = (await DockerAsync("ps", "--quiet", "--filter", $"label=com.docker.compose.project={project}")).Trim();
     TestAssert.Assert(container.Length == 12 && container.All(Uri.IsHexDigit), "Expected exactly one isolated witness container.");
     await UntilAsync(async () => (await DockerAsync("logs", container)).Contains("ready", StringComparison.Ordinal));
 
     var stopRevision = (await compose.InspectActionAsync(project)).Revision;
-    var receipt = await original.ApplyActionAsync(project, DockerStackOperationKind.Stop, stopRevision, true, "live-actor", "live-key-interrupted-stop");
+    var receipt = await original.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Stop, stopRevision, true, LiveActor, "live-key-interrupted-stop");
     await UntilAsync(async () => (await DockerAsync("logs", container)).Contains("stopping", StringComparison.Ordinal));
     var cliPid = FindLiveStopCli(container);
     TestAssert.Assert(residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId)
@@ -260,9 +284,9 @@ services:
         && !events.Unprotected, "Startup must observe the real Engine under a work lease and persist the original interrupted receipt.");
     // The Engine can finish a stop it accepted before the CLI disconnected.
     await UntilAsync(async () => (await DockerAsync("inspect", "--format", "{{.State.Status}}", container)).Trim() == "exited");
-    var start = await restarted.ApplyActionAsync(project, DockerStackOperationKind.Start, (await compose.InspectActionAsync(project)).Revision, true, "live-actor", "live-key-witness-start");
+    var start = await restarted.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Start, (await compose.InspectActionAsync(project)).Revision, true, LiveActor, "live-key-witness-start");
     await UntilAsync(() => Task.FromResult(restarted.Get(start.OperationId)?.State == DockerStackOperationState.Succeeded));
-    var replay = await restarted.ApplyActionAsync(project, DockerStackOperationKind.Stop, stopRevision, true, "live-actor", "live-key-interrupted-stop");
+    var replay = await restarted.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Stop, stopRevision, true, LiveActor, "live-key-interrupted-stop");
     TestAssert.Assert(replay.OperationId == receipt.OperationId && replay.State == DockerStackOperationState.Interrupted
         && (await DockerAsync("inspect", "--format", "{{.State.Status}}", container)).Trim() == "running"
         && (await DockerAsync("logs", container)).Split('\n').Count(line => line == "stopping") == 1,
@@ -294,7 +318,7 @@ internal static async Task RunLiveCrashWorkerAsync(string ledgerDirectory, strin
     await coordinator.StartAsync(default);
     var revision = (await coordinator.InspectActionAsync(project, DockerStackOperationKind.Stop)).Revision;
     await File.WriteAllTextAsync(Path.Combine(ledgerDirectory, "crash-revision.txt"), revision);
-    var receipt = await coordinator.ApplyActionAsync(project, DockerStackOperationKind.Stop, revision, true, "live-actor", LiveCrashKey);
+    var receipt = await coordinator.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Stop, revision, true, LiveActor, LiveCrashKey);
     Console.WriteLine(receipt.OperationId);
     await Task.Delay(Timeout.InfiniteTimeSpan);
 }
@@ -332,13 +356,14 @@ internal static async Task VerifyLiveHttpDisconnectAsync(string ledgerDirectory,
     builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException());
     builder.Services.AddSingleton<RelaxKonOS.Server.ImageMirrors.IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
     builder.Services.AddSingleton<RelaxKonOS.Server.HostMode.IServerModeResolver, ProgressTestMode>();
+    RegisterLiveStackScope(builder.Services);
     builder.Services.AddAuthentication();
     builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
     await using var app = builder.Build();
     app.UseRouting();
     app.Use(async (context, next) =>
     {
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "live-actor"), new Claim(ClaimTypes.Role, "controller")], "Fixture"));
+        context.User = LiveStackPrincipal();
         if (context.Request.Headers.ContainsKey("X-Hold-Response"))
         {
             using var registration = context.RequestAborted.Register(() => disconnected.TrySetResult());
@@ -370,7 +395,7 @@ internal static async Task VerifyLiveHttpDisconnectAsync(string ledgerDirectory,
     {
         await entered.Task.WaitAsync(ct);
         await UntilAsync(async () => (await DockerAsync("logs", container)).Split('\n').Count(line => line == "stopping") == initialStops + 1);
-        var running = coordinator.GetByRequest("live-actor", key);
+        var running = coordinator.GetByRequest(LiveActor, key);
         TestAssert.Assert(running is { State: DockerStackOperationState.Running } && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.DockerId),
             "The real stop must hold its work lease while the HTTP response is pending.");
         cancel.Cancel();
@@ -427,13 +452,14 @@ internal static async Task VerifyDiscardHttpAsync(string data, string project, I
     builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException());
     builder.Services.AddSingleton<RelaxKonOS.Server.ImageMirrors.IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
     builder.Services.AddSingleton<RelaxKonOS.Server.HostMode.IServerModeResolver, ProgressTestMode>();
+    RegisterLiveStackScope(builder.Services);
     builder.Services.AddAuthentication();
     builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
     await using var app = builder.Build();
     app.UseRouting();
     app.Use(async (context, next) =>
     {
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "live-actor"), new Claim(ClaimTypes.Role, "controller")], "Fixture"));
+        context.User = LiveStackPrincipal();
         await next(context);
     });
     app.UseAuthorization();
@@ -500,7 +526,7 @@ internal static async Task RecoverAfterDaemonRestartAsync(string ledgerDirectory
         new TestResidentBackgroundLeases());
     await recovery.StartAsync(default);
     var restored = recovery.Get(operationId);
-    var replay = await recovery.ApplyActionAsync(project, DockerStackOperationKind.Stop, await File.ReadAllTextAsync(Path.Combine(ledgerDirectory, "crash-revision.txt")), true, "live-actor", LiveCrashKey);
+    var replay = await recovery.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Stop, await File.ReadAllTextAsync(Path.Combine(ledgerDirectory, "crash-revision.txt")), true, LiveActor, LiveCrashKey);
     var durable = NewStackStore(ledgerDirectory, 4).Get(operationId)?.Operation;
     TestAssert.Assert(restored is { State: DockerStackOperationState.Running, Stage: DockerStackOperationStage.Applying, CompletedAt: null }
         && JsonSerializer.Serialize(replay) == JsonSerializer.Serialize(restored)
@@ -544,11 +570,11 @@ private static async Task VerifyLiveCrashRecoveryAsync(string project, string co
     TestAssert.Assert(persisted is { State: DockerStackOperationState.Running, Stage: DockerStackOperationStage.Applying, CompletedAt: null }
         && recovery.HasResponsibility && !events.Unprotected, "The original owner did not persist proof of CLI and output cleanup.");
     var startingRevision = (await compose.InspectActionAsync(project)).Revision;
-    var blocked = await CaptureStackFailureAsync(() => recovery.ApplyActionAsync(project, DockerStackOperationKind.Start, startingRevision, true,
-        "live-actor", "live-key-crash-witness-start"), "A new key crossed the original cleanup gate.");
+    var blocked = await CaptureStackFailureAsync(() => recovery.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Start, startingRevision, true,
+        LiveActor, "live-key-crash-witness-start"), "A new key crossed the original cleanup gate.");
     TestAssert.Assert(blocked.ProblemCode == DockerStackProblem.OperationConflict, "The affected project must keep its original gate.");
     await DockerAsync("start", container); // Restore the dedicated test witness outside the application.
-    var replay = await recovery.ApplyActionAsync(project, DockerStackOperationKind.Stop, await File.ReadAllTextAsync(Path.Combine(ledgerDirectory, "crash-revision.txt")), true, "live-actor", LiveCrashKey);
+    var replay = await recovery.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Stop, await File.ReadAllTextAsync(Path.Combine(ledgerDirectory, "crash-revision.txt")), true, LiveActor, LiveCrashKey);
     TestAssert.Assert(replay.OperationId == operationId && JsonSerializer.Serialize(replay) == JsonSerializer.Serialize(persisted)
         && (await DockerAsync("inspect", "--format", "{{.State.Status}}", container)).Trim() == "running"
         && await StopCountAsync() == 2, "Retry must return the original crash receipt without a second stop.");

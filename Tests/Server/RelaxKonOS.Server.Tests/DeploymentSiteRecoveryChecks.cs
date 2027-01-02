@@ -62,14 +62,31 @@ internal static class DeploymentSiteRecoveryChecks
 
         static object Bind(string ip, string port) => new { HostIp = ip, HostPort = port };
         static Dictionary<string, object[]> Map(params object[] rows) => new() { ["8080/tcp"] = rows };
-        static bool Published(object configured, object live) => DockerCliEngineService.MatchesDeploymentPort(
-            JsonSerializer.SerializeToElement(new { HostConfig = new { PortBindings = configured },
-                NetworkSettings = new { Ports = live } }), new(8080, 18081));
+        static bool Published(object? configured, object? live, string state = "running", int? host = 18081,
+            string address = "127.0.0.1", bool publishAll = false, string mode = "bridge", string? observed = null) =>
+            DockerCliEngineService.MatchesDeploymentPort(JsonSerializer.SerializeToElement(new
+            {
+                State = new { Status = observed ?? state },
+                HostConfig = new { PortBindings = configured, PublishAllPorts = publishAll, NetworkMode = mode },
+                NetworkSettings = new { Ports = live }
+            }), new(8080, host, address, state));
         var loopback = Bind("127.0.0.1", "18081");
         var actual = Map(loopback);
-        if (!Published(actual, actual) || Published(actual, Map()) || Published(Map(), actual)
+        var extra = Map(loopback);
+        extra["9999/udp"] = [Bind("0.0.0.0", "19191")];
+        var exposed = Map(loopback);
+        exposed["9999/tcp"] = null!;
+        var wildcard = Map(Bind("0.0.0.0", "18081"));
+        if (!Published(actual, actual) || !Published(actual, exposed) || Published(extra, actual) ||
+            Published(actual, extra) || Published(actual, actual, publishAll: true) || Published(actual, actual, mode: "host") ||
+            !Published(actual, null, "created") || !Published(actual, new { }, "exited") ||
+            Published(actual, actual, "exited") || Published(actual, actual, observed: "exited") ||
+            !Published(null, new { }, host: null) || Published(null, actual, host: null) ||
+            Published(actual, null, host: null) || !Published(wildcard, wildcard, address: "0.0.0.0") ||
+            Published(wildcard, wildcard) || Published(actual, Map()) || Published(Map(), actual)
             || Published(actual, Map(loopback, loopback)) || Published(Map(Bind("0.0.0.0", "18081")), actual)
             || Published(actual, Map(Bind("127.0.0.1", "18082"))))
-            throw new InvalidOperationException("An unverified TCP port cannot be attached to a site.");
+            throw new InvalidOperationException("Unverified deployment port mapping during descriptor recovery.");
+        Console.WriteLine("PASS deployment descriptor checks configured and live ports, stopped state, extra bindings and implicit publishing.");
     }
 }

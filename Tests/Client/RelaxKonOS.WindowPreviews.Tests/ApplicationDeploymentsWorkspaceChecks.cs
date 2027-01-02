@@ -142,6 +142,16 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await sdk.CancelOperationAsync(active.OperationId, "fixture");
         await sdk.GetOperationDiagnosticsAsync(active.OperationId);
         Console.WriteLine("PASS deployment aggregate, operation, diagnostic and cancel reply targets.");
+        stub.AcceptedDeployment = active with { Kind = DeploymentOperationKind.Stop };
+        await RejectAsync<InvalidOperationException>(() => sdk.DeployAsync(active.ApplicationId, null!, "test"));
+        await RejectAsync<InvalidOperationException>(() => sdk.UpdateCatalogAsync(active.ApplicationId, null!, "test"));
+        await RejectAsync<InvalidOperationException>(() => sdk.RollbackAsync(active.ApplicationId, null!, "test"));
+        await RejectAsync<InvalidOperationException>(() => sdk.ReinstallCatalogAsync(active.ApplicationId, null!, "test"));
+        await RejectAsync<InvalidOperationException>(() => sdk.DeleteAsync(active.ApplicationId, null!, "test"));
+        await RejectAsync<InvalidOperationException>(() => sdk.LifecycleAsync(active.ApplicationId, "restart", new(snapshot.Application.UpdatedAt), "test"));
+        await sdk.LifecycleAsync(active.ApplicationId, "stop", new(snapshot.Application.UpdatedAt, Confirmed: true), "test");
+        stub.AcceptedDeployment = null;
+        Console.WriteLine("PASS deployment SDK rejects same-application foreign actions and accepts the requested stop.");
 
         var liveAuth = DispatchProxy.Create<IAuthSession, DeploymentRefreshFixture>();
         var refresh = (DeploymentRefreshFixture)(object)liveAuth;
@@ -330,6 +340,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Narrow(settings, output);
             VerifyDeploymentLogs();
             VerifyObservationTargets();
+            VerifyWizardWithdrawal();
             Console.WriteLine("PASS deployment observation target checks complete.");
             VerifyDeleteConfirmation();
             var switching = Model(out var host);
@@ -361,6 +372,96 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
         }
         Console.WriteLine("Application deployment workspace checks passed (" + output + ").");
+    }
+
+    private static void VerifyWizardWithdrawal()
+    {
+        void Finish(Task task)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!task.IsCompleted && DateTime.UtcNow < deadline)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(10);
+            }
+            Check(task.IsCompletedSuccessfully, "Wizard did not finish after withdrawal.");
+        }
+
+        foreach (var scenario in new[] { "close-definition", "close-submit", "wrong-kind", "withdraw", "close",
+            "denied", "wrong-stage", "wrong-problem", "final" })
+        {
+            var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+            var host = (DeploymentHostStub)(object)client;
+            host.Seed(busy: true);
+            var failed = host.ActiveOperation! with
+            {
+                State = DeploymentOperationState.Failed, ProblemCode = "application-deployment.health_check_timeout",
+                RecoveryProblemCode = scenario == "final" ? ApplicationDeploymentProblemCodes.PreviousInstanceRestored
+                    : ApplicationDeploymentProblemCodes.CandidateUnverified,
+                Cancellable = false
+            };
+            var app = host.Applications.Single(a => a.Id == failed.ApplicationId);
+            var create = scenario == "close-definition";
+            var model = new DeploymentWizardViewModel(client,
+                create ? DeploymentWizardIntent.Create : DeploymentWizardIntent.DeployNewRevision,
+                [], DeploymentLabel, create ? null : app) { ImageReference = "nginx:1.27", DeployNow = true };
+            var definition = new TaskCompletionSource<ApplicationDto>();
+            var receipt = new TaskCompletionSource<DeploymentOperationDto>();
+            var diagnostics = new TaskCompletionSource<DeploymentOperationDiagnosticsDto?>();
+            if (create)
+            {
+                model.Name = "test-app";
+                model.HostPort = "18080";
+                host.DefinitionReply = definition.Task;
+            }
+            if (scenario == "close-submit") host.DeploymentReply = receipt.Task;
+            host.AcceptedDeployment = scenario == "wrong-kind" ? failed with { Kind = DeploymentOperationKind.Delete } : failed;
+            host.DiagnosticsReply = diagnostics.Task;
+            for (var i = 0; i < 6 && !model.IsPreviewStep; i++) model.NextCommand.Execute(null);
+            Check(model.IsPreviewStep, "Cannot review wizard fixture " + scenario);
+            var work = model.SubmitCommand.ExecuteAsync(null);
+            if (create || scenario is "close-submit" or "wrong-kind")
+            {
+                if (scenario != "wrong-kind")
+                {
+                    Check(!work.IsCompleted, "Submission must wait for the delayed reply.");
+                    model.StopObserving();
+                    definition.SetResult(app);
+                    receipt.SetResult(failed);
+                }
+                Finish(work);
+                Check(!model.Submitted && host.Receive == null && host.DeploymentCalls == (create ? 0 : 1),
+                    "Closed dialog or foreign operation started observation " + scenario);
+                continue;
+            }
+            Check(!work.IsCompleted && model.IsFinished && host.Receive != null, "Diagnostics should be pending.");
+            host.Receive!(new(failed.OperationId, 1, [new(DateTimeOffset.UtcNow, "active")], true));
+            Check(model.LiveLogText.Contains("active"), "Missing authorized live log.");
+            if (scenario == "withdraw") host.ConnectionChanged!(DeploymentLogConnectionState.AccessEnded);
+            if (scenario == "close") model.StopObserving();
+            if (scenario == "denied") diagnostics.SetException(new ApplicationDeploymentClientException("denied", 403));
+            else diagnostics.SetResult(new(failed.OperationId, failed.ApplicationId, failed.Kind,
+                scenario == "wrong-stage" ? DeploymentStage.Building : failed.Stage,
+                scenario == "wrong-problem" ? "foreign" : failed.ProblemCode, ["diagnostic"], true));
+            Finish(work);
+            if (scenario is "wrong-stage" or "wrong-problem")
+            {
+                Check(!model.HasDiagnostics && !model.IsDiagnosticsTruncated, "Unrelated diagnostics were shown.");
+                continue;
+            }
+            if (scenario == "final")
+            {
+                Check(model.ErrorText.Resolve() == DeploymentLabel(failed.ProblemCode!) + Environment.NewLine +
+                    DeploymentLabel(failed.RecoveryProblemCode!), "Wizard lost the original error or the verified restoration.");
+                Console.WriteLine("PASS deployment wizard shows the initiating problem and original instance restoration together.");
+                Check(model.HasDiagnostics && model.IsDiagnosticsTruncated, "Authorized diagnostics were lost.");
+                host.ConnectionChanged!(DeploymentLogConnectionState.AccessEnded);
+            }
+            host.Receive(new(failed.OperationId, 2, [new(DateTimeOffset.UtcNow, "late")], true));
+            Check(host.LogToken.IsCancellationRequested && !model.HasDiagnostics && !model.IsDiagnosticsTruncated &&
+                model.LiveLogText.Length == 0 && !model.IsLiveLogTruncated, "Output survived " + scenario);
+        }
+        Console.WriteLine("PASS deployment wizard blocks late definition and publish replies, wrong kind, stage and problem, clears live and diagnostic output on withdrawal, close and 403.");
     }
 
     private static void VerifyObservationTargets()
@@ -565,9 +666,15 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         var bundle = Guid.NewGuid();
         host.Original = host.Applications.Single(row => row.Id == id);
         var manifest = new RelaxKonOS.Protocol.Stateless.BusinessStateBundleManifest(bundle,
-            $"application-deployments.descriptor.{id:D}", "test", Guid.NewGuid(), DateTimeOffset.UtcNow,
+            $"application-deployments.descriptor.{id:D}", Guid.NewGuid().ToString("D"), Guid.NewGuid(), DateTimeOffset.UtcNow,
             new string('A',64), new string('B',64), 0, 1);
-        host.Descriptor = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Manifest = manifest });
+        byte[] Envelope(long watermark = 0, int nonceSize = 12, int tagSize = 16, string ciphertext = "AQ==") =>
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Manifest = manifest with { RevocationWatermark = watermark }, Nonce = new byte[nonceSize],
+                Tag = new byte[tagSize], Ciphertext = ciphertext
+            });
+        host.Descriptor = Envelope();
         byte[]? file = null;
         var valid = true;
         model.CanTransferDescriptor = () => valid;
@@ -582,13 +689,26 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         file = new byte[DeploymentDescriptorBackup.MaximumBytes + 1];
         Restore();
+        var prompts = 0;
+        model.ConfirmAsync = _ => { prompts++; return Task.FromResult(true); };
+        foreach (var invalid in new[] { Envelope(1), Envelope(nonceSize: 11), Envelope(tagSize: 15),
+            Envelope(ciphertext: ""), Envelope(ciphertext: "AQ"), Envelope(ciphertext: "AQ== "),
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Manifest = manifest }) })
+        {
+            file = invalid;
+            Restore();
+        }
+        Check(prompts == 0 && host.Rebinds == 0, "Invalid descriptor prompted or reached Server.");
+        Console.WriteLine("PASS seven malformed deployment envelopes rejected before confirmation.");
         file = host.Descriptor;
         model.ConfirmAsync = _ => Task.FromResult(false);
         Restore();
         model.ConfirmAsync = _ => { valid = false; return Task.FromResult(true); };
         Restore();
         Check(host.Rebinds == 0, "Existing, oversized, cancelled and obsolete restores are refused.");
-        model.ConfirmAsync = _ => Task.FromResult(true);
+        var pickerBuffer = host.Descriptor.ToArray();
+        file = pickerBuffer;
+        model.ConfirmAsync = _ => { pickerBuffer[0] ^= 1; return Task.FromResult(true); };
         valid = true;
         Restore();
         Check(host.Rebinds == 1 && host.RebindKey == bundle.ToString("N") && model.SelectedApplication?.Id == id,
@@ -1267,6 +1387,41 @@ internal static class ApplicationDeploymentsWorkspaceChecks
 
     private static void VerifyDeleteConfirmation()
     {
+        foreach (var action in new[] { "stop", "restart" })
+        {
+            var selection = Model(out var fixture);
+            var first = selection.SelectedApplication!;
+            var command = action == "stop" ? selection.StopApplicationCommand : selection.RestartApplicationCommand;
+            var receipt = fixture.Snapshots[first.Id].Operations.First() with
+            {
+                Kind = action == "stop" ? DeploymentOperationKind.Stop : DeploymentOperationKind.Restart
+            };
+            fixture.AcceptedDeployment = receipt;
+            var prompts = 0;
+            selection.ConfirmAsync = _ =>
+            {
+                prompts++;
+                selection.SelectedApplication = selection.Applications.Last();
+                selection.SelectedApplication = first;
+                return Task.FromResult(true);
+            };
+            command.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(prompts == 1 && fixture.DeploymentCalls == 0, "Reselecting the original application invalidates " + action);
+            selection.ConfirmAsync = _ => Task.FromResult(true);
+            var delayed = new TaskCompletionSource<DeploymentOperationDto>();
+            fixture.DeploymentReply = delayed.Task;
+            var work = command.ExecuteAsync(null);
+            Check(fixture.DeploymentCalls == 1 && !work.IsCompleted &&
+                fixture.LifecycleRequest is { Confirmed: true } lifecycle && lifecycle.ExpectedUpdatedAt == first.Model.UpdatedAt,
+                "Fresh confirmation queues the reviewed version for " + action);
+            selection.SelectedApplication = selection.Applications.Last();
+            delayed.SetResult(receipt);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!work.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+            Check(work.IsCompletedSuccessfully && selection.SelectedApplication?.Id != first.Id &&
+                selection.ActiveOperation == null, "Late receipt cannot change another application after " + action);
+        }
+        Console.WriteLine("PASS desktop stop and restart reject stale confirmations and ignore late receipts after selection changes.");
         var model = Model(out var host);
         var reviewed = model.SelectedApplication!.Model;
         void Submit() => model.DeleteApplicationCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -1529,6 +1684,21 @@ public class DeploymentHostStub : DispatchProxy
     }
     public Dictionary<Guid, ApplicationDeploymentSnapshotDto> Snapshots { get; } = [];
     public DeploymentOperationDto? ActiveOperation { get; set; }
+    public Task<ApplicationDto>? DefinitionReply { get; set; }
+    public Task<DeploymentOperationDto>? DeploymentReply { get; set; }
+    public Task<DeploymentOperationDiagnosticsDto?>? DiagnosticsReply { get; set; }
+    public int DeploymentCalls { get; private set; }
+    public ApplicationLifecycleRequest? LifecycleRequest { get; private set; }
+    private Task<DeploymentOperationDto> AcceptLifecycle(ApplicationLifecycleRequest request, DeploymentOperationDto value)
+    {
+        LifecycleRequest = request;
+        return Accept(value);
+    }
+    private Task<DeploymentOperationDto> Accept(DeploymentOperationDto value)
+    {
+        DeploymentCalls++;
+        return DeploymentReply ?? Task.FromResult(value);
+    }
     public DeploymentOperationDto? AcceptedDeployment { get; set; }
     public Task<DeploymentOperationDto>? Cancellation { get; set; }
     public Task<ApplicationDeploymentSnapshotDto?>? NextSnapshot { get; set; }
@@ -1665,9 +1835,11 @@ public class DeploymentHostStub : DispatchProxy
         "ExportDescriptorAsync" => Export(),
         "RestoreDescriptorAsync" => Rebind((Guid)args![0]!, (RestoreDeploymentDescriptorRequest)args[1]!, (string)args[2]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
-        "DeployAsync" when AcceptedDeployment is { } accepted => Task.FromResult(accepted),
+        "LifecycleAsync" when AcceptedDeployment is { } lifecycle => AcceptLifecycle((ApplicationLifecycleRequest)args![2]!, lifecycle),
+        "DeployAsync" or "UpdateCatalogAsync" or "RollbackAsync" or "ReinstallCatalogAsync" or "DeleteAsync"
+            when AcceptedDeployment is { } accepted => Accept(accepted),
         "DeployAsync" => RejectDeployment((Guid)args![0]!, (DeployApplicationRequest)args[1]!),
-        "CreateApplicationAsync" or "UpdateApplicationAsync" => Task.FromResult(Applications[0]),
+        "CreateApplicationAsync" or "UpdateApplicationAsync" => DefinitionReply ?? Task.FromResult(Applications[0]),
         "UploadArchiveAsync" => StartUpload(args!),
         "WatchLogs" => Watch(args!),
         "CreateFileReferenceAsync" => StageFile(),
@@ -1675,7 +1847,7 @@ public class DeploymentHostStub : DispatchProxy
         "GetSnapshotAsync" => Snapshot((Guid)args![0]!),
         "GetOperationAsync" => Task.FromResult(ActiveOperation),
         "CancelOperationAsync" => Cancellation ?? Task.FromResult(ActiveOperation!),
-        "GetOperationDiagnosticsAsync" => Task.FromResult<DeploymentOperationDiagnosticsDto?>(
+        "GetOperationDiagnosticsAsync" => DiagnosticsReply ?? Task.FromResult<DeploymentOperationDiagnosticsDto?>(
             new(ActiveOperation!.OperationId, ActiveOperation.ApplicationId, ActiveOperation.Kind, ActiveOperation.Stage, null, ["fixture"], false)),
         "DeleteAsync" => RejectDelete((DeleteApplicationRequest)args![1]!),
         "GetLogsAsync" => LogResult ?? Task.FromResult(new DeploymentLogDto((Guid)args![0]!,

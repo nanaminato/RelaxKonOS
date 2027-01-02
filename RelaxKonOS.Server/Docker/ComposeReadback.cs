@@ -47,21 +47,36 @@ internal sealed record ComposeMemberProof(string Service, string ContainerId, st
 internal static class ComposeReadback
 {
     internal static async Task<bool> VerifyAsync(Func<DockerReadGrant, IDockerInventoryReader> openInventory,
-        DockerReadGrant grant, ComposeEntry entry,
-        CancellationToken ct)
+        DockerReadGrant grant, ComposeEntry entry, Func<CancellationToken, Task<bool>>? canObserve, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var receipt = entry.Completion;
         if (receipt == null || !receipt.Matches(grant, entry)) return false;
 
+        // A receipt lookup belongs to its current controller. A worker recording
+        // the result of an already dispatched operation has no caller session.
+        async Task CheckAsync()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (canObserve != null && !await canObserve(ct)) throw new UnauthorizedAccessException();
+            ct.ThrowIfCancellationRequested();
+        }
+
+        await CheckAsync();
         var reader = openInventory(grant);
         using var cleanup = reader as IDisposable;
         if (await reader.EngineIdAsync(grant, ct) != grant.EngineId) return false;
-        var rows = await reader.ReadAsync(grant, EngineResourceKind.Container, ct);
-        IReadOnlyList<EngineFact> volumes = entry.Impacts.Any(i => i.NamedMounts > 0)
-            ? await reader.ReadAsync(grant, EngineResourceKind.Volume, ct) : [];
+        await CheckAsync();
+        var rows = await reader.ReadAsync(grant, EngineResourceKind.Container, CheckAsync, ct);
+        IReadOnlyList<EngineFact> volumes = [];
+        if (entry.Impacts.Any(i => i.NamedMounts > 0))
+        {
+            await CheckAsync();
+            volumes = await reader.ReadAsync(grant, EngineResourceKind.Volume, CheckAsync, ct);
+        }
+        await CheckAsync();
         if (await reader.EngineIdAsync(grant, ct) != grant.EngineId) return false;
-        ct.ThrowIfCancellationRequested();
+        await CheckAsync();
         if (rows.Any(r => r.Kind != EngineResourceKind.Container || !DockerEngineObservation.Valid(r)) ||
             rows.DistinctBy(r => r.Id).Count() != rows.Count) return false;
 

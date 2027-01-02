@@ -298,23 +298,23 @@ class DeploymentRepository(
         gateway.catalogRemovalReceipt(url, token, id, plan)
     }
 
-    suspend fun reinstallCatalog(owner: SessionState.Active, applicationId: String, revisionId: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
-        control(owner, applicationId, DeploymentControlKind.Reinstall, revisionId, idempotencyKey)
+    suspend fun reinstallCatalog(owner: SessionState.Active, applicationId: String, revisionId: String, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
+        control(owner, applicationId, DeploymentControlKind.Reinstall, revisionId, expectedUpdatedAt, idempotencyKey)
 
-    suspend fun rollback(owner: SessionState.Active, applicationId: String, revisionId: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
-        control(owner, applicationId, DeploymentControlKind.Rollback, revisionId, idempotencyKey)
+    suspend fun rollback(owner: SessionState.Active, applicationId: String, revisionId: String, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
+        control(owner, applicationId, DeploymentControlKind.Rollback, revisionId, expectedUpdatedAt, idempotencyKey)
 
     suspend fun delete(owner: SessionState.Active, applicationId: String, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
-        control(owner, applicationId, DeploymentControlKind.Delete, expectedUpdatedAt, idempotencyKey)
+        control(owner, applicationId, DeploymentControlKind.Delete, "", expectedUpdatedAt, idempotencyKey)
 
-    suspend fun lifecycle(owner: SessionState.Active, applicationId: String, action: DeploymentLifecycleAction, idempotencyKey: String): ApiResult<DeploymentOperation> =
-        control(owner, applicationId, DeploymentControlKind.valueOf(action.name), "", idempotencyKey)
+    suspend fun lifecycle(owner: SessionState.Active, applicationId: String, action: DeploymentLifecycleAction, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
+        control(owner, applicationId, DeploymentControlKind.valueOf(action.name), "", expectedUpdatedAt, idempotencyKey)
 
     suspend fun logs(owner: SessionState.Active, applicationId: String, tail: Int): ApiResult<DeploymentLog> =
         read(owner) { url, token -> gateway.deploymentLogs(url, token, applicationId, tail) }
 
     suspend fun cancel(owner: SessionState.Active, applicationId: String, operationId: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
-        control(owner, applicationId, DeploymentControlKind.Cancel, operationId, idempotencyKey)
+        control(owner, applicationId, DeploymentControlKind.Cancel, operationId, "", idempotencyKey)
 
     suspend fun retryControl(owner: SessionState.Active, applicationId: String): ApiResult<DeploymentOperation> = controlWrites.withLock {
         try {
@@ -326,11 +326,11 @@ class DeploymentRepository(
     }
 
     private suspend fun control(owner: SessionState.Active, applicationId: String, kind: DeploymentControlKind, argument: String,
-        key: String): ApiResult<DeploymentOperation> = controlWrites.withLock {
+        expectedUpdatedAt: String, key: String): ApiResult<DeploymentOperation> = controlWrites.withLock {
         try {
             verifyOwner(owner)
             if (controlJournal.pending(owner, applicationId) != null) return@withLock ApiResult.Transport(null)
-            val request = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, applicationId, kind, argument, key)
+            val request = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, applicationId, kind, argument, expectedUpdatedAt, key)
             controlJournal.begin(request) // Durable before any side effect; failure prevents sending.
             sendControl(owner, request, retry = false)
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -340,11 +340,11 @@ class DeploymentRepository(
     private suspend fun sendControl(owner: SessionState.Active, request: PendingDeploymentControl, retry: Boolean): ApiResult<DeploymentOperation> {
         val result = read(owner) { url, token ->
             val response = when (request.kind) {
-                DeploymentControlKind.Reinstall -> gateway.reinstallCatalogApplication(url, token, request.applicationId, request.argument, request.key)
-                DeploymentControlKind.Rollback -> gateway.rollbackDeployment(url, token, request.applicationId, request.argument, request.key)
-                DeploymentControlKind.Delete -> gateway.deleteDeployment(url, token, request.applicationId, request.argument, request.key)
+                DeploymentControlKind.Reinstall -> gateway.reinstallCatalogApplication(url, token, request.applicationId, request.argument, request.expectedUpdatedAt, request.key)
+                DeploymentControlKind.Rollback -> gateway.rollbackDeployment(url, token, request.applicationId, request.argument, request.expectedUpdatedAt, request.key)
+                DeploymentControlKind.Delete -> gateway.deleteDeployment(url, token, request.applicationId, request.expectedUpdatedAt, request.key)
                 DeploymentControlKind.Cancel -> gateway.cancelDeploymentOperation(url, token, request.argument, request.key)
-                else -> gateway.deploymentLifecycle(url, token, request.applicationId, DeploymentLifecycleAction.valueOf(request.kind.name), request.key)
+                else -> gateway.deploymentLifecycle(url, token, request.applicationId, DeploymentLifecycleAction.valueOf(request.kind.name), request.expectedUpdatedAt, request.key)
             }
             if (response is ApiResult.Success && (response.value.applicationId != request.applicationId ||
                     (request.kind == DeploymentControlKind.Cancel && response.value.operationId != request.argument) ||

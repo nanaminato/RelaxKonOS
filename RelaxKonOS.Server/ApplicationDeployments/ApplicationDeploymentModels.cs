@@ -134,7 +134,9 @@ internal sealed record ApplicationRecord(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     DeploymentSiteBinding? PublishedRoute = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? ManagedComposeProof = null);
+    string? ManagedComposeProof = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? RetainedEngine = null);
 
 /// <summary>
 /// An immutable published version. It binds the observed image identity, the start definition, and

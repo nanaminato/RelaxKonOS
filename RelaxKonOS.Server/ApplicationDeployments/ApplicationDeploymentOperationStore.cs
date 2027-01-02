@@ -51,6 +51,8 @@ internal sealed class ApplicationDeploymentOperationStore
     private readonly string _path;
     private Ledger _ledger = new([], []);
     private bool _unavailable;
+    private string? _fileStamp;
+    private string? _digest;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -62,12 +64,20 @@ internal sealed class ApplicationDeploymentOperationStore
         _path = Path.Combine(root, "operations.json");
         try
         {
-            if (!File.Exists(_path)) return;
-            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            var loaded = Files.PinnedJsonLedger.Read<Ledger>(_path, Json, out _fileStamp);
+            if (loaded is null) return;
+            _ledger = loaded;
             if (_ledger.Entries is null || _ledger.Audit is null
-                || _ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != _ledger.Entries.Length
                 || _ledger.Entries.Any(x => !Valid(x))
-                || _ledger.Audit.Any(x => !Valid(x, _ledger.Entries))) throw new JsonException();
+                || _ledger.Entries.Select(x => x.IdempotencyReference).Distinct(StringComparer.Ordinal).Count() != _ledger.Entries.Length)
+                throw new JsonException();
+            var entries = _ledger.Entries.ToDictionary(x => x.Operation.OperationId);
+            var busy = new HashSet<Guid>();
+            if (_ledger.Entries.Any(x => BlocksMutation(x.Operation) && !busy.Add(x.Operation.ApplicationId)))
+                throw new JsonException();
+            if (_ledger.Audit.Any(x => !Valid(x, entries))) throw new JsonException();
+            _digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(_ledger, Json)));
+            VerifyFile();
         }
         catch { _unavailable = true; }
     }
@@ -78,9 +88,7 @@ internal sealed class ApplicationDeploymentOperationStore
         lock (_gate)
         {
             EnsureAvailable();
-            var files = new Files.PinnedDirectoryReader([root]);
-            if (Path.Combine(root, "operations.json") != _path || files.Digest(_path, files.Identify(_path)) !=
-                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(_ledger, Json))))
+            if (Path.Combine(root, "operations.json") != _path || _fileStamp == null)
                 throw new InvalidDataException();
         }
     }
@@ -133,7 +141,7 @@ internal sealed class ApplicationDeploymentOperationStore
     /// is rejected instead of being silently merged.
     /// </summary>
     public DeploymentEntry Create(Guid applicationId, string applicationName, DeploymentOperationKind kind, string actor,
-        string key, string requestReference, IReadOnlyList<string> resources, out bool created)
+        string key, string requestReference, out bool created)
     {
         lock (_gate)
         {
@@ -150,7 +158,7 @@ internal sealed class ApplicationDeploymentOperationStore
                 return existing;
             }
 
-            var locks = resources.Select(Reference).Distinct().Order(StringComparer.Ordinal).ToArray();
+            string[] locks = [Resource(applicationId)];
             if (_ledger.Entries.Any(x => BlocksMutation(x.Operation) && x.Resources.Intersect(locks, StringComparer.Ordinal).Any()))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
 
@@ -159,6 +167,7 @@ internal sealed class ApplicationDeploymentOperationStore
                     DeploymentOperationState.Queued, DeploymentStage.Queued, null, null, null,
                     actorReference, DateTimeOffset.UtcNow, null, null, true),
                 actorReference, keyReference, requestReference, locks);
+            if (!Valid(entry)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
             Commit(new Ledger([.. _ledger.Entries, entry], [.. _ledger.Audit, Audit(entry, "created")]));
             created = true;
             return entry;
@@ -188,7 +197,9 @@ internal sealed class ApplicationDeploymentOperationStore
                 var bounded = BoundDiagnostics(diagnostics, diagnosticsTruncated);
                 after = after with { Diagnostics = bounded.Lines, DiagnosticsTruncated = bounded.Truncated };
             }
-            if (!Valid(after)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
+            if (!Valid(after) || after.Operation.OperationId != operationId ||
+                after.Operation.ApplicationId != before.Operation.ApplicationId || after.Operation.Kind != before.Operation.Kind)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
             if (after == before) return before.Operation;
             var audit = after.Operation.State != before.Operation.State
                 || after.Operation.Stage != before.Operation.Stage
@@ -276,14 +287,7 @@ internal sealed class ApplicationDeploymentOperationStore
         try
         {
             var bounded = Bound(next);
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(bounded, Json);
-            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(_path + ".tmp", _path, overwrite: true);
+            (_fileStamp, _digest) = Files.PinnedJsonLedger.SaveVerified(_path, bounded, Json, _fileStamp, _digest);
             _ledger = bounded;
         }
         catch
@@ -328,10 +332,33 @@ internal sealed class ApplicationDeploymentOperationStore
         is ApplicationDeploymentService.RetainedOutcomeUnknown or ApplicationManagedComposeDispatch.OutcomeUnknown
             or ApplicationDeploymentProblemCodes.CandidateUnverified;
 
+    private void VerifyFile()
+    {
+        if (_fileStamp == null)
+        {
+            // A second writer may have initialized a previously empty ledger.
+            try { _ = File.GetAttributes(_path); }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return; }
+            throw new IOException("Unexpected deployment ledger.");
+        }
+        var files = new Files.PinnedDirectoryReader([Path.GetDirectoryName(_path)!]);
+        if (files.Digest(_path, _fileStamp) != _digest) throw new IOException("Deployment ledger changed.");
+    }
+
     private void EnsureAvailable()
     {
-        if (_unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+        if (!_unavailable)
+        {
+            try { VerifyFile(); return; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                _unavailable = true;
+            }
+        }
+        throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
     }
+
+    private static string Resource(Guid applicationId) => Reference($"application-deployment:{applicationId:D}");
 
     private static bool Valid(DeploymentEntry entry) => entry.Operation is { } operation
         && operation.OperationId != Guid.Empty
@@ -346,10 +373,10 @@ internal sealed class ApplicationDeploymentOperationStore
         && ApplicationDeploymentValidation.IsValidProblemCode(operation.RecoveryProblemCode)
         && ApplicationDeploymentValidation.IsValidReference(operation.RequestedByReference, 64)
         && operation.CreatedAt != default
-        && entry.ActorReference?.Length == 64
-        && entry.IdempotencyReference?.Length == 64
-        && entry.RequestReference?.Length == 64
-        && entry.Resources is { Length: > 0 } && entry.Resources.All(x => x?.Length == 64)
+        && entry.ActorReference == operation.RequestedByReference
+        && ApplicationDeploymentValidation.IsValidReference(entry.IdempotencyReference, 64)
+        && ApplicationDeploymentValidation.IsValidReference(entry.RequestReference, 64)
+        && entry.Resources is [var resource] && resource == Resource(operation.ApplicationId)
         && entry.Diagnostics is null or { Length: > 0 and <= MaximumDiagnosticsLines }
         && (entry.Diagnostics is not null || !entry.DiagnosticsTruncated)
         && (entry.CandidateContainerId is null || entry.Compose is null && entry.CandidateContainerId.Length == 64
@@ -362,14 +389,13 @@ internal sealed class ApplicationDeploymentOperationStore
             && ApplicationDeploymentValidation.IsValidReference(entry.Compose.CredentialReference, 64)
             && entry.Compose.ReceiptId != Guid.Empty);
 
-    private static bool Valid(DeploymentAudit audit, IReadOnlyCollection<DeploymentEntry> entries) => audit.OperationId != Guid.Empty
-        && entries.Any(x => x.Operation.OperationId == audit.OperationId)
-        && audit.ActorReference?.Length == 64
-        && audit.ApplicationId != Guid.Empty
-        && Enum.IsDefined(audit.Kind) && Enum.IsDefined(audit.State) && Enum.IsDefined(audit.Stage)
+    private static bool Valid(DeploymentAudit audit, IReadOnlyDictionary<Guid, DeploymentEntry> entries) =>
+        entries.TryGetValue(audit.OperationId, out var entry)
+        && audit.ActorReference == entry.ActorReference && audit.ApplicationId == entry.Operation.ApplicationId
+        && audit.Kind == entry.Operation.Kind && Enum.IsDefined(audit.State) && Enum.IsDefined(audit.Stage)
         && !string.IsNullOrWhiteSpace(audit.Event) && audit.Event.Length <= 80 && audit.Event.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
         && ApplicationDeploymentValidation.IsValidProblemCode(audit.ProblemCode)
-        && audit.Resources is { Length: > 0 } && audit.Resources.All(x => x?.Length == 64);
+        && audit.Resources is not null && audit.Resources.SequenceEqual(entry.Resources, StringComparer.Ordinal);
 
     private sealed record Ledger(DeploymentEntry[] Entries, DeploymentAudit[] Audit);
 }

@@ -22,6 +22,7 @@ internal sealed partial class LocalDockerInventoryReader
 
         async Task<HashSet<string>> Inventory()
         {
+            var identities = new HashSet<string>(StringComparer.Ordinal);
             var found = new HashSet<string>(StringComparer.Ordinal);
             foreach (var route in new[] { "containers/json?all=1", "networks", "volumes" })
             {
@@ -39,8 +40,17 @@ internal sealed partial class LocalDockerInventoryReader
                 {
                     ct.ThrowIfCancellationRequested();
                     var key = Text(row, route == "volumes" ? "Name" : "Id");
-                    if (string.IsNullOrWhiteSpace(key) || !found.Add(route + ":" + key)) throw Invalid();
+                    if (string.IsNullOrWhiteSpace(key) || !identities.Add(route + ":" + key)) throw Invalid();
                     var labels = Field(row, "Labels");
+                    // Volume names can be reused. Bind both passes to the returned
+                    // volume metadata and to path-bearing fields on the other objects.
+                    var evidence = route switch
+                    {
+                        "volumes" => row.GetRawText(),
+                        "networks" => labels.GetRawText(),
+                        _ => JsonSerializer.Serialize(new { labels, mounts = Field(row, "Mounts") })
+                    };
+                    found.Add(route + ":" + key + ":" + DockerStackValidation.Reference(evidence));
                     if (labels.ValueKind != JsonValueKind.Null)
                     {
                         if (labels.ValueKind != JsonValueKind.Object) throw Invalid();

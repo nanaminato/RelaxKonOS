@@ -1,0 +1,179 @@
+deployment-ledger-1099 | selected assertions, see report for scope and prior failed attempts.
+Windows local and disconnected Linux, from repository root.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Cases (run separately) --deployment-progress-only, --catalog-update-only, --deployment-definition-only, --event-alerts-only
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case>
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/test:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll <case>
+Windows temporary hosts against Docker Desktop Linux engine. Run serially.
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --deployment-retain-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec <user|system>
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --catalog-removal-live
+
+SHA256
+9b4a663024c76e85af9066b77fcea73fa3646c5d594ccacdb4e650934ee72559  RelaxKonOS.Server/Files/PinnedJsonLedger.cs
+37a8b367e3534bd1d532f911ed314ce191aa5f892f341de1bbd9450b987897e5  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentOperationStore.cs
+8cd74f8965df1b17452edf222704bfdf78d9d425a0585548c014b0c9a4879acd  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentCoordinator.cs
+d23a5479cf6d75a879554c4def2136204b41c6ddbb8413a34531edcfecdc9452  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+a996d99eddd61c533dbc47a17ba3a45df9333d25b2db4bc509943a0c7e04d96c  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDefinitionChecks.cs
+72a16c27115fb6f118cea4428d9ef21c95a4fee4b723869d446c8943fa106405  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+dbf745af7f3336a5b88e4b8057179059411720b68f939cf609d84bd660181e8f  Tests/Server/RelaxKonOS.Server.Tests/ApplicationDeploymentDiagnosticsVerification.cs
+afa468cd7bbb25f9eda34216521595ea2daa458de1ed4de8f722a30669a798f8  Tests/Server/RelaxKonOS.Server.Tests/ApplicationDeploymentProgressVerification.cs
+cddc6df1a7f3100352dc288cedd9cab2155972232a04ff384060eb330cf25352  Tests/Server/RelaxKonOS.Server.Tests/CatalogComposeCrashChecks.cs
+2c41726c36965030850315b22d84cc0720f6c9c79fdae5a4937167b2b7793091  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRemovalChecks.cs
+234dbde9cdd6ee596b1a87c8302b41f25871013d334fd9acb8269dadbe7a3541  Tests/Server/RelaxKonOS.Server.Tests/TerminalOperationAlertChecks.cs
+99a3b5f73a2600af7628c85926924dd23c340dcbb2cf05f02958ece03da7dc96  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+07d7f44c8da11fcce93bab303006599e5f1a14365980995b84d23b0f45056de4  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+306f9346cd6bbdea22a11d771866ecdbed55aa31d3fb3914d1ac78e59d7caba0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+56bfcd0c2b36411359da16a85269c11d19dbc39e7d8c09e677c9dad3ee51871b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+7e75ad750565473ee0b1d3128ecca22a3942957a95a537d04ac25ca0a82169f9  artifacts/1099-build.log
+5bc595cd827a2d26a20fb4cc45e175f4a454c0ad9dce90b61f0c838e0e948b6d  artifacts/1099-deployment-progress-only.log
+8b9a6d8c87cceca5fa9254fdd860132af6bf98500efa83150120329a89b493bb  artifacts/1099-catalog-update-only.log
+ce42051e64eb7c6e33192fb574260abd7cb98d97f551192aa32ffbdf0f35a3e3  artifacts/1099-deployment-definition-only.log
+630617e7f3677bf1c9a51034ad1e01cbd9b2106e7252c10a8fbce3c97c31d3a0  artifacts/1099-event-alerts-only.log
+5bc595cd827a2d26a20fb4cc45e175f4a454c0ad9dce90b61f0c838e0e948b6d  artifacts/1099-linux-deployment-progress-only.log
+e25714369923fb5a6e86fe2e4f22cfb018dc7f7517e550df04bb21d20d7b0000  artifacts/1099-linux-catalog-update-only.log
+6d75ca72d5a711df06a5f4f203a5af4623c59bcc8484df0edbda0df8b11be112  artifacts/1099-linux-deployment-definition-only.log
+e4db353a9c60e440d7a3ec54b12b27818081a77d70afe8af6f97abf870bb8ef0  artifacts/1099-linux-event-alerts-only.log
+da1597c10604e57c181bafb0452b6af236d2ded9abf2495c372e80aec059bcb1  artifacts/1099-user.log
+05511ebe460b09de10c2045262d8641dd8f6e35de80de4a362e125e409db61a8  artifacts/1099-system.log
+9f8c316366d4a6c019ae75bba0fcbccc6d93fcb360031a90269e714dffca0f8d  artifacts/1099-catalog-live.log
+
+1099-build.log 2027-01-02T04:30:40.199557+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:10.73
+
+1099-deployment-progress-only.log 2027-01-02T04:30:47.657534+08:00
+PASS duplicate deployment keys, mismatched owners, malformed references, detached audit records and wrong application locks refused on reopen.
+PASS deployment journal refused stale writer, missing file, identical replacement, hard link and in-place edit before commit.
+PASS fixed temporary file untouched and original queued deployment recovered after reopening.
+PASS deployment withdrawal timeout retries only withdrawal after scope restoration and preserves a replacement.
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+1099-catalog-update-only.log 2027-01-02T04:30:59.797048+08:00
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS catalog installation replay rejected another workspace before dispatch.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1099-deployment-definition-only.log 2027-01-02T04:31:01.542058+08:00
+PASS update replay conflicts across workspaces and succeeds for a second device in the same workspace.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1099-event-alerts-only.log 2027-01-02T04:31:10.579299+08:00
+PASS deployment and Compose terminal alert interruption, delayed failure, hosted retry and deduplication.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1099-linux-deployment-progress-only.log 2027-01-02T04:31:13.805109+08:00
+PASS duplicate deployment keys, mismatched owners, malformed references, detached audit records and wrong application locks refused on reopen.
+PASS deployment journal refused stale writer, missing file, identical replacement, hard link and in-place edit before commit.
+PASS fixed temporary file untouched and original queued deployment recovered after reopening.
+PASS deployment withdrawal timeout retries only withdrawal after scope restoration and preserves a replacement.
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+1099-linux-catalog-update-only.log 2027-01-02T04:31:21.951040+08:00
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS catalog installation replay rejected another workspace before dispatch.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1099-linux-deployment-definition-only.log 2027-01-02T04:31:23.436676+08:00
+PASS update replay conflicts across workspaces and succeeds for a second device in the same workspace.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1099-linux-event-alerts-only.log 2027-01-02T04:31:29.744935+08:00
+PASS deployment and Compose terminal alert interruption, delayed failure, hosted retry and deduplication.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1099-user.log 2027-01-02T04:32:07.891768+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved User mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved User mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1099-system.log 2027-01-02T04:32:46.004422+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved System mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved System mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1099-catalog-live.log 2027-01-02T04:33:08.829650+08:00
+PASS pinned reinstall ignored ambient context change, rejected foreign daemon, name, labels, image and replay, started, renamed and compensated one full receipt.
+PASS marker survived pinned reinstall, same-name same-label replacement refused before create.
+PASS real Docker isolated workload started, stopped and removed, reopened retention preserved daemon digest and secret, separate retirement committed.
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS catalog installation replay rejected another workspace before dispatch.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+Host inventory counts only (adb devices, Test-Path remote config, Get-Process RelaxKonOS.Server)
+648b9019867520954e0610cf630d3c36310460d080d37d707fb5019565497a44  artifacts/1099-probe.log
+{
+  "Time": "2027-01-02T04:32:57.4286521+08:00",
+  "AdbOnline": 0,
+  "AdbOther": 0,
+  "RemoteConfig": false,
+  "ServerProcesses": 1
+}

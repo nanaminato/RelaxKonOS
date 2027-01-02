@@ -6,6 +6,8 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 
+internal sealed record ComposeRemovalGate(Func<bool> Safe, Func<bool> StillApproved, Action Starting);
+
 internal static class ComposeSourceRemoval
 {
     private sealed record Entry(string Name, string Stamp, string Digest, int Limit);
@@ -15,7 +17,7 @@ internal static class ComposeSourceRemoval
     // derive a host path from a label, a returned file name or a client path.
     internal static async Task<DockerProjectImpact> ReviewAsync(string root, string project,
         Func<CancellationToken, Task<DockerProjectImpact>> inspect, CancellationToken ct, string? approval = null,
-        Func<bool>? beforeRemoval = null)
+        ComposeRemovalGate? gate = null)
     {
         if (!DockerStackValidation.CanDiscardSource(project)) throw Drift();
         ct.ThrowIfCancellationRequested();
@@ -37,7 +39,17 @@ internal static class ComposeSourceRemoval
                 if (approval != revision || files.IdentifyDirectory(folder) != folderStamp) throw Drift();
                 // No recursive delete. Any interruption leaves an incomplete
                 // set that fails the next ownership check, never a fresh grant.
-                if (beforeRemoval != null && !beforeRemoval()) throw Drift();
+                if (gate != null)
+                {
+                    // Offline preflight may scan the entire installation. Recheck the whole
+                    // set before unlinking its first member, then verify the live grant.
+                    if (!gate.Safe()) throw Drift();
+                    ct.ThrowIfCancellationRequested();
+                    if (!before.SequenceEqual(Snapshot(files, folder, project)) ||
+                        files.IdentifyDirectory(folder) != folderStamp || !gate.StillApproved()) throw Drift();
+                }
+                ct.ThrowIfCancellationRequested();
+                gate?.Starting();
                 removing = true;
                 foreach (var item in before)
                     if (!files.UnlinkVerified(Path.Combine(folder, item.Name), item.Stamp, item.Digest, item.Limit))

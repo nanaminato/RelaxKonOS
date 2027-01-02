@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.deployments
 
+import app.relaxkonos.mobile.core.net.descriptorFixture
 import android.os.SystemClock
 import androidx.compose.runtime.mutableStateOf
 import app.relaxkonos.mobile.testing.IsolatedDocumentPicker
@@ -119,7 +120,7 @@ class BackupRecoveryFlowTest {
             "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z",
         currentRevisionId = null, containerId = null)
         val bundle = "12345678-1234-1234-1234-123456789abc"
-        val bytes = """{"Manifest":{"Domain":"application-deployments.descriptor.${app.id}","BundleId":"$bundle","SchemaVersion":1}}""".toByteArray()
+        val bytes = descriptorFixture(app.id, bundle).toByteArray()
         val restored = mutableListOf<DeploymentDescriptor>()
         val registered = mutableStateOf(listOf(app))
         var refreshes = 0

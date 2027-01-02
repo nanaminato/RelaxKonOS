@@ -1,0 +1,58 @@
+1062 | 2027-01-02 +08:00 | Windows x64 / Docker Desktop / local test server, isolated Linux containers
+No installed Server, SCM service or module updated. Temporary C# hosts with fixture auth, real Docker and Linux nginx in separate checks.
+PowerShell commands. Local cached busybox:1.37 ID sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1062-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1062-build.log | Select-Object -First 6; Get-Content artifacts/1062-build.log -Tail 4;if($c){exit $c};$image=docker image inspect busybox:1.37 --format '{{.Id}}';if ($LASTEXITCODE -ne 0){throw 'BusyBox missing'};Write-Output $image;foreach($case in @("deployment-definition-only","deployment-runtime-live","module-background-ownership-only","catalog-update-only")){$params=@("--$case");if($case -eq "deployment-runtime-live"){$params+=$image}; & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe @params *> artifacts/1062-final-$case.log;Write-Output "$case $LASTEXITCODE";Get-Content artifacts/1062-final-$case.log -Tail 3}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-site-only /tmp/site-test configuring' *> artifacts/nginx-1062-configuring.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1062-configuring.log -Tail 2
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-site-only /tmp/site-test verifying' *> artifacts/nginx-1062-verifying.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1062-verifying.log -Tail 2
+Build exit 0, 17 warnings. Six test exits 0. Prior background run timed out at site dispatch with an invalid short fixture ID.
+The HTTP test hosts emitted Data Protection XML key encryption warnings. Descriptor encryption uses a separate operator fixture key.
+SHA256
+c0d46f8e1da0ad950665e993e1e5c6734348ae0383bc23880f56a203d39faf0d  RelaxKonOS.Server/ApplicationDeployments/ApplicationContainerObservation.cs
+396f9d384d4928b5d8292aebcf2d93bcfeb5a4d89eeef03754e92f8784b95cbc  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentManager.cs
+ed4b336870b74e47ee88f8d80cd054aac6f26e4e6a745d467945880da7fdede8  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentMapper.cs
+6675e7ed0436ee6ea50bc1dcffd0bd3082cbaa587fca353689665dfc2834d2dc  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentRegistration.cs
+8f2ca01c027b70cd8e29ef33404786a91714f8f6d3cea19af885697afc8eebed  RelaxKonOS.Server/Endpoints/ApplicationDeploymentEndpoints.cs
+c82ac3022f53d1e5edf0f302f74355f0a9041a6ed023b59322f585006191f9be  RelaxKonOS.Server/WebsitePublishing/WebsitePublicationExecution.cs
+ef8351dd7d0b27ffde895e4b9dfb87a40e263f392eb862ae20304c7762e59f44  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDefinitionChecks.cs
+556d2e2b7406b196047a49993bdeb9cf3c3aee33aa90e1cbfd69e017a8b50f9e  Tests/Server/RelaxKonOS.Server.Tests/DeploymentLogChecks.cs
+15589a9ae24e483035da70bc2ea9a4ae250d1327253671d3bbca3c4ceffd09eb  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+7b3a58b167f797dfd4b8e32fceef71704cdedd22c82dc17c1b913622e04274af  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+2e5220755911a6018d9952b13193133e14fb6b770d7ee46f9ac09e755cd3835a  Tests/Server/RelaxKonOS.Server.Tests/ModuleBackgroundOwnershipChecks.cs
+e6a8955be6f9e1680f7c42e56eb15ece397146203c30c5ff1e3e0d8ff2b217bb  Tests/Server/RelaxKonOS.Server.Tests/NginxProcessRecoveryChecks.cs
+afb897c8ebacc869a21dae08a68e3341f2a87b81dca13a8a286e45082368226d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+726e6a512ffdd92aee9a38830d35a4f58a723a3a506730e5c3ea64f9d644d13d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+de56297d8b47be0324cf699be438cb58902a26ed1307d129fc4f32aa5e4a5994  .codex-scratch/external-five-removal/nginx.deb
+9340871454cff0e2eaa1f68013002835094b85ef90f7aeaf8b2e08c748b00655  artifacts/1062-final-catalog-update-only.log
+101bb153a05924b7a5ff95aff1c7308b465b3747ef1fc20124ed251489bb2265  artifacts/1062-final-deployment-definition-only.log
+3d7f60aae92664167edd21d52c0de6c0acae9af0f3c811c926add6bf61d3b46d  artifacts/1062-final-deployment-runtime-live.log
+598d23fee400ff760f031e1d282abde435f35af8f1e79cf9880b00c289eca55f  artifacts/1062-final-module-background-ownership-only.log
+54d2e454a31ed287db8f87c2fcfbc75aa07c89598901636942ce133d17457569  artifacts/nginx-1062-configuring.log
+bf18e2d4420f5c4b64aebae375f94246217c2110a4330f059fef1e731fd443ad  artifacts/nginx-1062-verifying.log
+
+1062-final-catalog-update-only.log selected output
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1062-final-deployment-definition-only.log selected output
+PASS deployment empty inventory on replaced engine withheld without missing-container drift.
+PASS deployment rebind during list returned the new definition without stale runtime evidence.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1062-final-deployment-runtime-live.log selected output
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+PASS duplicate and replacement refused before stop, active health and exact deletion verified.
+Live deployment HTTP submission, terminal receipt, replay and activated workload passed (registry pull: False).
+
+1062-final-module-background-ownership-only.log selected output
+PASS MB05 OWNER 41: Website refused a same-name replacement carrying copied ownership labels before site dispatch
+Module background ownership checks passed: 59
+
+nginx-1062-configuring.log selected output
+PASS NGINX LIVE PUBLICATION CRASH: operation=904288b1-8ed2-465b-94e3-861b867ad5b5; stage=Configuring; recovery=website.site_application_unverified; publication reloads=1; recovery scopes=0; HTTP response drained after disconnect
+PASS NGINX LIVE SITE TLS: local and managed certificate bindings applied, certificate=b86b0ed1-a6a1-4eec-97c4-1ca33971548c; binding reloads=2
+
+nginx-1062-verifying.log selected output
+PASS NGINX LIVE PUBLICATION CRASH: operation=ea1f6dac-54cf-4741-92f8-8cdf4bbf9bfe; stage=Verifying; recovery=website.recheck_required; publication reloads=1; recovery scopes=0; HTTP response drained after disconnect
+PASS NGINX LIVE SITE TLS: local and managed certificate bindings applied, certificate=b7b1e3e5-a737-40d3-b6b5-359e1c219aad; binding reloads=2

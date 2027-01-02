@@ -1,0 +1,96 @@
+definition-restore-1117 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --backup-recovery-only, --deployment-definition-only, --observations-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Client/RelaxKonOS.Client.Android gradle 9.7.1 --offline :app:testDebugUnitTest --tests *BackupRecoveryWireTest
+python -m py_compile Tests/Deployment/linux_system_authenticated.py Tests/Server/deployment-site-live.py
+Final build and runs exit 0. Temporary Kestrel and filesystem fixtures, test authentication, no installed mode or phone.
+
+SHA256
+050d781ecce001f63afeb9532cf59670a89d94c4eb62c6ec35a71239dde5adf7  Shared/RelaxKonOS.Protocol/BackupRecovery/BackupRecoveryContracts.cs
+c6d498eaeabdd2d1df4fca5989d84160d5a9dc109fda8f5bf08549678a558887  RelaxKonOS.Server/BackupRecovery/BackupRecoveryManifestStore.cs
+65c961b6d429a8928c7daea1402e20323f2b0d0f0a689d666d397a688409f552  RelaxKonOS.Server/BackupRecovery/ApplicationDefinitionBackupService.cs
+4bc9c3a7b3780bc06436c32de3045875f3b67cd8c11cad3cb49d2e46909ec20f  RelaxKonOS.Server/Endpoints/BackupRecoveryEndpoints.cs
+83aa52b192da611e4fd637814d493f4aadefdfd0fd08aa2236c636516f0805d6  RelaxKonOS.Server/BackupRecovery/DefinitionBackupRemoval.cs
+62a1b130039427ac89513d2d840991a2c65192a1a125e70acfc5b8b2c6b98a4f  Tests/Server/RelaxKonOS.Server.Tests/BackupRecoveryKeyProviderChecks.cs
+3ffc5688ac6034d44ab48cf1489ed157c4695395b199d20b09d7029eaac9df27  Tests/Server/RelaxKonOS.Server.Tests/DefinitionBackupRemovalChecks.cs
+efcf47e5544ac7936d0a8cd0ac3e7d4eb0bf77e476fbabda2b630a273f49e7a4  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDefinitionChecks.cs
+ce222ecfc0a13d7988776293e723cb9c7e7462fda06946b710a1aad5f474c03a  Tests/Server/deployment-site-live.py
+53adecdedbd260ad1589f16137503e4ba269904ecc624dd50914f6e26fb7a1c8  Tests/Deployment/linux_system_authenticated.py
+adb69e9c26d8209d7ecb1c51f820b4db5a6d589f91f98ef141c735d53490f6bd  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/BackupRecovery.kt
+a15589a2ccfeffd6cdb86335ad449f5efdc9df8da23a2e6e028bae11682e152e  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/BackupRecoveryWireTest.kt
+a66d0ab254ea36841e7a1d2c59a70b14cbf44ab172420f199eb38576f2c4295b  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+8eaa25ef5030692c004842df640aa0d8d4b87a051ec9506a2f7ea967ba1d3655  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+fd2587172cc4d32e8a789c344cc05db400201941d54a0efab75e661da882930f  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+47bbefdb677adc0f96d012bb579d26df637bb0839557af918beb427922eb824f  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+a7b5a802ee202f3e93f99debf935f420f355d9f469efd7a2bca1dbc28adb7a4f  artifacts/1117-build-Server.log
+f1d5506315a331f4d7d0061480aaf8ca4957cb773683f4823e9164307aa82e93  artifacts/1117-win-backup-recovery.log
+f1d5506315a331f4d7d0061480aaf8ca4957cb773683f4823e9164307aa82e93  artifacts/1117-linux-backup-recovery.log
+2bfc3e966883410d8d9de601705d930b762eadf6aa1d1e0abbd1be29dea816c5  artifacts/1117-win-deployment-definition.log
+fa9d2006c48b99dc6a213bd528070812b70b295b4ab171a6006ee323be810323  artifacts/1117-linux-deployment-definition.log
+7c29dedd618159755207e27c406308ab6308c8ef56a583dfa8da8278391c6005  artifacts/1117-win-observations.log
+1b95bb13a131129cb3f40404556de14938a979dcc3578b549e97acd6c495d1ae  artifacts/1117-linux-observations.log
+843966b7afee14c01fcf98e957a6cd38837605ff6f4939e44282986225b9f258  artifacts/1117-android.log
+5a159e96fd7f8fb5e970fc658a67c8ededfd75aca692fd215f0724f83b65631d  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.BackupRecoveryWireTest.xml
+
+1117-build-Server.log 2027-01-02T06:52:15.981269+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.88
+
+1117-win-backup-recovery.log 2027-01-02T06:52:17.120486+08:00
+PASS changed ledger blocks cached lookup and duplicate request references fail on reopen.
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+1117-linux-backup-recovery.log 2027-01-02T06:52:17.910596+08:00
+PASS changed ledger blocks cached lookup and duplicate request references fail on reopen.
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+1117-win-deployment-definition.log 2027-01-02T06:52:20.219968+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS simulated transport cancellation at verification retained the accepted backup and request lookup.
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS deleting the selected backup prevents a new restore with an outstanding proof.
+PASS restore preflight rejects missing, invalid, foreign backup, workspace and second-device proofs, creates a stopped copy and replays its receipt.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1117-linux-deployment-definition.log 2027-01-02T06:52:21.888013+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS simulated transport cancellation at verification retained the accepted backup and request lookup.
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS deleting the selected backup prevents a new restore with an outstanding proof.
+PASS restore preflight rejects missing, invalid, foreign backup, workspace and second-device proofs, creates a stopped copy and replays its receipt.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1117-win-observations.log 2027-01-02T06:52:27.839069+08:00
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+Observation authorization and revocation checks passed.
+Component observation projection checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1117-linux-observations.log 2027-01-02T06:52:32.697372+08:00
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+Observation authorization and revocation checks passed.
+Component observation projection checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1117-android.log 2027-01-02T06:51:21.241964+08:00
+BUILD SUCCESSFUL in 14s
+
+TEST-app.relaxkonos.mobile.core.net.BackupRecoveryWireTest.xml 2027-01-02T06:51:20.902820+08:00
+<testsuite name="app.relaxkonos.mobile.core.net.BackupRecoveryWireTest" tests="3" skipped="0" failures="0" errors="0">
+<testcase name="encodes backup route identifiers" classname="app.relaxkonos.mobile.core.net.BackupRecoveryWireTest" time="0.006"/>
+<testcase name="parses manifest list and preflight blockers" classname="app.relaxkonos.mobile.core.net.BackupRecoveryWireTest" time="0.009"/>
+<testcase name="eligible preflight requires proof without keeping it in display state" classname="app.relaxkonos.mobile.core.net.BackupRecoveryWireTest" time="0.004"/>

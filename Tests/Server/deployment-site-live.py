@@ -845,7 +845,7 @@ server {
                    readinessLevel='process', hostPort=port, siteId=target), method='PUT', key=uuid.uuid4().hex)
 
     def action(revision=None, error=None):
-        request = (dict(confirmed=True, revisionId=revision) if revision else
+        request = (dict(confirmed=True, revisionId=revision, expectedUpdatedAt=api(path)['application']['updatedAt']) if revision else
                    dict(confirmed=True, source=dict(imageReference=repository+':stable'),
                         expectedUpdatedAt=api(path)['application']['updatedAt']))
         endpoint = path+('/rollback' if revision else '/deploy')
@@ -1012,7 +1012,9 @@ def definition_checks(api, handoff, restart, data):
     ids = [api(backup, expected=202, method='POST', key=uuid.uuid4().hex)['backupId'] for _ in range(2)]
     assert ids[0] != ids[1]
     first, second = ['backup-recovery/backups/'+bid+'/restore-definition' for bid in ids]
-    restore = dict(newApplicationName='probe-restored', confirmed=True)
+    review = api('backup-recovery/backups/'+ids[0]+'/restore-preflight')
+    assert review['canRestore'] and review['restoreProof']
+    restore = dict(newApplicationName='probe-restored', confirmed=True, restoreProof=review['restoreProof'])
     replay = uuid.uuid4().hex
     restored = crash_after_commit(api, restart, data, first, restore, 'POST', replay, 'restore',
                                   restore['newApplicationName'])

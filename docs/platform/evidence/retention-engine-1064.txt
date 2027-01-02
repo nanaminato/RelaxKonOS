@@ -1,0 +1,54 @@
+1064 | 2027-01-02 +08:00 | Windows x64, local Docker Desktop, isolated Linux
+PowerShell from repository root. Cached busybox:1.37 and rk-stateless-local:1012-agent required.
+Temporary synthetic catalog and test credentials. One isolated BusyBox sleep process and one never-started container. No platform installation changed.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1064-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1064-build.log | Select-Object -First 6; Get-Content artifacts/1064-build.log -Tail 4;if($c){exit $c};foreach ($case in 'catalog-removal-live'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1064-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1064-$case.log" -Tail 5; if($c){exit $c}}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --catalog-update-only *> artifacts/1064-linux.log;$c=$LASTEXITCODE;Get-Content artifacts/1064-linux.log -Tail 4;exit $c
+$ErrorActionPreference="Stop";$script=(Resolve-Path Tests/Deployment/WindowsStatelessAcceptance.ps1).Path;$parseErrors=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($script,[ref]$null,[ref]$parseErrors);if($parseErrors.Count){throw 'script parse error'};$archive="artifacts/1064-retained-$([guid]::NewGuid().ToString('N')).zip";& ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --export-retained-deployment $archive *> artifacts/1064-export.log;if($LASTEXITCODE){exit $LASTEXITCODE}; python -c "import sys,json,zipfile,hashlib;z=zipfile.ZipFile(sys.argv[1]);assert sorted(z.namelist())==['catalog.json','operations.json','secrets.json'];s=json.loads(z.read('catalog.json'));a=[v for v in s['applications'] if v.get('retainedEngine')];assert len(a)==1 and a[0]['retainedEngine']==hashlib.sha256(b'fixture-daemon').hexdigest().upper();print('PASS one retained engine digest matches Windows pipe fixture, only three ledgers, syntax passed')" $archive;exit $LASTEXITCODE
+Build exit 0 (7 warnings). Windows live, Linux isolated and fixture export commands all exited 0.
+PASS one retained engine digest matches Windows pipe fixture, only three ledgers, syntax passed
+SHA256
+c887c61ba31dde8dc8cbcf6c28af8a0839a3009dc34e4e836e41c35697b5e927  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentCatalogStore.cs
+a3bea5cf8bfa9460bc9d0aebc6f4d5a329836549e164f496ddb11276987cca7d  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentModels.cs
+1e1fb5e3a1c0c8b74e3d50121cfc0854eaf9478b258dbee9478782ee0e8f336e  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+f4a36c141b669020b82557eef3d2d1dc6fb845aca8e941d516414be8bb795339  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentManager.Removal.cs
+45e57deda851821568040669ed96d1e817f0b559d759a59c9f5d8ec7ca8a910f  RelaxKonOS.Server/Docker/DeploymentUninstallInventory.cs
+4684c4b3a64507b072018fefd15a927995b39a9f5d7b3c9b1db3a96fe7e8275f  RelaxKonOS.Server/ApplicationDeployments/DeploymentUninstallSelection.cs
+cf30272bbac5bdbad7b9085d8b24360c004eb1eb55327ca62f162d3b256ebfdc  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+00df09229667ae87bf1ee5f76c7321a232f3e71f78e4c80ad5c7eb2ce32c5355  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRemovalChecks.cs
+f6e02403808bbfc28067976c573b11835915e5a67e3684b02c04ed071a0cf75a  Tests/Deployment/WindowsStatelessAcceptance.ps1
+848722fd26b076b3b9bf90b7018d6e785d3b9f5d37b7a9fe1ffd60839acabf45  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+2a181d60bf937d6e8ea91ea212d1e7c84bc1b3a2dad75acaeefffedebc3f3e2c  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+0fa7667eabcfb26ae42e73bf2f154c54f3d3e092f75346cf3a3d059541b872ec  artifacts/1064-catalog-removal-live.log
+ff81ea28cd80b43075b020d81b1f4ffedc3d4eccb3777bad73880738e54135e2  artifacts/1064-export.log
+1643cf5ba8a9e35d35b7f687a11ec5a92bd39ad1a8b7f6aa162574bce5102997  artifacts/1064-linux.log
+e0cdc18561692dca8ec95e1ebfc8bca6a51bea525acca0695062e66a9c69bf1b  artifacts/1064-retained-65476dd7cd864b5087db50762cea728e.zip
+
+1064-catalog-removal-live.log selected results
+PASS missing original or daemon switch before stop refused, zero container writes.
+PASS real Docker isolated workload started, stopped and removed, reopened retention preserved daemon digest and secret, separate retirement committed.
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS first review, uninstall authorization review and confirmation all rejected a replacement retention engine.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+PASS real noncanonical never-started Docker container blocked removal, preserved container, secret and definition.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1064-export.log selected results
+PASS missing original or daemon switch before stop refused, zero container writes.
+PASS exported synthetic retained catalog, operation history and ciphertext without keys.
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS first review, uninstall authorization review and confirmation all rejected a replacement retention engine.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1064-linux.log selected results
+PASS missing original or daemon switch before stop refused, zero container writes.
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS first review, uninstall authorization review and confirmation all rejected a replacement retention engine.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.

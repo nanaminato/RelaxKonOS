@@ -54,11 +54,11 @@ class DeploymentSubmissionFlowTest {
             override suspend fun deploymentSnapshot(serverUrl: String, accessToken: String, applicationId: String): ApiResult<DeploymentSnapshot> =
                 if (snapshotMissing) ApiResult.Problem(404, "missing", null) else ApiResult.Success(
                     DeploymentSnapshot(if (applicationId == first.id) first else second, listOf(older), emptyList(), null))
-            override suspend fun rollbackDeployment(serverUrl: String, accessToken: String, applicationId: String, revisionId: String, idempotencyKey: String): ApiResult<DeploymentOperation> {
-                assertEquals(first.id, applicationId); assertEquals(older.id, revisionId); sends++; keys.add(idempotencyKey); return receipt.await()
+            override suspend fun rollbackDeployment(serverUrl: String, accessToken: String, applicationId: String, revisionId: String, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> {
+                assertEquals(first.id, applicationId); assertEquals(older.id, revisionId); assertEquals(first.updatedAt, expectedUpdatedAt); sends++; keys.add(idempotencyKey); return receipt.await()
             }
-            override suspend fun deploymentLifecycle(serverUrl: String, accessToken: String, applicationId: String, action: DeploymentLifecycleAction, idempotencyKey: String): ApiResult<DeploymentOperation> {
-                assertEquals(first.id, applicationId); sends++; return receipt.await()
+            override suspend fun deploymentLifecycle(serverUrl: String, accessToken: String, applicationId: String, action: DeploymentLifecycleAction, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> {
+                assertEquals(first.id, applicationId); assertEquals(first.updatedAt, expectedUpdatedAt); sends++; return receipt.await()
             }
             override suspend fun deleteDeployment(serverUrl: String, accessToken: String, applicationId: String, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> {
                 assertEquals(first.id, applicationId)
@@ -92,8 +92,8 @@ class DeploymentSubmissionFlowTest {
             rule.runOnIdle {
                 receipt = CompletableDeferred()
                 when (index) {
-                    0 -> browser.rollback(older)
-                    1 -> browser.lifecycle(DeploymentLifecycleAction.Restart)
+                    0 -> browser.rollback(first, older)
+                    1 -> browser.lifecycle(first, DeploymentLifecycleAction.Restart)
                     else -> browser.delete(first)
                 }
             }
@@ -111,7 +111,7 @@ class DeploymentSubmissionFlowTest {
     }
     @Test fun unknownRollbackSurvivesRefreshAndSelectionAndExplicitRetryUsesOriginalKey() {
         show()
-        rule.runOnIdle { browser.rollback(older) }
+        rule.runOnIdle { browser.rollback(first, older) }
         rule.waitUntil(5_000) { sends == 1 }
         receipt.complete(ApiResult.Transport(null))
         rule.waitUntil(5_000) { !browser.state.value.submitting && browser.state.value.pendingControl != null }
@@ -119,7 +119,7 @@ class DeploymentSubmissionFlowTest {
         rule.onNodeWithText(retry).assertIsDisplayed()
         rule.onAllNodesWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.deployment_rollback)).onFirst().assertIsDisplayed()
         rule.onNodeWithText(older.id).assertIsDisplayed()
-        rule.runOnIdle { browser.delete(first); browser.lifecycle(DeploymentLifecycleAction.Restart); browser.refresh() }
+        rule.runOnIdle { browser.delete(first); browser.lifecycle(first, DeploymentLifecycleAction.Restart); browser.refresh() }
         rule.waitUntil(5_000) { !browser.state.value.detailLoading }
         rule.onNodeWithText(second.name).performScrollTo().performClick()
         rule.waitUntil(5_000) { browser.state.value.selectedId == second.id }
@@ -138,7 +138,7 @@ class DeploymentSubmissionFlowTest {
     @Test fun atomicRequestJournalRestoresExactReferenceOnAndroidFilesystem() {
         show()
         val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "deployment-control-review-${UUID.randomUUID()}")
-        val request = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, first.id, DeploymentControlKind.Rollback, older.id, "synthetic-original-key")
+        val request = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, first.id, DeploymentControlKind.Rollback, older.id, first.updatedAt, "synthetic-original-key")
         try {
             DeploymentControlJournal(FileDeploymentControlStorage(directory)).begin(request)
             val restored = DeploymentControlJournal(FileDeploymentControlStorage(directory))
@@ -161,7 +161,7 @@ class DeploymentSubmissionFlowTest {
             rule.waitUntil(5_000) { sends == 1 }
             val restored = DeploymentControlJournal(FileDeploymentControlStorage(directory)).pending(owner, first.id)!!
             assertEquals(DeploymentControlKind.Delete, restored.kind)
-            assertEquals(first.updatedAt, restored.argument)
+            assertEquals(first.updatedAt, restored.expectedUpdatedAt)
             receipt.complete(ApiResult.Transport(null))
             rule.waitUntil(5_000) { !browser.state.value.submitting && browser.state.value.pendingControl != null }
             rule.runOnIdle { receipt = CompletableDeferred(); browser.retryControl() }

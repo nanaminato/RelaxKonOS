@@ -5,10 +5,8 @@ using RelaxKonOS.Server.Docker;
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
 /// <summary>Reads the canonical container without creating or changing a workload.</summary>
-internal sealed class ApplicationContainerObservation(IDockerEngineService engine)
+internal sealed class ApplicationContainerObservation(DeploymentObservationEngine source)
 {
-    internal Task<IReadOnlyList<DockerContainerDto>> ListAsync(CancellationToken cancellationToken) => ListAsync(engine, cancellationToken);
-
     internal static async Task<IReadOnlyList<DockerContainerDto>> ListAsync(IDockerEngineService engine, CancellationToken cancellationToken)
     {
         try { return await engine.ListContainersAsync(cancellationToken); }
@@ -35,30 +33,60 @@ internal sealed class ApplicationContainerObservation(IDockerEngineService engin
             ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RevisionIdLabel) == revision.ToString("D") &&
             ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RoleLabel) == ApplicationDeploymentValidation.RoleCandidate);
 
-    /// <summary>The observed canonical container plus whether the observation itself succeeded.</summary>
-    internal async Task<RuntimeView> ObserveAsync(ApplicationRecord application, CancellationToken cancellationToken)
-    {
-        IReadOnlyList<DockerContainerDto> containers;
-        try { containers = await ListAsync(engine, cancellationToken); }
-        catch (ApplicationDeploymentException) { return new RuntimeView(null, false, true); }
+    internal async Task<RuntimeView> ObserveAsync(ApplicationRecord application, CancellationToken ct) =>
+        (await ObserveBatchAsync([application], static () => Task.CompletedTask, ct))[0];
 
-        return await InspectAsync(application, containers, cancellationToken);
-    }
-
-    internal async Task<RuntimeView> InspectAsync(ApplicationRecord application,
-        IReadOnlyList<DockerContainerDto> containers, CancellationToken cancellationToken)
+    // One listing for the whole response. Never merge observations from two daemons,
+    // including a daemon replacement at the same socket.
+    internal async Task<RuntimeView[]> ObserveBatchAsync(ApplicationRecord[] applications,
+        Func<Task> requireCurrent, CancellationToken ct)
     {
-        var container = Match(containers, application);
-        if (container is null) return new RuntimeView(null, true, true);
+        async Task CheckAsync()
+        {
+            ct.ThrowIfCancellationRequested();
+            await requireCurrent();
+            ct.ThrowIfCancellationRequested();
+        }
+
+        await CheckAsync();
+        if (applications.Length == 0) return [];
+        var views = new RuntimeView[applications.Length];
         try
         {
-            var details = await engine.GetContainerAsync(container.Id, cancellationToken);
-            var owned = details is not null && container.Id == details.Id && Owns(application, details);
-            return new RuntimeView(owned ? container with { Id = details!.Id } : container, true, owned);
+            var identity = await source.Identify(ct);
+            await CheckAsync();
+            var engine = source.Pin(identity.Endpoint);
+            var containers = await engine.ListContainersAsync(ct);
+            for (var i = 0; i < applications.Length; i++)
+            {
+                var application = applications[i];
+                var candidate = Match(containers, application);
+                if (candidate == null)
+                {
+                    views[i] = new(null, true, true);
+                    continue;
+                }
+
+                if (!DockerResourceCatalog.IsFullId(candidate.Id)) continue;
+                await CheckAsync();
+                if (await source.Identify(ct) != identity) return new RuntimeView[applications.Length];
+                await CheckAsync();
+                var details = await engine.GetContainerAsync(candidate.Id, ct);
+                if (details == null || candidate.Id != details.Id) continue;
+                var owned = Owns(application, details);
+                views[i] = new(owned ? candidate with { State = details.State, Status = details.Status } : candidate,
+                    true, owned);
+            }
+            await CheckAsync();
+            if (await source.Identify(ct) != identity) return new RuntimeView[applications.Length];
+            await CheckAsync();
+            return views;
         }
-        catch (Exception error) when (error is ApplicationDeploymentException or DockerReadException or IOException or InvalidOperationException)
+        catch (Exception error) when (error is DockerReadException or IOException or InvalidOperationException
+            or TimeoutException or System.Text.Json.JsonException)
         {
-            return new RuntimeView(container, false, false);
+            ct.ThrowIfCancellationRequested();
+            return new RuntimeView[applications.Length];
         }
     }
 

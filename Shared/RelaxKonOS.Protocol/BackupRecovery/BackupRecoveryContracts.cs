@@ -58,7 +58,11 @@ public sealed record BackupRestorePreflightDto(
     [property: JsonPropertyName("suggestedApplicationName")] string? SuggestedApplicationName,
     [property: JsonPropertyName("createsNewInstance")] bool CreatesNewInstance,
     [property: JsonPropertyName("canRestore")] bool CanRestore,
-    [property: JsonPropertyName("blockers")] IReadOnlyList<string> Blockers);
+    [property: JsonPropertyName("blockers")] IReadOnlyList<string> Blockers,
+    [property: JsonPropertyName("restoreProof")] string? RestoreProof)
+{
+    public override string ToString() => $"Definition preflight {BackupId} (eligible={CanRestore})";
+}
 
 /// <summary>
 /// Explicit request to materialize an admissible definition backup as a new, stopped application.
@@ -66,7 +70,11 @@ public sealed record BackupRestorePreflightDto(
 /// </summary>
 public sealed record RestoreApplicationDefinitionRequest(
     [property: JsonPropertyName("newApplicationName")] string NewApplicationName,
-    [property: JsonPropertyName("confirmed")] bool Confirmed = false);
+    [property: JsonPropertyName("restoreProof")] string RestoreProof,
+    [property: JsonPropertyName("confirmed")] bool Confirmed = false)
+{
+    public override string ToString() => "Definition restore request";
+}
 
 /// <summary>Encrypted deployment descriptor. Contains no installation-local recovery key.</summary>
 public sealed record DeploymentDescriptorBackup([property: JsonPropertyName("data")] byte[] Data)

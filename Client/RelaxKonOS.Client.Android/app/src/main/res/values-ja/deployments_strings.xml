@@ -131,6 +131,9 @@
     <string name="deployments_queued">デプロイをキューに追加しました：%1$s</string>
     <string name="deployments_read_only">このバージョンは閲覧専用です。作成や起動・停止の操作は未対応です。</string>
     <string name="deployments_readiness">準備完了の検査方式：%1$s</string>
+    <string name="deployments_restored">以前のインスタンスを復元しました。</string>
+    <string name="deployments_candidate_unverified">候補コンテナを確認できません。コンテナの識別情報を確認し、サーバーを再起動して再確認してください。</string>
+    <string name="deployments_retained_unknown">保持データに対する操作の結果が不明です。変更する前に元の操作を確認してください。</string>
     <string name="deployments_recovery">操作後に対処が必要なリソースが残っています。再試行の前にサーバーを確認してください。</string>
     <string name="deployments_replacement_note">新しいデプロイは実行中のリビジョンを置き換え、サービスが一時停止する場合があります。</string>
     <string name="deployments_revision">現在のリビジョン：%1$s</string>

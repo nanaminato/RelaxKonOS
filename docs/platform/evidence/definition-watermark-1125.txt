@@ -1,0 +1,159 @@
+definition-watermark-1125
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet. See initial assembly hashes below.
+Windows and isolated Linux dotnet RelaxKonOS.Server.Tests.dll --<case>-only for subscription-recovery, business-transfer, optimization, guardian-read, deployment-definition.
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --<case>-only"
+Windows dotnet build RelaxKonOS.Guardian.Agent --no-restore -v quiet. Rebuild tests with Guardian assertion (agent-runner hash). RelaxKonOS.Server.Tests.exe --guardian-recovery-review <absolute RelaxKonOS.Guardian.Agent.exe>. No external client.
+Windows rebuild tests with deployment assertion (final DLL hashes). docker image inspect busybox:1.37 --format "{{.Id}}". RelaxKonOS.Server.Tests.exe --deployment-runtime-live <image ID>. Local Engine, isolated workload.
+All builds and suites exited 0. No installed service was changed.
+
+SHA256
+2cd34dade768ca0c97e40f2503935cc05a9aacee23da1bb87bc4f14aaf6092fb  RelaxKonOS.Server/Stateless/BusinessRecovery.cs
+ebf66c1ce2bb781fd799ea23df0afa19e5cf18af57c551d8fadc89e94469dca6  RelaxKonOS.Server/Stateless/EncryptedBusinessStateVault.cs
+0b4078f32e7e9225851c6fa06a9355f864d2e57b9995ab34eb642ec1c6a04ea0  RelaxKonOS.Server/Endpoints/BrowserEndpoints.cs
+04c8a904e650ab73de7ddfcfa8aafdd2f99d364663955f9c4a9f58c7423b6bab  RelaxKonOS.Server/Endpoints/ProcessGuardianEndpoints.cs
+eaff66f6d6b486a81de56d7ea9eb5f5e119a1c18b5512427108855cf4548e1a1  RelaxKonOS.Server/Proxy/ProxySubscriptionRecovery.cs
+650e28578eb6b223b81fe03ac590e5234c26c3077ae66da9f4290ecb9b8cc08f  RelaxKonOS.Server/BackupRecovery/DeploymentCatalogRecovery.cs
+6c4bcb7a7b6d05b0f4baefcff558b44fde85c623e67fe2ca29a0fd1cf1a40d98  Tests/Server/RelaxKonOS.Server.Tests/BusinessTransferChecks.cs
+5d345b7398396224fc5edb6e6969a2440161a0f780536ace3bbbc3fa3716954d  Tests/Server/RelaxKonOS.Server.Tests/OptimizationChecks.cs
+5aa0708a985f3d9ab143590612ebeef3691004384b693f9873e5b2d3b549473d  Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs
+ebe0d3d8288970cda5bf5d141a35442114de5880049021e2656cc078ef2b198a  Tests/Server/RelaxKonOS.Server.Tests/GuardianDeviceRecoveryChecks.cs
+06516237a786dd6dde42988ea814a6011048e805c9eca066c218da03a9e76e34  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+cb9cee49a6cdd2b896b006b5661b68270a3705acae313d8a2ae8d6a38fd3cc3e  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+8980a6f6ce4ccc666ced6a89c6562bc24b9419b4c451dd6b00f2d9487012430d  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+737e5ba62fa866260c442e0c8f9b23412efdc3b5d52abcccabb8b9ebf1127a39  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+6905ae58e55f0b4496be9e1f88d3b1a201278a1db7ee84908b0a609ce2813bc0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+ef1a8dda1afc6f3be6b049b8d053649e2f30d2537e6f9ecbdedc076a54b63baf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+2fc2f023c0ac59471e387c65a2a169ec1b518cc8157606dc3895fe45ac47677d  artifacts/1125-agent-runner.log
+f8b8e8fb96a26c1328067dd2f5645a189ed0aa48d4671869d4a9121ebee2d1f5  artifacts/1125-build-final.log
+d6496b592f644a650393a35de65079d3a00ef7b8e49e00b14591bbf671c951c9  artifacts/1125-build-RelaxKonOS.Guardian.Agent.log
+08816de49b5332d2f62d136dcba0aa920e84ffac62eb4d86aff9b2e4057f3703  artifacts/1125-build-RelaxKonOS.Server.Tests.log
+ab12f99adad9d73a732f94e0e9cde927e94a71723fdebaba7a5b147267e575be  artifacts/1125-build-Server.log
+74d92fcd01537a24edee31916707f38d942f105d8da02487dc28bd44fb68f0d4  artifacts/1125-deployment-live.log
+9a7d03d6b1b5e3e84cc1e098a50df7a2706270c9777b6bfa48c88ff1b34a8023  artifacts/1125-guardian-live.log
+0d9208ae3dbf38326e3d8d3a2f358cf96adad1f1c2de875c3da5cdbe442857d7  artifacts/1125-image.log
+7bbcd6acae34e31f9b0cd232d66a24a20d8083d895dd0c05727d5936d26a9517  artifacts/1125-initial.log
+ae9953527d641b2803b453d530ecaa351e24fe1e911b048d8ff3ccf5a0d92763  artifacts/1125-linux-business-transfer.log
+fa9d2006c48b99dc6a213bd528070812b70b295b4ab171a6006ee323be810323  artifacts/1125-linux-deployment-definition.log
+3d334fd60db37e265a7ac0a2a278c69cdd1123e061afd198144d4cdba98ae12d  artifacts/1125-linux-guardian-read.log
+47d79e3969f63f5422fee55530a75e196a5bb5da132c1453cf64310405095ee5  artifacts/1125-linux-optimization.log
+7383ce11a33ed3a38fa6249a4fd9ec93b69ff12ba7639c9fc917d8f9d946c5e8  artifacts/1125-linux-subscription-recovery.log
+70b0617a3fd543eafe1a57e3fee43db0a651696fbe078288b04d5c0ec6bf5ebd  artifacts/1125-win-business-transfer.log
+2bfc3e966883410d8d9de601705d930b762eadf6aa1d1e0abbd1be29dea816c5  artifacts/1125-win-deployment-definition.log
+eb8bc7c72680e6b73bca92aafdfabad3aef8dce894edf326b1122db05b242739  artifacts/1125-win-guardian-read.log
+829a5c871357909a3d664c7212b9198ba8074369022d3a2ca0f97e0f61c9fdc9  artifacts/1125-win-optimization.log
+3ce5e21bba7c27ea5313e06e6db186bfb8a0518c8465008b6b76a02430c5982e  artifacts/1125-win-subscription-recovery.log
+
+1125-agent-runner.log 2027-01-02T07:45:54.146916+08:00
+1D77BCFA9F300D069C2566E44B991D4F4657BF5B22366718D0E536391DDFADB8
+
+1125-build-final.log 2027-01-02T07:46:01.550972+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.18
+
+1125-build-RelaxKonOS.Guardian.Agent.log 2027-01-02T07:45:04.102620+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:00.51
+
+1125-build-RelaxKonOS.Server.Tests.log 2027-01-02T07:45:12.698116+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:08.34
+
+1125-build-Server.log 2027-01-02T07:43:58.345713+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:12.14
+
+1125-deployment-live.log 2027-01-02T07:46:32.865183+08:00
+PASS real deployment port evidence created, rejected missing, wildcard, changed port and wrong state.
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS real deployment port evidence running, rejected missing, wildcard, changed port and wrong state.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS real deployment port evidence exited, rejected missing, wildcard, changed port and wrong state.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS authenticated descriptor with nonzero watermark refused, workload still available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+PASS duplicate and replacement refused before stop, active health and exact deletion verified.
+Live deployment HTTP submission, terminal receipt, replay and activated workload passed (registry pull: False).
+
+1125-guardian-live.log 2027-01-02T07:45:21.416670+08:00
+PASS Guardian authenticated nonzero watermark rejected before Agent write.
+PASS Guardian denied late export and restore before writing target Agent.
+PASS Guardian changed source snapshot returned HTTP 503 and no-store on backup.
+PASS loopback guardian recovery across two isolated Agents, restored once and stopped.
+PASS Guardian HTTP client and both hosts stopped while script running, independent Agent completed and new device read and replayed identical receipt.
+PASS Guardian restore receipt requires the complete stopped definition.
+PASS Guardian encrypted restore survived missing working directory, unrelated save and two target Agent restarts.
+PASS Guardian refused stale reads, launches, restore, upsert and delete after in-place changes and byte-identical file replacement.
+PASS Guardian missing executable stayed visible and failed without a PID across unrelated delete and restart.
+
+1125-image.log 2027-01-02T07:46:01.667639+08:00
+sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+
+1125-initial.log 2027-01-02T07:44:49.748097+08:00
+AC0973CC89C116DB1AB843F3DEA08A51210541D414746D9B156188B68B6DDEC8  RelaxKonOS.Server.Tests.dll
+737E5BA62FA866260C442E0C8F9B23412EFDC3B5D52ABCCCABB8B9EBF1127A39  RelaxKonOS.Server.dll
+EF1A8DDA1AFC6F3BE6B049B8D053649E2F30D2537E6F9ECBDEDC076A54B63BAF  RelaxKonOS.Protocol.dll
+
+1125-linux-business-transfer.log 2027-01-02T07:44:09.785509+08:00
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS authenticated subscription intent with a credential watermark rejected.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1125-linux-deployment-definition.log 2027-01-02T07:44:48.943918+08:00
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1125-linux-guardian-read.log 2027-01-02T07:44:45.178629+08:00
+Guardian read and desktop definition checks passed: 20.
+
+1125-linux-optimization.log 2027-01-02T07:44:35.185795+08:00
+PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.
+PASS authenticated nonzero watermark rejected after reviewed bookmark removal, no rows restored.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+
+1125-linux-subscription-recovery.log 2027-01-02T07:44:03.693821+08:00
+PASS authenticated subscription intent with a credential watermark rejected.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1125-win-business-transfer.log 2027-01-02T07:44:07.308781+08:00
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS authenticated subscription intent with a credential watermark rejected.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1125-win-deployment-definition.log 2027-01-02T07:44:47.383878+08:00
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1125-win-guardian-read.log 2027-01-02T07:44:42.364864+08:00
+Guardian read and desktop definition checks passed: 82.
+
+1125-win-optimization.log 2027-01-02T07:44:23.567709+08:00
+PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.
+PASS authenticated nonzero watermark rejected after reviewed bookmark removal, no rows restored.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+
+1125-win-subscription-recovery.log 2027-01-02T07:44:01.441062+08:00
+PASS authenticated subscription intent with a credential watermark rejected.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

@@ -17,19 +17,8 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
 {
     private string? PinnedEndpoint { get; init; }
 
-    private string? DeletionTarget { get; init; }
-
-    internal DockerCliEngineService PinDeploymentDeletion(string endpoint, string? containerId)
-    {
-        if (!LocalDockerInventoryReader.Supports(endpoint) ||
-            containerId != null && !DockerResourceCatalog.IsFullId(containerId))
-            throw new DockerReadException("docker.invalid_inventory");
-        return new(options, proxyResolver, logger) { PinnedEndpoint = endpoint, DeletionTarget = containerId };
-    }
-
     internal bool PermitsPinnedWrite(IReadOnlyList<string> arguments) =>
-        DeletionTarget != null && arguments is ["stop", "--time=0", _] or ["rm", "--force", _] &&
-        arguments[2] == DeletionTarget;
+        Lifecycle?.Permits(arguments) == true || Reinstall?.Permits(arguments) == true;
 
     internal DockerCliEngineService PinRead(string endpoint)
     {
@@ -209,6 +198,11 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
             return new DockerContainerCreation(null, "docker.validation_failed");
 
         var arguments = new List<string> { "create", "--name", request.Name };
+        if (Reinstall != null)
+        {
+            if (!Reinstall.Begin(request)) throw new InvalidOperationException("Invalid deployment create target.");
+            arguments.Add("--pull=never");
+        }
         foreach (var port in ports) { arguments.Add("--publish"); arguments.Add(port); }
         foreach (var variable in environment) { arguments.Add("--env"); arguments.Add(variable); }
         foreach (var mount in mounts) { arguments.Add("--volume"); arguments.Add(mount); }
@@ -223,9 +217,11 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         arguments.Add(request.Image);
         arguments.AddRange(request.Arguments);
         var result = await RunAsync(writing: true, arguments, cancellationToken);
-        return result.Success
+        var receipt = result.Success
             ? DockerContainerCreation.FromOutput(result.Output)
             : new DockerContainerCreation(null, ToProblemCode(result), result.TimedOut || cancellationToken.IsCancellationRequested);
+        if (receipt.Success) Reinstall?.Bind(receipt.ContainerId!);
+        return receipt;
     }
 
     public async Task<DockerOperationResult> UpdateContainerAsync(string id, DockerContainerUpdateRequest request, CancellationToken cancellationToken = default)
@@ -393,6 +389,12 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
             {
                 if (writing && !PermitsPinnedWrite(arguments))
                     throw new InvalidOperationException("Write outside the pinned Docker operation.");
+                if (writing && Lifecycle != null)
+                {
+                    await VerifyLifecycleAsync(cancellationToken);
+                    if (!Lifecycle.Consume(arguments)) throw new InvalidOperationException("Lifecycle command already issued.");
+                }
+                if (writing && Reinstall != null) await Reinstall.VerifyAsync(PinnedEndpoint, arguments[0], cancellationToken);
                 process.StartInfo.Environment.Remove("DOCKER_CONTEXT");
                 process.StartInfo.Environment["DOCKER_HOST"] = PinnedEndpoint;
             }

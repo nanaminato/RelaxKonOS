@@ -1674,10 +1674,19 @@ with sqlite3.connect(sys.argv[1]) as db:
     if created:
         db.execute("CREATE TABLE db_backup_claims(ScheduleId TEXT,InstanceId TEXT,DueAtUtc INTEGER,"
                    "OperationId TEXT,State TEXT,ManifestDigest TEXT)")
-    for state, digest in (("Completed", "A"*64 + "\0suffix"), ("Failed", "A"*64)):
+    executor_created = not db.execute("SELECT 1 FROM sqlite_schema WHERE name='db_backup_executors'").fetchone()
+    if executor_created:
+        db.execute("CREATE TABLE db_backup_executors(InstanceId TEXT,OperationId TEXT,ExecutorId TEXT,DueAtUtcTicks INTEGER)")
+    for state, digest, tick in (("Completed", "A"*64 + "\0suffix", 621355968010000001),
+                                ("Failed", "A"*64, 621355968010000001),
+                                ("Completed", "A"*64, 621355968020000001),
+                                ("Failed", None, None)):
         op = str(uuid.uuid4()).upper()
+        instance = str(uuid.uuid4()).upper()
         db.execute("INSERT INTO db_backup_claims VALUES (?,?,?,?,?,?)",
-                   (str(uuid.uuid4()).upper(), str(uuid.uuid4()).upper(), 1, op, state, digest))
+                   (str(uuid.uuid4()).upper(), instance, 1, op, state, digest))
+        db.execute("INSERT INTO db_backup_executors(InstanceId,OperationId,ExecutorId,DueAtUtcTicks) VALUES (?,?,'postgresql.core',?)",
+                   (instance, op, tick))
         db.commit()
         result = subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"],
                                 capture_output=True, timeout=75)
@@ -1685,12 +1694,19 @@ with sqlite3.connect(sys.argv[1]) as db:
         assert server_pid.read_bytes() == original_pid
         subprocess.run([sys.argv[2], "status"], check=True, timeout=30)
         assert db.execute("SELECT State, ManifestDigest FROM db_backup_claims WHERE OperationId=?", (op,)).fetchall() == [(state, digest)]
+        assert db.execute("SELECT DueAtUtcTicks FROM db_backup_executors WHERE OperationId=?", (op,)).fetchall() == [(tick,)]
+        assert db.execute("DELETE FROM db_backup_executors WHERE OperationId=?", (op,)).rowcount == 1
         assert db.execute("DELETE FROM db_backup_claims WHERE OperationId=?", (op,)).rowcount == 1
+        db.commit()
+    if executor_created:
+        assert not db.execute("SELECT 1 FROM db_backup_executors").fetchone()
+        db.execute("DROP TABLE db_backup_executors")
         db.commit()
     if created:
         assert not db.execute("SELECT 1 FROM db_backup_claims").fetchone()
         db.execute("DROP TABLE db_backup_claims")
         db.commit()
+    print("PASS LinuxUser PostgreSQL missing and mismatched executor time blocked purge, PID and ledgers unchanged", flush=True)
     print("PASS LinuxUser PostgreSQL embedded NUL and failed-with-digest claims blocked purge before shutdown", flush=True)
     db.execute("INSERT INTO proxy_profiles VALUES (?,?,'mihomo',0,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (record, record))
     db.commit()

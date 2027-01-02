@@ -411,37 +411,38 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         if (!CanRollback || ConfirmAsync is null || SelectedApplication is null || SelectedRevision is null) return;
         var application = SelectedApplication;
         var revision = SelectedRevision;
+        var version = _snapshotVersion;
         if (!await ConfirmAsync(Message(DeploymentText.Prefix + ".confirm_rollback",
                 application.Name, revision.NumberText))) return;
 
-        await QueueAsync(application.Id, key => _client.RollbackAsync(application.Id,
-            new RollbackApplicationRequest(revision.Id, Confirmed: true), key));
+        if (!CanRollback || !StillSelected(application, version) || SelectedRevision != revision) return;
+        await QueueAsync(application.Id, DeploymentOperationKind.Rollback, key => _client.RollbackAsync(application.Id,
+            new RollbackApplicationRequest(revision.Id, application.Model.UpdatedAt, Confirmed: true), key));
     }
 
     [RelayCommand]
-    private async Task StartApplicationAsync() => await ApplyLifecycleAsync("start", new ApplicationLifecycleRequest());
+    private Task StartApplicationAsync() => ApplyLifecycleAsync("start", DeploymentOperationKind.Start);
 
     [RelayCommand]
-    private async Task StopApplicationAsync()
-    {
-        if (SelectedApplication is not { } application || ConfirmAsync is null) return;
-        if (!await ConfirmAsync(Message(DeploymentText.Prefix + ".confirm_stop", application.Name))) return;
-        await ApplyLifecycleAsync("stop", new ApplicationLifecycleRequest(Confirmed: true));
-    }
+    private Task StopApplicationAsync() => ApplyLifecycleAsync("stop", DeploymentOperationKind.Stop);
 
     [RelayCommand]
-    private async Task RestartApplicationAsync()
+    private Task RestartApplicationAsync() => ApplyLifecycleAsync("restart", DeploymentOperationKind.Restart);
+
+    private async Task ApplyLifecycleAsync(string action, DeploymentOperationKind kind)
     {
-        if (SelectedApplication is not { } application || ConfirmAsync is null) return;
-        if (!await ConfirmAsync(Message(DeploymentText.Prefix + ".confirm_restart", application.Name))) return;
-        await ApplyLifecycleAsync("restart", new ApplicationLifecycleRequest(Confirmed: true));
+        if (!CanActOnSelection || !CanControlLifecycle || SelectedApplication is not { } application) return;
+        var version = _snapshotVersion;
+        var confirm = kind != DeploymentOperationKind.Start;
+        if (confirm && (ConfirmAsync is null ||
+            !await ConfirmAsync(Message(DeploymentText.Prefix + ".confirm_" + action, application.Name)))) return;
+        if (!CanActOnSelection || !CanControlLifecycle || !StillSelected(application, version)) return;
+        await QueueAsync(application.Id, kind, key => _client.LifecycleAsync(application.Id, action,
+            new ApplicationLifecycleRequest(application.Model.UpdatedAt, Confirmed: confirm), key));
     }
 
-    private async Task ApplyLifecycleAsync(string action, ApplicationLifecycleRequest request)
-    {
-        if (!CanManage || SelectedApplication is not { } application) return;
-        await QueueAsync(application.Id, key => _client.LifecycleAsync(application.Id, action, request, key));
-    }
+    private bool StillSelected(ApplicationRowViewModel reviewed, long version) =>
+        version == _snapshotVersion && ReferenceEquals(SelectedApplication, reviewed);
 
     /// <summary>
     /// Deletes the application record and its managed containers. Named volumes are deliberately kept:
@@ -453,13 +454,13 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     {
         if (!CanActOnSelection || ConfirmAsync is null || SelectedApplication is not { } application) return;
         var reviewed = application.Model;
+        var version = _snapshotVersion;
         var retained = reviewed.CatalogTemplateId is not null && reviewed.CurrentRevisionId is not null;
         if (!await ConfirmAsync(Message(DeploymentText.Prefix +
                 (retained ? ".catalog.confirm_uninstall" : ".confirm_delete"), application.Name))) return;
 
-        if (!CanActOnSelection || SelectedApplication?.Id != application.Id ||
-            SelectedApplication.Model.UpdatedAt != reviewed.UpdatedAt) return;
-        await QueueAsync(application.Id,
+        if (!CanActOnSelection || !StillSelected(application, version)) return;
+        await QueueAsync(application.Id, DeploymentOperationKind.Delete,
             key => _client.DeleteAsync(application.Id, new DeleteApplicationRequest(reviewed.UpdatedAt, Confirmed: true), key),
             deleting: !retained);
     }
@@ -469,26 +470,33 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     {
         if (!CanAct || !ShowReinstallAction || ConfirmAsync is null || SelectedApplication is not { } application
             || application.Model.CurrentRevisionId is not { } revisionId) return;
+        var version = _snapshotVersion;
         if (!await ConfirmAsync(Message(DeploymentText.Prefix + ".catalog.confirm_reinstall", application.Name))) return;
-        await QueueAsync(application.Id, key => _client.ReinstallCatalogAsync(application.Id,
-            new ReinstallCatalogApplicationRequest(revisionId, Confirmed: true), key));
+        if (!CanAct || !ShowReinstallAction || !StillSelected(application, version)) return;
+        await QueueAsync(application.Id, DeploymentOperationKind.Reinstall, key => _client.ReinstallCatalogAsync(application.Id,
+            new ReinstallCatalogApplicationRequest(revisionId, application.Model.UpdatedAt, Confirmed: true), key));
     }
 
     /// <summary>Queues one long action and immediately starts observing its durable record.</summary>
-    private async Task QueueAsync(Guid applicationId, Func<string, Task<DeploymentOperationDto>> enqueue, bool deleting = false)
+    private async Task QueueAsync(Guid applicationId, DeploymentOperationKind kind,
+        Func<string, Task<DeploymentOperationDto>> enqueue, bool deleting = false)
     {
         if (IsBusy) return;
+        var version = _snapshotVersion;
         IsBusy = true;
         ErrorText = DeploymentMessage.Literal(string.Empty);
         try
         {
             var operation = await enqueue(Guid.NewGuid().ToString("N"));
+            if (version != _snapshotVersion || SelectedApplication?.Id != applicationId) return;
+            if (operation.OperationId == Guid.Empty || operation.ApplicationId != applicationId || operation.Kind != kind)
+                throw new InvalidOperationException();
             ActiveOperation = new OperationRowViewModel(operation, Localize);
             await PollAsync(applicationId, operation, deleting);
         }
         catch (Exception exception) when (IsExpected(exception))
         {
-            ErrorText = Describe(exception);
+            if (version == _snapshotVersion && SelectedApplication?.Id == applicationId) ErrorText = Describe(exception);
         }
         finally
         {
@@ -521,7 +529,11 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     /// Follows a durable operation to a terminal state. Cancellation is offered by the server only
     /// before its critical section, so a cancel can legitimately arrive after the operation finished.
     /// </summary>
-    public void StopObserving() => _polling?.Cancel();
+    public void StopObserving()
+    {
+        ++_snapshotVersion;
+        _polling?.Cancel();
+    }
 
     private async Task PollAsync(Guid applicationId, DeploymentOperationDto operation, bool deleting = false)
     {
@@ -688,7 +700,6 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         if (!sameApplication)
         {
             ClearBackupSelection();
-            ++_snapshotVersion;
             StopObserving();
             Revisions.Clear();
             Operations.Clear();

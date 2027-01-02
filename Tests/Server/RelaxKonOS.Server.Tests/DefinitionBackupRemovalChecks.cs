@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
+using RelaxKonOS.Server.ApplicationDeployments;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Hosting;
@@ -10,11 +10,68 @@ using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Startup;
-using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Protocol.ApplicationDeployments;
 
 internal static class DefinitionBackupRemovalChecks
 {
-    private static readonly BusinessRemovalScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+    private static async Task VerifyRestoreAsync(IServiceProvider services, HttpClient http)
+    {
+        var source = await services.GetRequiredService<ApplicationDeploymentManager>().CreateAsync(
+            new CreateApplicationRequest("proof-source", ApplicationSourceKind.Image, ApplicationWorkloadKind.Worker,
+                ApplicationReadinessLevel.Process, HealthCheckPath: null), "definition-test", default);
+        void NewKey()
+        {
+            http.DefaultRequestHeaders.Remove("Idempotency-Key");
+            http.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        }
+        async Task<Guid> BackupAsync()
+        {
+            NewKey();
+            using var created = await http.PostAsync(BackupRecoveryApiRoutes.DefinitionBackup(source.Id), null);
+            created.EnsureSuccessStatusCode();
+            return (await created.Content.ReadFromJsonAsync<BackupManifestDto>(RelaxKonOsJsonOptions.Default))!.BackupId;
+        }
+        var id = await BackupAsync();
+        using var response = await http.GetAsync(BackupRecoveryApiRoutes.RestorePreflight(id));
+        var review = await response.Content.ReadFromJsonAsync<BackupRestorePreflightDto>(RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(response.Headers.CacheControl?.NoStore == true && review is { CanRestore: true, RestoreProof.Length: > 0 },
+            "Eligible preflight did not return an uncached proof.");
+        var other = await BackupAsync();
+        NewKey();
+        var route = BackupRecoveryApiRoutes.RestoreDefinition(id);
+        var request = new RestoreApplicationDefinitionRequest("proof-copy", review!.RestoreProof!, true);
+        async Task RejectAsync(string url, object body, HttpStatusCode expected = HttpStatusCode.Conflict)
+        {
+            using var denied = await http.PostAsJsonAsync(url, body);
+            TestAssert.Assert(denied.StatusCode == expected, $"Unexpected restore status {denied.StatusCode}, expected {expected}.");
+        }
+        await RejectAsync(route, new { newApplicationName = "proof-copy", confirmed = true }, HttpStatusCode.BadRequest);
+        await RejectAsync(route, request with { RestoreProof = "invalid" });
+        await RejectAsync(BackupRecoveryApiRoutes.RestoreDefinition(other), request);
+        http.DefaultRequestHeaders.Add("X-Other-Workspace", "1");
+        await RejectAsync(route, request);
+        http.DefaultRequestHeaders.Remove("X-Other-Workspace");
+        http.DefaultRequestHeaders.Add("X-Log-Read", "1");
+        await RejectAsync(route, request);
+        http.DefaultRequestHeaders.Remove("X-Log-Read");
+        using var accepted = await http.PostAsJsonAsync(route, request);
+        accepted.EnsureSuccessStatusCode();
+        var copy = await accepted.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);
+        using var replay = await http.PostAsJsonAsync(route, request);
+        TestAssert.Assert(accepted.StatusCode == HttpStatusCode.Created && copy is { DesiredState: ApplicationDesiredState.Stopped }
+            && copy.Id != source.Id && (await replay.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default))!.Id == copy.Id,
+            "Restore did not preserve the stopped copy on exact replay.");
+        await RejectAsync(route, request with { NewApplicationName = "changed-copy" });
+        NewKey();
+        using var removal = await http.PostAsync(BackupRecoveryApiRoutes.RemovalReview(id), null);
+        var plan = await removal.Content.ReadFromJsonAsync<DefinitionBackupRemovalReview>(RelaxKonOsJsonOptions.Default);
+        using var deleted = await http.PostAsJsonAsync(BackupRecoveryApiRoutes.RemovalApply(id), new DefinitionBackupRemovalRequest(plan!, id));
+        deleted.EnsureSuccessStatusCode();
+        await RejectAsync(route, request with { NewApplicationName = "deleted-copy" }, HttpStatusCode.NotFound);
+        Console.WriteLine("PASS deleting the selected backup prevents a new restore with an outstanding proof.");
+        Console.WriteLine("PASS restore preflight rejects missing, invalid, foreign backup, workspace and second-device proofs, creates a stopped copy and replays its receipt.");
+    }
 
     // Neither mode has a BusinessUninstall issuer in this online-only host.
     private sealed class ModeFixture : IServerModeResolver
@@ -38,21 +95,9 @@ internal static class DefinitionBackupRemovalChecks
         builder.Services.AddSingleton<DeploymentCatalogRecovery>(_ => throw new NotSupportedException());
     }
 
-    internal static void Map(WebApplication app)
+    internal static async Task RunAsync(IServiceProvider services, Uri address, Guid applicationId, DeploymentLogChecks logins)
     {
-        app.Use(async (http, next) =>
-        {
-            if (http.User.Identity is ClaimsIdentity { IsAuthenticated: true } claims &&
-                Guid.TryParse(http.Request.Headers["X-Backup-Session"], out var session))
-                claims.AddClaims([new("sub", Scope.UserId.ToString()), new("workspace_id", Scope.WorkspaceId.ToString()),
-                    new("device_id", Scope.DeviceId.ToString()), new("sid", session.ToString())]);
-            await next();
-        });
-        app.MapBackupRecoveryEndpoints();
-    }
-
-    internal static async Task RunAsync(IServiceProvider services, Uri address, Guid applicationId)
-    {
+        var scope = logins.RegularScope;
         using var http = new HttpClient { BaseAddress = address };
         var ledger = services.GetRequiredService<BackupRecoveryManifestStore>();
         var objects = services.GetRequiredService<BackupRecoveryObjectStore>();
@@ -61,12 +106,67 @@ internal static class DefinitionBackupRemovalChecks
         var route = BackupRecoveryApiRoutes.DefinitionBackup(applicationId);
         var key = Guid.NewGuid().ToString();
         http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
-        http.DefaultRequestHeaders.Add("X-Backup-Session", Scope.SessionId.ToString());
         http.DefaultRequestHeaders.Add("Idempotency-Key", key);
+        http.DefaultRequestHeaders.Add("X-No-Scope", "1");
+        using (var denied = await http.PostAsync(route, null))
+            TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && denied.Headers.CacheControl?.NoStore == true
+                && ledger.Read().Length == 0, "Missing deployment scope allocated a backup.");
+        http.DefaultRequestHeaders.Remove("X-No-Scope");
+
+        var backups = services.GetRequiredService<ApplicationDefinitionBackupService>();
+        var interrupted = Guid.NewGuid().ToString();
+        var owner = logins.ArchiveOwner();
+        var calls = 0;
+        try
+        {
+            await backups.CreateAsync(applicationId, owner, interrupted, _ =>
+            {
+                if (++calls == 2) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
+                return Task.CompletedTask;
+            }, default);
+            throw new Exception("Backup survived loss of control before verification commit.");
+        }
+        catch (ApplicationDeploymentException error) when (error.StatusCode == 403) { }
+        var failed = backups.Find(applicationId, owner, interrupted);
+        TestAssert.Assert(calls == 2 && failed is { State: BackupRecoveryOperationState.Failed,
+            ProblemCode: BackupRecoveryProblemCodes.BackupInterrupted } &&
+            !File.Exists(Path.Combine(options.StorageDirectory(environment.ContentRootPath), "objects",
+                failed.BackupId.ToString("N"), "definition.rkbr")), "Interrupted backup left a verified manifest or ciphertext.");
+        Console.WriteLine("PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.");
+
+        using var disconnect = new CancellationTokenSource();
+        var checksAtCommit = 0;
+        var transportKey = Guid.NewGuid().ToString();
+        var durable = await backups.CreateAsync(applicationId, owner, transportKey, token =>
+        {
+            if (++checksAtCommit == 1)
+                TestAssert.Assert(token == disconnect.Token, "Admission ignored request abort.");
+            else
+            {
+                disconnect.Cancel();
+                TestAssert.Assert(token == services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
+                    "Accepted backup still used transport lifetime.");
+                token.ThrowIfCancellationRequested();
+            }
+            return Task.CompletedTask;
+        }, disconnect.Token);
+        TestAssert.Assert(checksAtCommit == 2 && disconnect.IsCancellationRequested &&
+            durable.State == BackupRecoveryOperationState.Verified && backups.Find(applicationId, owner, transportKey)?.BackupId == durable.BackupId,
+            "Accepted backup lost on transport cancellation.");
+        Console.WriteLine("PASS simulated transport cancellation at verification retained the accepted backup and request lookup.");
+
         using var created = await http.PostAsync(route, null);
         TestAssert.Assert(created.StatusCode == HttpStatusCode.Accepted, "Definition backup failed: " + created.StatusCode);
         var manifest = (await created.Content.ReadFromJsonAsync<BackupManifestDto>(RelaxKonOsJsonOptions.Default))!;
         var id = manifest.BackupId;
+        var blockedReview = await http.GetFromJsonAsync<BackupRestorePreflightDto>(BackupRecoveryApiRoutes.RestorePreflight(id), RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(blockedReview is { CanRestore: false, RestoreProof: null, Blockers.Count: > 0 }, "Blocked definition issued restore proof.");
+        var lookupRoute = BackupRecoveryApiRoutes.DefinitionBackupRequest(applicationId);
+        http.DefaultRequestHeaders.Add("X-Other-Workspace", "1");
+        using (var other = await http.GetAsync(lookupRoute))
+            TestAssert.Assert(other.StatusCode == HttpStatusCode.NotFound && other.Headers.CacheControl?.NoStore == true,
+                "Backup request crossed workspace.");
+        http.DefaultRequestHeaders.Remove("X-Other-Workspace");
         var path = Path.Combine(options.StorageDirectory(environment.ContentRootPath), "objects", id.ToString("N"), "definition.rkbr");
         var reviewRoute = BackupRecoveryApiRoutes.RemovalReview(id);
         var applyRoute = BackupRecoveryApiRoutes.RemovalApply(id);
@@ -99,23 +199,26 @@ internal static class DefinitionBackupRemovalChecks
             TestAssert.Assert(result.StatusCode == HttpStatusCode.Conflict && File.Exists(path) && ledger.Get(id) != null,
                 "A rejected review changed the backup or failed to return conflict: " + result.StatusCode);
         }
-        var handoff = new DefinitionBackupRemovalRequest(ledger.ReviewRemoval(id, Scope, objects, uninstall: true), id);
-        TestAssert.Assert(ledger.UninstallSelection(id, Scope, handoff, objects).BackupId == id, "Handoff proof rejected.");
+        var handoff = new DefinitionBackupRemovalRequest(ledger.ReviewRemoval(id, scope, objects, uninstall: true), id);
+        TestAssert.Assert(ledger.UninstallSelection(id, scope, handoff, objects).BackupId == id, "Handoff proof rejected.");
         await Refused(handoff);
         try
         {
-            ledger.UninstallSelection(id, Scope, request, objects);
+            ledger.UninstallSelection(id, scope, request, objects);
             throw new InvalidOperationException("Online review authorized uninstall.");
         }
         catch (BackupRecoveryException error) when (error.ProblemCode == BackupRecoveryProblemCodes.RemovalConflict) { }
         Console.WriteLine("PASS online removal and offline handoff proofs cannot be interchanged.");
         await Refused(request with { ConfirmedBackupId = Guid.NewGuid() });
         await Refused(request with { Review = review with { Length = 0 } });
-        http.DefaultRequestHeaders.Remove("X-Backup-Session");
-        http.DefaultRequestHeaders.Add("X-Backup-Session", Guid.NewGuid().ToString());
+        http.DefaultRequestHeaders.Add("X-Log-Read", "1");
+        using (var resumed = await http.GetAsync(lookupRoute))
+            TestAssert.Assert(resumed.Headers.CacheControl?.NoStore == true &&
+                (await resumed.Content.ReadFromJsonAsync<BackupManifestDto>(RelaxKonOsJsonOptions.Default))?.BackupId == id,
+                "Same owner on second device could not resume backup request.");
+        Console.WriteLine("PASS backup request isolated by workspace and resumed from second device with no-store.");
         await Refused(request);
-        http.DefaultRequestHeaders.Remove("X-Backup-Session");
-        http.DefaultRequestHeaders.Add("X-Backup-Session", Scope.SessionId.ToString());
+        http.DefaultRequestHeaders.Remove("X-Log-Read");
         using (ledger.ReserveRestore(id)) await Refused(request);
         File.Move(path, path + ".original");
         File.Copy(path + ".original", path);
@@ -125,7 +228,7 @@ internal static class DefinitionBackupRemovalChecks
         var checks = 0;
         try
         {
-            await ledger.ApplyRemovalAsync(id, Scope, request, objects, () => ++checks == 1, default);
+            await ledger.ApplyRemovalAsync(id, scope, request, objects, () => ++checks == 1, default);
             throw new Exception("Stale controller removed a backup.");
         }
         catch (BackupRecoveryException error) when (error.ProblemCode == BackupRecoveryProblemCodes.RemovalConflict) { }
@@ -138,13 +241,14 @@ internal static class DefinitionBackupRemovalChecks
         var persisted = new BackupRecoveryManifestStore(environment, options);
         TestAssert.Assert(receipt is { CleanupPending: false } && receipt.BackupId == id && receipt.ApplicationId == applicationId
             && await http.GetFromJsonAsync<DefinitionBackupRemovalReceipt>(lookup) == receipt
-            && persisted.RemovalReceipt(id, review.PlanId, Scope) == receipt
-            && persisted.RemovalReceipt(id, review.PlanId, Scope with { UserId = Guid.NewGuid() }) == null,
+            && persisted.RemovalReceipt(id, review.PlanId, scope) == receipt
+            && persisted.RemovalReceipt(id, review.PlanId, scope with { UserId = Guid.NewGuid() }) == null,
             "Durable receipt was lost or disclosed to another user.");
         using var replay = await http.PostAsJsonAsync(applyRoute, request);
         using var duplicate = await http.PostAsync(route, null);
         TestAssert.Assert(replay.StatusCode == HttpStatusCode.Conflict && duplicate.StatusCode == HttpStatusCode.Conflict,
             "Removal replay or stale backup creation resurrected an object.");
+        await VerifyRestoreAsync(services, http);
         if (OperatingSystem.IsWindows())
         {
             http.DefaultRequestHeaders.Remove("Idempotency-Key");
@@ -167,7 +271,7 @@ internal static class DefinitionBackupRemovalChecks
             var restarted = new BackupRecoveryManifestStore(environment, options);
             await new BackupRecoveryCoordinator(restarted, objects, options,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupRecoveryCoordinator>.Instance).StartAsync(default);
-            TestAssert.Assert(!File.Exists(blockedPath) && restarted.RemovalReceipt(blocked, selected.PlanId, Scope)
+            TestAssert.Assert(!File.Exists(blockedPath) && restarted.RemovalReceipt(blocked, selected.PlanId, scope)
                 is { CleanupPending: false }, "The committed intent was lost on restart.");
             Console.WriteLine("PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.");
         }

@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][ipaddress]$ServerAddress,
     [ValidatePattern('^sha256:[0-9a-f]{64}$')][string]$DeploymentImageId,
     [ValidateSet('system','user')][string]$DeploymentMode,
+    [switch]$Emulator,
     [string]$AdbPath = 'adb'
 )
 
@@ -21,6 +22,10 @@ if ([bool]$DeploymentImageId -ne [bool]$DeploymentMode) {
     throw 'Local deployment review requires both the image and mode. Remote review takes neither.'
 }
 $remoteDeployment = $Kind -eq 'deployment' -and !$DeploymentImageId
+if ($Emulator -and ($remoteDeployment -or $Device -notmatch '^emulator-[0-9]+$' -or
+    $ServerAddress.ToString() -ne '10.0.2.2' -or (Invoke-DeviceAdb @('shell','getprop','ro.kernel.qemu')) -ne '1')) {
+    throw 'Emulator review requires a local fixture, a running Android emulator and 10.0.2.2.'
+}
 if ($remoteDeployment) { $startup = [Console]::ReadLine() }
 if ((Invoke-DeviceAdb @('shell','am','get-current-user')) -ne '0') {
     throw 'Select the test device owner profile.'
@@ -56,21 +61,26 @@ if ($Kind -eq 'guardian') {
     $agent = Resolve-Path (Join-Path $PSScriptRoot '../../../RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe')
     $fixture.StartInfo.ArgumentList.Add('--guardian-recovery-review')
     $fixture.StartInfo.ArgumentList.Add($agent.Path)
+    if ($Emulator) { $fixture.StartInfo.ArgumentList.Add('--emulator-picker') }
     $test = 'guardianRequiresSelectionAndStoppedReadback'
 } elseif ($Kind -eq 'deployment') {
-    $fixture.StartInfo.ArgumentList.Add('--deployment-device-review')
+    if ($Emulator) { $fixture.StartInfo.ArgumentList.Add('--deployment-emulator-review') }
+    else { $fixture.StartInfo.ArgumentList.Add('--deployment-device-review') }
     $fixture.StartInfo.ArgumentList.Add($DeploymentMode.ToLowerInvariant())
     $fixture.StartInfo.ArgumentList.Add($DeploymentImageId)
     $test = 'localDocumentRoundTripRequiresConfirmation'
 } else {
-    $fixture.StartInfo.ArgumentList.Add('--subscription-device-review')
+    if ($Emulator) { $fixture.StartInfo.ArgumentList.Add('--subscription-picker-review') }
+    else { $fixture.StartInfo.ArgumentList.Add('--subscription-device-review') }
     $test = 'proxyRequiresFreshSourceBeforeRestore'
 }
-$wifi = Invoke-DeviceAdb @('shell','ip','-4','-o','addr','show','wlan0')
-$addresses = [regex]::Matches($wifi, ' inet ([0-9.]+)/')
-if ($addresses.Count -ne 1) { throw 'Expected one Wi-Fi IPv4 address.' }
-$fixture.StartInfo.ArgumentList.Add($ServerAddress.ToString())
-$fixture.StartInfo.ArgumentList.Add($addresses[0].Groups[1].Value)
+if (!$Emulator) {
+    $wifi = Invoke-DeviceAdb @('shell','ip','-4','-o','addr','show','wlan0')
+    $addresses = [regex]::Matches($wifi, ' inet ([0-9.]+)/')
+    if ($addresses.Count -ne 1) { throw 'Expected one Wi-Fi IPv4 address.' }
+    $fixture.StartInfo.ArgumentList.Add($ServerAddress.ToString())
+    $fixture.StartInfo.ArgumentList.Add($addresses[0].Groups[1].Value)
+}
 $started = $false
 try {
     $started = $fixture.Start()

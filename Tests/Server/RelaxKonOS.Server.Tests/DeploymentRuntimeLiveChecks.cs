@@ -154,7 +154,7 @@ internal static class DeploymentRuntimeLiveChecks
         throw new InvalidOperationException("Expected interruption while stopping the container");
     }
 
-    public static async Task RunAsync(string imageId, string? desktopRunner = null, string? package = null, DeploymentDeviceReview? device = null, string? mountedMode = null, bool retainVolume = false)
+    public static async Task RunAsync(string imageId, string? desktopRunner = null, string? package = null, DeploymentDeviceReview? device = null, string? mountedMode = null, bool retainVolume = false, bool compensation = false)
     {
         if (!Regex.IsMatch(imageId, @"\Asha256:[0-9a-f]{64}\z"))
             throw new ArgumentException("Expected the immutable ID of a locally cached BusyBox image.", nameof(imageId));
@@ -185,19 +185,91 @@ internal static class DeploymentRuntimeLiveChecks
 
         try
         {
-            var created = await runtime.CreateContainerAsync(application, revision, name, [], Guid.NewGuid(), "candidate", null, ct);
+            var operation = Guid.NewGuid();
+            var created = await runtime.CreateContainerAsync(application, revision, name, [], operation, "candidate", null, ct);
             Require(created.Success, $"Create failed: {created.ProblemCode}");
             var owned = await runtime.FindOwnedContainerAsync(applicationId, name, ct)
                 ?? throw new InvalidOperationException("The created container did not have the expected ownership labels.");
             Require(owned.Id == created.ContainerId, "The inspected ID must match the original Docker create receipt.");
-            var started = await runtime.StartAsync(owned.Id, ct);
+            async Task CheckPortsAsync(string state)
+            {
+                var expected = new DockerDeploymentPort(8080, port, "127.0.0.1", state);
+                Require((await engine.InspectDeploymentMountsAsync(owned.Id, null, expected, ct)).Count == 0,
+                    "Unexpected deployment mounts.");
+                foreach (var changed in new[] { expected with { HostPort = null }, expected with { BindAddress = "0.0.0.0" },
+                    expected with { HostPort = port == 65535 ? port - 1 : port + 1 },
+                    expected with { State = state == "running" ? "exited" : "running" } })
+                {
+                    try
+                    {
+                        await engine.InspectDeploymentMountsAsync(owned.Id, null, changed, ct);
+                        throw new InvalidOperationException("Mismatched deployment port evidence accepted.");
+                    }
+                    catch (DockerReadException error) when (error.ProblemCode == "docker.api_incompatible") { }
+                }
+                Console.WriteLine($"PASS real deployment port evidence {state}, rejected missing, wildcard, changed port and wrong state.");
+            }
+            await CheckPortsAsync("created");
+            var bound = application with { ContainerId = owned.Id, ContainerName = name, CurrentRevisionId = revision.Id };
+            var deletion = await engine.PinLifecycleAsync(bound, DeploymentOperationKind.Delete, true, ct);
+            var deletionId = bound.ContainerId!;
+            Require(deletion.PermitsPinnedWrite(["stop", "--time=0", deletionId]) &&
+                !deletion.PermitsPinnedWrite(["stop", "--time=0", deletionId[..12]]) &&
+                !deletion.PermitsPinnedWrite(["rm", "--force", deletionId]) &&
+                !deletion.PermitsPinnedWrite(["start", deletionId]), "Deletion admitted a premature or unrelated command.");
+            Console.WriteLine("PASS deletion pin rejected premature removal, short ID and unrelated command.");
+            var stale = await engine.PinLifecycleAsync(bound with { CurrentRevisionId = Guid.NewGuid() },
+                DeploymentOperationKind.Start, false, ct);
+            try
+            {
+                await stale.ApplyContainerActionAsync(owned.Id, "start", new(), ct);
+                throw new InvalidOperationException("Revision mismatch started a container.");
+            }
+            catch (ApplicationDeploymentException ex) when (ex.ProblemCode == ApplicationDeploymentProblemCodes.DriftUnownedResource) { }
+            Require((await engine.GetContainerAsync(owned.Id, ct))?.State == "created", "Refused start reached Docker.");
+            var launch = await engine.PinLifecycleAsync(bound, DeploymentOperationKind.Start, false, ct);
+            Require(launch.PermitsPinnedWrite(["start", owned.Id]) && !launch.PermitsPinnedWrite(["start", owned.Id[..12]]) &&
+                !launch.PermitsPinnedWrite(["start", new string('a', 64)]) && !launch.PermitsPinnedWrite(["stop", owned.Id]) &&
+                !launch.PermitsPinnedWrite(["rm", "--force", owned.Id]), "Start escaped lifecycle binding.");
+            var started = await launch.ApplyContainerActionAsync(owned.Id, "start", new(), ct);
+            Require(!launch.PermitsPinnedWrite(["start", owned.Id]), "Start permit was reusable.");
+            Console.WriteLine("PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.");
             Require(started.Success, $"Start failed: {started.ProblemCode}");
             while (!await runtime.IsReadyAsync(application, owned.Id, ct, requireSuccessStatus: true))
                 await Task.Delay(250, ct);
             var body = await http.GetStringAsync($"http://127.0.0.1:{port}/ready", ct);
             Require(body.Trim() == marker, "The published health endpoint returned the wrong fixture marker.");
-            var stopped = await runtime.StopAsync(owned.Id, force: true, ct);
+            var restart = await engine.PinLifecycleAsync(bound, DeploymentOperationKind.Restart, true, ct);
+            Require(!restart.PermitsPinnedWrite(["start", owned.Id]) && !restart.PermitsPinnedWrite(["stop", owned.Id]) &&
+                restart.PermitsPinnedWrite(["stop", "--time=0", owned.Id]), "Restart accepted start or changed force before stop.");
+            Require((await restart.ApplyContainerActionAsync(owned.Id, "stop", new(Force: true, Confirmed: true), ct)).Success &&
+                !restart.PermitsPinnedWrite(["stop", "--time=0", owned.Id]) &&
+                (await restart.ApplyContainerActionAsync(owned.Id, "start", new(), ct)).Success &&
+                !restart.PermitsPinnedWrite(["start", owned.Id]), "Restart did not consume exactly two commands.");
+            await restart.VerifyLifecycleAsync(ct);
+            while (!await runtime.IsReadyAsync(application, owned.Id, ct, requireSuccessStatus: true))
+                await Task.Delay(250, ct);
+            await CheckPortsAsync("running");
+            Require(!await runtime.CleanCandidateAsync(revision, Guid.NewGuid(), owned.Id, true, ct) &&
+                !await runtime.CleanCandidateAsync(revision, operation, owned.Id, false, ct) &&
+                !(await runtime.RemoveStoppedAsync(owned.Id, ct)).Success &&
+                await runtime.IsReadyAsync(application, owned.Id, ct), "Live candidate or unrelated operation permitted removal.");
+            Console.WriteLine("PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.");
+            var halt = await runtime.PinLifecycleAsync(bound, DeploymentOperationKind.Stop, true, ct);
+            var stopped = await halt.StopAsync(owned.Id, force: true, ct);
+            await halt.VerifyLifecycleAsync(ct);
+            try
+            {
+                await launch.VerifyLifecycleAsync(ct);
+                throw new InvalidOperationException("Stopped container was accepted as proof of a running workload.");
+            }
+            catch (ApplicationDeploymentException ex) when (ex.ProblemCode == ApplicationDeploymentProblemCodes.ResourceConflict) { }
+            Console.WriteLine("PASS stopped container refused as running proof before catalog update.");
+            Console.WriteLine("PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.");
             Require(stopped.Success && !await runtime.IsReadyAsync(application, owned.Id, ct), "The stopped container remained ready.");
+            await CheckPortsAsync("exited");
+            Require(await runtime.CleanCandidateAsync(revision, operation, owned.Id, true, ct), "Candidate compensation failed.");
+            Console.WriteLine("PASS candidate cleanup after original operation and stopped state verified.");
         }
         finally
         {
@@ -205,19 +277,19 @@ internal static class DeploymentRuntimeLiveChecks
             var owned = await runtime.FindOwnedContainerAsync(applicationId, name, cleanup.Token);
             if (owned is not null)
             {
-                var removed = await runtime.RemoveAsync(owned.Id, cleanup.Token);
+                var removed = await engine.ApplyContainerActionAsync(owned.Id, "delete", new(Force: true, Confirmed: true), cleanup.Token);
                 Require(removed.Success, $"Cleanup failed for {name}: {removed.ProblemCode}");
             }
-            Require(!(await new ApplicationContainerObservation(engine).ListAsync(cleanup.Token)).Any(container => container.Names == name),
+            Require(!(await ApplicationContainerObservation.ListAsync(engine, cleanup.Token)).Any(container => container.Names == name),
                 $"The fixture container {name} remains in Docker.");
         }
         Console.WriteLine("Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.");
         using var deploymentDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(device == null ? 2 : 4));
-        await VerifyHttpDeploymentAsync(engine, imageId, http, port, desktopRunner, package, device, mountedMode, retainVolume, deploymentDeadline.Token);
+        await VerifyHttpDeploymentAsync(engine, imageId, http, port, desktopRunner, package, device, mountedMode, retainVolume, compensation, deploymentDeadline.Token);
     }
 
     private static async Task VerifyHttpDeploymentAsync(IDockerEngineService engine, string imageId, HttpClient workload,
-        int port, string? desktopRunner, string? package, DeploymentDeviceReview? device, string? mountedMode, bool retainVolume, CancellationToken ct)
+        int port, string? desktopRunner, string? package, DeploymentDeviceReview? device, string? mountedMode, bool retainVolume, bool compensation, CancellationToken ct)
     {
         var mounted = mountedMode != null;
         if (mountedMode == "user" && !OperatingSystem.IsWindows())
@@ -306,7 +378,8 @@ internal static class DeploymentRuntimeLiveChecks
                     policies.AddPolicy(ApplicationDeploymentEndpoints.ReadPolicy, policy => policy.RequireRole("controller", "reader"));
                     policies.AddPolicy(ApplicationDeploymentEndpoints.ManagePolicy, policy => policy.RequireRole("controller"));
                 });
-                builder.Services.AddDataProtection().PersistKeysToFileSystem(hostRoot.CreateSubdirectory("keys"));
+                var protection = builder.Services.AddDataProtection().PersistKeysToFileSystem(hostRoot.CreateSubdirectory("keys"));
+                if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
                 if (mounted)
                 {
                     builder.Configuration["Server:Mode"] = mountedMode;
@@ -325,7 +398,8 @@ internal static class DeploymentRuntimeLiveChecks
                 }
                 else builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
                 builder.Services.AddSignalR();
-                builder.Services.AddSingleton<IDockerEngineService>(native ? engine : deploymentEngine);
+                // Only initial deployment needs the cached pull interceptor. Recovery uses the production engine.
+                builder.Services.AddSingleton<IDockerEngineService>(native || hostRoot != directory ? engine : deploymentEngine);
                 logChecks.Configure(builder.Services, users);
                 builder.Services.AddSingleton(logChecks);
                 builder.Services.AddSingleton<IDockerProxyResolver, DisabledDockerProxyResolver>();
@@ -405,7 +479,9 @@ internal static class DeploymentRuntimeLiveChecks
                     return;
                 }
                 var source = buildArchive ? await UploadArchiveAsync(http, marker, archivePath, ct) : new DeploymentSourceInputDto(ImageReference: imageReference,
-                    Arguments: ["sh", "-ec", mounted
+                    Arguments: ["sh", "-ec", compensation
+                        ? $"if [ ! -f /data/proof ]; then cat /proc/sys/kernel/random/uuid > /data/proof; fi; echo {marker} > /data/ready; exec httpd -f -p 8080 -h /data"
+                        : mounted
                         ? $"mkdir -p /tmp/site; echo {marker} > /data/ready; cp /data/ready /tmp/site/ready; echo {marker} password=never-disclose; exec httpd -f -p 8080 -h /tmp/site"
                         : $"mkdir -p /tmp/site; echo {marker} > /tmp/site/ready; exec httpd -f -p 8080 -h /tmp/site"]);
                 if (concurrent)
@@ -492,6 +568,102 @@ internal static class DeploymentRuntimeLiveChecks
                     && snapshot.Operations.Contains(receipt), "The application did not expose the active revision and completed deployment receipt.");
                 await VerifyWorkloadResponseAsync();
                 await VerifyPulledIdentityAsync(snapshot!.Revisions.Single().ImageId);
+                if (compensation)
+                {
+                    var injected = (CachedImageEngine)(object)deploymentEngine;
+                    var proofUrl = $"http://127.0.0.1:{port}/proof";
+                    var proof = (await workload.GetStringAsync(proofUrl, ct)).Trim();
+                    Require(Guid.TryParseExact(proof, "D", out _), "Missing volume proof.");
+                    async Task VerifyOriginalVolumeAsync()
+                    {
+                        await VerifyWorkloadResponseAsync();
+                        Require((await workload.GetStringAsync(proofUrl, ct)).Trim() == proof, "Volume proof changed.");
+                        Console.WriteLine("PASS original random proof read directly from volume over HTTP.");
+                    }
+                    var original = snapshot.Application;
+                    var detail = ApplicationDeploymentApiRoutes.Application(application.Id);
+                    async Task<ApplicationDeploymentSnapshotDto> ReadAsync(HttpClient client) =>
+                        (await client.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(detail, RelaxKonOsJsonOptions.Default, ct))!;
+                    async Task<DeploymentOperationDto> FailAsync(bool refuseStop)
+                    {
+                        injected.RejectStart = true;
+                        injected.RejectCandidateStop = refuseStop;
+                        var current = await ReadAsync(http);
+                        using var attempt = await SendAsync(http, route, request with { ExpectedUpdatedAt = current.Application.UpdatedAt },
+                            refuseStop ? "interrupt" : "restore", ct);
+                        var accepted = await attempt.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct);
+                        var result = await WaitForReceiptAsync(http, accepted!, ct);
+                        Require(result.ProblemCode == ApplicationDeploymentProblemCodes.ContainerStartFailed &&
+                            !injected.RejectStart && !injected.RejectCandidateStop,
+                            $"Fault not reached: {result.State} {result.ProblemCode} {result.RecoveryProblemCode}");
+                        return result;
+                    }
+                    var restored = await FailAsync(false);
+                    Require(restored.State == DeploymentOperationState.Failed &&
+                        restored.RecoveryProblemCode == ApplicationDeploymentProblemCodes.PreviousInstanceRestored &&
+                        (await ReadAsync(http)).Application.ContainerId == original.ContainerId,
+                        $"Missing verified restoration: {restored.State} {restored.RecoveryProblemCode}");
+                    await VerifyOriginalVolumeAsync();
+                    Console.WriteLine("PASS injected start failure removed candidate, restored original binding and served original volume.");
+                    var held = await FailAsync(true);
+                    var pending = await ReadAsync(http);
+                    Require(held.State == DeploymentOperationState.Interrupted &&
+                        held.RecoveryProblemCode == ApplicationDeploymentProblemCodes.CandidateUnverified &&
+                        (await cleanupRuntime.FindApplicationContainersAsync(application.Id, ct)).Count == 2,
+                        "Rejected candidate stop failed to fence both containers.");
+                    using var blocked = new HttpRequestMessage(HttpMethod.Post, route)
+                    {
+                        Content = JsonContent.Create(request with { ExpectedUpdatedAt = pending.Application.UpdatedAt },
+                            options: RelaxKonOsJsonOptions.Default)
+                    };
+                    blocked.Headers.Add("Idempotency-Key", "blocked");
+                    using var conflict = await http.SendAsync(blocked, ct);
+                    Require(conflict.StatusCode == HttpStatusCode.Conflict &&
+                        (await ReadAsync(http)).Operations.Count == pending.Operations.Count,
+                        $"Unverified candidate allowed more work: {conflict.StatusCode}");
+                    Console.WriteLine("PASS injected stop failure preserved both containers, interrupted receipt and HTTP 409 without allocation.");
+                    await app.StopAsync(ct);
+                    await using var recoveredHost = NewHost(directory, native: true);
+                    await recoveredHost.StartAsync(ct);
+                    try
+                    {
+                        using var after = new HttpClient(new HttpClientHandler { UseProxy = false })
+                            { BaseAddress = new Uri(recoveredHost.Urls.Single()) };
+                        after.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+                        var final = await ReadAsync(after);
+                        var resolved = final.Operations.Single(x => x.OperationId == held.OperationId);
+                        Require(resolved.RecoveryProblemCode == ApplicationDeploymentProblemCodes.PreviousInstanceRestored &&
+                            final.Application.ContainerId == original.ContainerId &&
+                            final.Application.CurrentRevisionId == original.CurrentRevisionId &&
+                            (await cleanupRuntime.FindApplicationContainersAsync(application.Id, ct)).Count == 1,
+                            $"Restart did not reconcile candidate: {resolved.State} {resolved.RecoveryProblemCode}");
+                        await VerifyOriginalVolumeAsync();
+                        Console.WriteLine("PASS reopened host reconciled original receipt, removed only candidate and served original revision and volume.");
+                    }
+                    finally { await recoveredHost.StopAsync(); }
+                    return;
+                }
+                if (deploymentEngine is CachedImageEngine)
+                {
+                    Require(snapshot.Application.ActualState == ApplicationActualState.Running, "Unverified initial deployment observation.");
+                    identityFault = 2;
+                    var list = await http.GetFromJsonAsync<ApplicationDto[]>(ApplicationDeploymentApiRoutes.Applications,
+                        RelaxKonOsJsonOptions.Default, ct);
+                    Require(identityFault == 0 && list!.Single(row => row.Id == application.Id) is
+                        { ActualState: ApplicationActualState.Unknown, DriftProblemCode: null },
+                        "A daemon change between listing and inspect leaked runtime state.");
+                    identityFault = 3;
+                    var late = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
+                        ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
+                    Require(identityFault == 0 && late!.Application is
+                        { ActualState: ApplicationActualState.Unknown, DriftProblemCode: null },
+                        "A daemon change after inspect leaked runtime state.");
+                    var resumed = await http.GetFromJsonAsync<ApplicationDto[]>(ApplicationDeploymentApiRoutes.Applications,
+                        RelaxKonOsJsonOptions.Default, ct);
+                    Require(resumed!.Single(row => row.Id == application.Id).ActualState == ApplicationActualState.Running,
+                        "Deployment observation did not recover on a stable engine.");
+                    Console.WriteLine("PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.");
+                }
                 if (buildArchive)
                 {
                     VerifyBuiltRevision(snapshot.Revisions.Single(), receipt.OperationId);
@@ -566,7 +738,7 @@ internal static class DeploymentRuntimeLiveChecks
                         finally
                         {
                             using var clean = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                            Require((await cleanupRuntime.RemoveAsync(consumer.ContainerId!, clean.Token)).Success, "Volume consumer cleanup failed.");
+                            Require((await engine.ApplyContainerActionAsync(consumer.ContainerId!, "delete", new(Force: true, Confirmed: true), clean.Token)).Success, "Volume consumer cleanup failed.");
                         }
                         Console.WriteLine("PASS real second read-only volume consumer blocked catalog recovery while workload remained available.");
                     }
@@ -577,6 +749,11 @@ internal static class DeploymentRuntimeLiveChecks
                     fresh.Configuration[binding + "SubjectId"] = Guid.NewGuid().ToString("D");
                     await CheckRestoreAsync(payload, HttpStatusCode.Conflict);
                     fresh.Configuration[binding + "SubjectId"] = subject;
+                    var marked = BusinessTransferChecks.WithCredentialWatermark(backup.Data, keyFile);
+                    await CheckRestoreAsync(payload with { Data = marked }, HttpStatusCode.Conflict,
+                        "marked-descriptor", BackupRecoveryProblemCodes.BackupCorrupt);
+                    await VerifyWorkloadResponseAsync();
+                    Console.WriteLine("PASS authenticated descriptor with nonzero watermark refused, workload still available.");
                     byte[] damaged = [.. backup.Data];
                     damaged[^8] ^= 1;
                     await CheckRestoreAsync(payload with { Data = damaged }, HttpStatusCode.Conflict);
@@ -619,12 +796,28 @@ internal static class DeploymentRuntimeLiveChecks
                         && (await engine.GetContainerAsync(canonical, ct))?.Id == other.Id,
                         "A replacement must survive deletion and cannot be presented as the original container.");
                     await VerifyWorkloadResponseAsync();
-                    Require((await cleanupRuntime.RemoveAsync(other.Id, ct)).Success
+                    Require((await engine.ApplyContainerActionAsync(other.Id, "delete", new(Force: true, Confirmed: true), ct)).Success
                         && (await cleanupRuntime.RenameAsync(active.Id, canonical, ct)).Success, "Could not restore fixture name.");
-                    using var rollback = await SendAsync(restoredHttp, ApplicationDeploymentApiRoutes.Rollback(application.Id),
-                        new RollbackApplicationRequest(firstRevision, true), "rollback", ct);
+                    var rollbackRoute = ApplicationDeploymentApiRoutes.Rollback(application.Id);
+                    var review = new RollbackApplicationRequest(firstRevision, drifted.Application.UpdatedAt, true);
+                    async Task RefuseRollbackAsync(RollbackApplicationRequest body, string key)
+                    {
+                        using var request = new HttpRequestMessage(HttpMethod.Post, rollbackRoute)
+                            { Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
+                        request.Headers.Add("Idempotency-Key", key);
+                        using var result = await restoredHttp.SendAsync(request, ct);
+                        Require(result.StatusCode == HttpStatusCode.Conflict, "Stale rollback was not rejected.");
+                    }
+                    await RefuseRollbackAsync(review with { ExpectedUpdatedAt = review.ExpectedUpdatedAt.AddTicks(-1) }, "rollback");
+                    Require((await engine.GetContainerAsync(canonical, ct))?.Id == active.Id, "Stale rollback replaced live workload.");
+                    using var rollback = await SendAsync(restoredHttp, rollbackRoute, review, "rollback", ct);
                     var rollbackPending = await rollback.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct);
                     var rolledBack = await WaitForReceiptAsync(restoredHttp, rollbackPending!, ct);
+                    using var rollbackReplay = await SendAsync(restoredHttp, rollbackRoute, review, "rollback", ct);
+                    Require(await rollbackReplay.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct) == rolledBack,
+                        "Rollback replay lost original receipt.");
+                    await RefuseRollbackAsync(review, "rollback-new-key");
+                    Console.WriteLine("PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.");
                     var original = await restoredHttp.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
                         ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
                     Require(rolledBack.State == DeploymentOperationState.Succeeded && original!.Application.CurrentRevisionId == firstRevision
@@ -691,7 +884,7 @@ internal static class DeploymentRuntimeLiveChecks
                 {
                     using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                     foreach (var container in await cleanupRuntime.FindApplicationContainersAsync(cleanupId, cleanup.Token))
-                        Require((await cleanupRuntime.RemoveAsync(container.Id, cleanup.Token)).Success, $"Failed to remove fixture container {container.Id}.");
+                        Require((await engine.ApplyContainerActionAsync(container.Id, "delete", new(Force: true, Confirmed: true), cleanup.Token)).Success, $"Failed to remove fixture container {container.Id}.");
                     Require((await cleanupRuntime.FindApplicationContainersAsync(cleanupId, cleanup.Token)).Count == 0, "Deployment fixture containers remain.");
                     if (mounted && (await engine.ListVolumesAsync(cleanup.Token)).Any(v =>
                         v.Name == ApplicationDeploymentValidation.VolumeName(cleanupId, "state")))
@@ -781,14 +974,7 @@ internal static class DeploymentRuntimeLiveChecks
         var cli = (DockerCliEngineService)engine;
         var endpoint = (await cli.SelectedLocalEndpointAsync(ct))!;
         var target = reviewed.ContainerId!;
-        var pinned = cli.PinDeploymentDeletion(endpoint, target);
-        Require(pinned.PermitsPinnedWrite(["stop", "--time=0", target]) &&
-            pinned.PermitsPinnedWrite(["rm", "--force", target]) &&
-            !pinned.PermitsPinnedWrite(["rm", "--force", target[..12]]) &&
-            !pinned.PermitsPinnedWrite(["rm", "--force", new string('f', 64)]) &&
-            !pinned.PermitsPinnedWrite(["start", target]) &&
-            !cli.PinRead(endpoint).PermitsPinnedWrite(["rm", "--force", target]),
-            "Pinned write exceeded the reviewed container.");
+        Require(!cli.PinRead(endpoint).PermitsPinnedWrite(["rm", "--force", target]), "Read pin permitted removal.");
         var logs = ApplicationDeploymentApiRoutes.Logs(original.Id);
         client.DefaultRequestHeaders.Add("X-Log-Read", "1");
         using var response = await client.GetAsync(logs, ct);
@@ -821,6 +1007,48 @@ internal static class DeploymentRuntimeLiveChecks
         client.DefaultRequestHeaders.Add("X-No-Scope", "1");
         await DeleteAsync(reviewed.UpdatedAt, HttpStatusCode.Forbidden);
         client.DefaultRequestHeaders.Remove("X-No-Scope");
+        if (retainVolume)
+        {
+            foreach (var (kind, route) in new[]
+            {
+                (DeploymentOperationKind.Stop, ApplicationDeploymentApiRoutes.Stop(original.Id)),
+                (DeploymentOperationKind.Start, ApplicationDeploymentApiRoutes.Start(original.Id)),
+                (DeploymentOperationKind.Restart, ApplicationDeploymentApiRoutes.Restart(original.Id))
+            })
+            {
+                var version = reviewed.UpdatedAt;
+                async Task<DeploymentOperationDto?> SendAsync(DateTimeOffset expected, string key, HttpStatusCode status)
+                {
+                    using var message = new HttpRequestMessage(HttpMethod.Post, route)
+                    {
+                        Content = JsonContent.Create(new ApplicationLifecycleRequest(expected, Force: kind != DeploymentOperationKind.Start,
+                            Confirmed: true), options: RelaxKonOsJsonOptions.Default)
+                    };
+                    message.Headers.Add("Idempotency-Key", key);
+                    using var result = await client.SendAsync(message, ct);
+                    Require(result.StatusCode == status, $"{kind} expected {status}, received {result.StatusCode}.");
+                    return status == HttpStatusCode.Accepted
+                        ? await result.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct) : null;
+                }
+                var key = "mounted-" + kind;
+                await SendAsync(version.AddTicks(-1), key, HttpStatusCode.Conflict);
+                var pending = await SendAsync(version, key, HttpStatusCode.Accepted);
+                var completed = await WaitForReceiptAsync(client, pending!, ct);
+                Require(completed.Kind == kind && completed.ApplicationId == original.Id &&
+                    completed.State == DeploymentOperationState.Succeeded, $"{kind} failed at {completed.Stage}: {completed.ProblemCode}");
+                reviewed = (await client.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(detail, RelaxKonOsJsonOptions.Default, ct))!.Application;
+                Require(reviewed.UpdatedAt != version && reviewed.ContainerId == target &&
+                    reviewed.CurrentRevisionId == original.CurrentRevisionId &&
+                    (await engine.GetContainerAsync(target, ct))?.State == (kind == DeploymentOperationKind.Stop ? "exited" : "running"),
+                    $"{kind} did not preserve the reviewed runtime.");
+                client.DefaultRequestHeaders.Add("X-Other-Workspace", "1");
+                await SendAsync(version, key, HttpStatusCode.Conflict);
+                client.DefaultRequestHeaders.Remove("X-Other-Workspace");
+                Require(await SendAsync(version, key, HttpStatusCode.Accepted) == completed, $"{kind} replay changed receipt.");
+                await SendAsync(version, key + "-other", HttpStatusCode.Conflict);
+                Console.WriteLine($"PASS {kind} changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.");
+            }
+        }
         await DeleteAsync(reviewed.UpdatedAt.AddSeconds(-1), HttpStatusCode.Conflict);
         Require((await engine.GetVolumeAsync(volume, ct))?.UsedBy.Count == 1, "Rejected delete detached the workload.");
         var accepted = await DeleteAsync(reviewed.UpdatedAt, HttpStatusCode.Accepted);
@@ -959,8 +1187,26 @@ internal static class DeploymentRuntimeLiveChecks
     {
         public IDockerEngineService Engine { get; set; } = null!;
 
+        internal volatile bool RejectStart;
+        internal volatile bool RejectCandidateStop;
+        private string? _failedCandidate;
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
+            if (targetMethod?.Name == nameof(IDockerEngineService.ApplyContainerActionAsync))
+            {
+                if (RejectStart && Equals(args![1], "start"))
+                {
+                    _failedCandidate = (string)args[0]!;
+                    RejectStart = false;
+                    return Task.FromResult(new DockerOperationResult(false, "fixture.start"));
+                }
+                if (RejectCandidateStop && Equals(args![0], _failedCandidate) && Equals(args[1], "stop"))
+                {
+                    RejectCandidateStop = false;
+                    return Task.FromResult(new DockerOperationResult(false, "fixture.stop"));
+                }
+            }
             if (targetMethod?.Name == nameof(IDockerEngineService.PullImageAsync))
                 return Task.FromResult(args?[0] is DockerImageOperationRequest { ImageReference: "busybox:1.37" }
                     ? new DockerOperationResult(true, "") : new DockerOperationResult(false, "docker.validation_failed"));

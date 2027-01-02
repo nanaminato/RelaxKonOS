@@ -61,6 +61,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     private readonly string _definitionIdempotencyKey = Guid.NewGuid().ToString("N");
     private readonly string _deploymentIdempotencyKey = Guid.NewGuid().ToString("N");
     private CancellationTokenSource? _polling;
+    private bool _closed;
     private CancellationTokenSource? _upload;
     private long _liveVersion = -1;
 
@@ -460,9 +461,11 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     public void StopObserving()
     {
+        _closed = true;
         LoadImageTagsCommand.Cancel();
         _upload?.Cancel();
         _polling?.Cancel();
+        ClearOutput();
     }
 
     [RelayCommand]
@@ -504,8 +507,12 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [RelayCommand]
     private async Task SubmitAsync()
     {
-        if (IsBusy || Submitted || !IsPreviewStep) return;
+        if (_closed || IsBusy || Submitted || !IsPreviewStep) return;
         if (!ValidateAll()) return;
+        _polling?.Cancel();
+        _polling?.Dispose();
+        _polling = new CancellationTokenSource();
+        var token = _polling.Token;
         IsBusy = true;
         try
         {
@@ -515,16 +522,19 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             {
                 case DeploymentWizardIntent.Create:
                 {
-                    var created = await _client.CreateApplicationAsync(BuildCreateRequest(), _definitionIdempotencyKey);
+                    var created = await _client.CreateApplicationAsync(BuildCreateRequest(), _definitionIdempotencyKey, token);
                     targetId = created.Id;
                     expectedUpdatedAt = created.UpdatedAt;
                     break;
                 }
                 case DeploymentWizardIntent.EditDefinition:
-                    await _client.UpdateApplicationAsync(_applicationId!.Value, BuildUpdateRequest(), _definitionIdempotencyKey);
+                    await _client.UpdateApplicationAsync(_applicationId!.Value, BuildUpdateRequest(), _definitionIdempotencyKey, token);
                     break;
             }
 
+            // A definition may have committed after the dialog closed. Never queue a
+            // second write or subscribe to its operation after that boundary.
+            if (token.IsCancellationRequested) return;
             StepIndex = StepCount - 1;
             if (!PublishesRevision)
             {
@@ -537,13 +547,19 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             }
 
             OperationText = Message(DeploymentText.Prefix + ".queuing");
+            token.ThrowIfCancellationRequested();
             var operation = await _client.DeployAsync(targetId!.Value,
-                new DeployApplicationRequest(BuildSource(), expectedUpdatedAt!.Value, Confirmed: true), _deploymentIdempotencyKey);
+                new DeployApplicationRequest(BuildSource(), expectedUpdatedAt!.Value, Confirmed: true), _deploymentIdempotencyKey, token);
+            if (token.IsCancellationRequested) return;
+            if (operation.ApplicationId != targetId || operation.OperationId == Guid.Empty ||
+                operation.Kind != DeploymentOperationKind.Deploy) throw new InvalidOperationException();
             Submitted = true;
-            await PollAsync(operation);
+            await PollAsync(operation, token);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (IsExpected(exception))
         {
+            if (token.IsCancellationRequested) return;
             ErrorText = Describe(exception);
             StepIndex = StepCount - 1;
         }
@@ -564,20 +580,22 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     /// Follows the durable operation to a terminal state. Polling the operation — rather than the HTTP
     /// request that created it — is what makes progress survive a client reconnect.
     /// </summary>
-    private async Task PollAsync(DeploymentOperationDto operation)
+    private async Task PollAsync(DeploymentOperationDto operation, CancellationToken token)
     {
-        _polling?.Cancel();
-        _polling?.Dispose();
-        _polling = new CancellationTokenSource();
-        var token = _polling.Token;
         var current = operation;
         _liveVersion = -1;
         var accessEnded = false;
         void WithdrawLogs()
         {
+            if (accessEnded) return;
             accessEnded = true;
-            LiveLogText = string.Empty;
-            IsLiveLogTruncated = false;
+            _polling?.Cancel();
+            ClearOutput();
+            if (!IsFinished)
+            {
+                Operation = current with { Cancellable = false };
+                ProgressText = Localize(DeploymentText.Prefix + ".progress_unavailable");
+            }
             LiveLogStatus = Message(DeploymentText.Prefix + ".logs_access_ended");
         }
         LiveLogStatus = Message(DeploymentText.Prefix + ".logs_connecting");
@@ -596,6 +614,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
                 if (!IsFinished) LiveLogStatus = Message(DeploymentText.Prefix +
                     (state == DeploymentLogConnectionState.Live ? ".logs_live" : ".logs_connecting"));
             }, token);
+        if (token.IsCancellationRequested) return;
         while (current.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
         {
             ReportStage(current);
@@ -608,18 +627,16 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
                 if (refreshed is null || refreshed.OperationId != operation.OperationId ||
                     refreshed.ApplicationId != operation.ApplicationId || refreshed.Kind != operation.Kind)
                 {
-                    _polling?.Cancel();
                     WithdrawLogs();
-                    ProgressText = Localize(DeploymentText.Prefix + ".progress_unavailable");
-                    Operation = current with { Cancellable = false };
                     return;
                 }
                 current = refreshed;
                 ErrorText = DeploymentMessage.Literal(string.Empty);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-            catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException)
+            catch (Exception exception) when (!Denied(exception) && exception is HttpRequestException or IOException or OperationCanceledException)
             {
+                if (token.IsCancellationRequested) return;
                 // Keep the SignalR observer alive during transient REST failures too. The durable
                 // operation continues on the server; only a new read can establish its outcome.
                 ErrorText = Describe(exception);
@@ -630,11 +647,8 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             catch (Exception exception) when (IsExpected(exception))
             {
                 if (token.IsCancellationRequested) return;
-                _polling?.Cancel();
                 WithdrawLogs();
                 ErrorText = Describe(exception);
-                ProgressText = Localize(DeploymentText.Prefix + ".progress_unavailable");
-                Operation = current with { Cancellable = false };
                 return;
             }
         }
@@ -645,10 +659,12 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         ReportStage(current);
         if (current.ProblemCode is { Length: > 0 } problem)
         {
-            ErrorText = Message(problem);
+            ErrorText = current.RecoveryProblemCode is { Length: > 0 } outcome
+                ? DeploymentMessage.Join(Environment.NewLine, [Message(problem), Message(outcome)])
+                : Message(problem);
             // The problem code names the failure; the step's own output is what explains it. Fetching it
             // here means the operator never has to know that a second request exists.
-            await LoadDiagnosticsAsync(current, token);
+            await LoadDiagnosticsAsync(current, token, WithdrawLogs);
         }
         else if (current.RecoveryProblemCode is { Length: > 0 } recovery)
         {
@@ -661,19 +677,34 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     /// the diagnosis is supplementary, so it must never replace the failure the operator already sees
     /// with a transport error of its own.
     /// </summary>
-    private async Task LoadDiagnosticsAsync(DeploymentOperationDto operation, CancellationToken token)
+    private async Task LoadDiagnosticsAsync(DeploymentOperationDto operation, CancellationToken token, Action withdraw)
     {
         try
         {
             var diagnostics = await _client.GetOperationDiagnosticsAsync(operation.OperationId, token);
             if (token.IsCancellationRequested || diagnostics is not { Lines.Count: > 0 } ||
                 diagnostics.OperationId != operation.OperationId || diagnostics.ApplicationId != operation.ApplicationId ||
-                diagnostics.Kind != operation.Kind) return;
+                diagnostics.Kind != operation.Kind || diagnostics.Stage != operation.Stage ||
+                diagnostics.ProblemCode != operation.ProblemCode) return;
             // The server already sanitized and length-limited every line; the client adds no framing.
             DiagnosticsText = string.Join(Environment.NewLine, diagnostics.Lines);
             IsDiagnosticsTruncated = diagnostics.Truncated;
         }
+        catch (Exception exception) when (Denied(exception))
+        {
+            if (!token.IsCancellationRequested) withdraw();
+        }
         catch (Exception exception) when (IsExpected(exception)) { }
+    }
+
+    private static bool Denied(Exception error) => error is UnauthorizedAccessException
+        or ApplicationDeploymentClientException { StatusCode: 401 or 403 }
+        or HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden };
+
+    private void ClearOutput()
+    {
+        LiveLogText = DiagnosticsText = string.Empty;
+        IsLiveLogTruncated = IsDiagnosticsTruncated = false;
     }
 
     private void ReportStage(DeploymentOperationDto operation)

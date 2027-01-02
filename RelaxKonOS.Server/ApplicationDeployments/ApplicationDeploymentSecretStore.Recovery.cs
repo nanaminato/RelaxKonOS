@@ -67,7 +67,7 @@ internal sealed partial class ApplicationDeploymentSecretStore
                 string? identity = null;
                 if (mounted.Length != 0)
                 {
-                    source = Path.Combine(_root, "mounts", id.ToString("N"), revisionId.ToString("N"));
+                    source = MountDirectory(id, revisionId);
                     identity = reader.IdentifyDirectory(source);
                     RequirePrivate(source, directory: true);
                     var names = Directory.EnumerateFileSystemEntries(source).Select(Path.GetFileName).Take(mounted.Length + 1);

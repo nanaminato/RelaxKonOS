@@ -1,0 +1,91 @@
+deployment-clients-1095 | selected assertions, see report for scope and prior failed attempts.
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v quiet *> artifacts/1095-desktop-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1095-desktop-build.log -Tail 6;if($c){exit $c};dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-build --no-restore -- --deployments-only *> artifacts/1095-desktop.log;$c=$LASTEXITCODE;Get-Content artifacts/1095-desktop.log -Tail 7;exit $c
+Set-Location Client/RelaxKonOS.Client.Android; & E:/environments/Android/gradle-9.7.1/bin/gradle.bat :app:testDebugUnitTest --offline --tests '*DeploymentRecoveryLabelTest' --tests '*ApplicationDeploymentWireTest' --tests '*DeploymentRevisionHttpTest' *> ../../artifacts/1095-android.log;$c=$LASTEXITCODE; Get-Content ../../artifacts/1095-android.log -Tail 13;exit $c
+
+SHA256
+8b4722acb501c4489551d6aa0f25ea5ec3b4d06d7cf7c50b358e017a51f62754  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentLabels.kt
+e164af0a0420758c056f2c3c9fb23617237b1567746d4ab97c483e4bccec2c7f  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentsScreen.kt
+44ab62126976f066ac6e011fd8f216ed0126c69fc51d94a302097f5ca8e74a53  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentRecoveryLabelTest.kt
+70474740adc214b0336b92f8c0f914868a0f93b0d0fb2b184842d32c987e2674  Client/RelaxKonOS.Client.Android/app/src/main/res/values/deployments_strings.xml
+4ee2269a6bec18f87dd188d19f6ba8cc68d869ee699468db6deb0b542cfa94ba  Client/RelaxKonOS.Client.Android/app/src/main/res/values-zh/deployments_strings.xml
+7b0e191c3477dd3a5b8dc15e6cf1efcdf32bd1ba0398d44aa0d1623df336c47e  Client/RelaxKonOS.Client.Android/app/src/main/res/values-ja/deployments_strings.xml
+7140161040421383e9c771f29b72e471fb1ede493e0804525d0c59253e1f2707  Applications/RelaxKonOS.App.ApplicationDeployments/ViewModels/DeploymentWizardViewModel.cs
+a0867aa452f04fd5d760b8c4b5b7fd059ca461aeaa4c57cb394e77d1a2c1cc7c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ApplicationDeploymentsWorkspaceChecks.cs
+d93a417bc7f2edd9235d6654f8418eeacd20669425ed2f6417b4cc4b3c704de1  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+fcb4a1b6a3ae65269277d8ac4aa11f5a3f59ae6266c0d09bb65e0af1da8dac5a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ApplicationDeployments.dll
+3b605e4184a55dbe047a5cb45a8335b0b09c658bcb5e75ab7350c7557ce6bd94  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+6c7291b3c1728a82ad1f7043345cd826d91a0713611ad9da59419c5cb386fce8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+9cdb487b7150661f7d5b223afa1956383553e2d79d20c9a160ad8d5090544f9b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+7937b4079c73cd6dcaf538cc10d038f015eab006cb5621bf45291bc0f9c5e432  artifacts/1095-android.log
+02c5aad45dff4d8292dddc9338ee2b3dd40fcd606421d406f1aecc4ab8a27cda  artifacts/1095-desktop-build.log
+93b586c6572a6f2271fb1b7c0fb2825ade7d3cfa2e6d079080106629ca0f0fcb  artifacts/1095-desktop.log
+e38d4137c21ad88633e8ce00267644e96dc1f961ea22696a7ff2825db49da86f  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.ApplicationDeploymentWireTest.xml
+eff232da28aba56f3cac3e974a1ebdd3f2b3ec464b143a44e912d56fac08c52c  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.DeploymentRevisionHttpTest.xml
+5f8ab8f572a4d9fd38f7552356d704df5b0bda18e498b74d971d622c16bdd6e0  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.deployments.DeploymentRecoveryLabelTest.xml
+
+1095-android.log 2027-01-02T04:00:12.835961+08:00
+> Task :app:testDebugUnitTest
+
+BUILD SUCCESSFUL in 23s
+30 actionable tasks: 20 executed, 10 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.7.1/userguide/configuration_cache_enabling.html
+
+1095-desktop-build.log 2027-01-02T04:02:38.102709+08:00
+    82 个警告
+    0 个错误
+
+已用时间 00:01:34.28
+
+1095-desktop.log 2027-01-02T04:02:57.434601+08:00
+PASS fresh deployment observer receives both the initial and final authorized tail.
+PASS: zh-CN access: every visible label resolves
+PASS: zh-CN access: every visible label resolves
+PASS: zh-CN access: every visible label resolves
+PASS: zh-CN access: every visible label resolves
+PASS: zh-CN: every visible label resolves
+PASS: zh-CN: every visible label resolves
+PASS: en-US access: every visible label resolves
+PASS: en-US access: every visible label resolves
+PASS: en-US access: every visible label resolves
+PASS: en-US access: every visible label resolves
+PASS: en-US: every visible label resolves
+PASS: en-US: every visible label resolves
+PASS: ja-JP access: every visible label resolves
+PASS: ja-JP access: every visible label resolves
+PASS: ja-JP access: every visible label resolves
+PASS: ja-JP access: every visible label resolves
+PASS: ja-JP: every visible label resolves
+PASS: ja-JP: every visible label resolves
+PASS: The deployment wizard shows an authorized tail.
+PASS: The deployment wizard clears the tail and rejects queued callbacks after withdrawal.
+PASS deployment wizard shows the initiating problem and original instance restoration together.
+PASS deployment wizard blocks late definition and publish replies, wrong kind, stage and problem, clears live and diagnostic output on withdrawal, close and 403.
+PASS: zh-CN refused: every visible label resolves
+PASS: zh-CN dark: every visible label resolves
+Application deployment workspace checks passed
+
+TEST-app.relaxkonos.mobile.core.net.ApplicationDeploymentWireTest.xml 2027-01-02T04:00:12.501415+08:00
+app.relaxkonos.mobile.core.net.ApplicationDeploymentWireTest tests=12 failures=0 errors=0 skipped=0
+missing required runtime state rejects the response
+snapshot reads active operation independently of recent history
+templates preserve server defaults rather than inventing Android defaults
+logs retain only bounded server output
+unfamiliar state is preserved without substituting stopped or running
+nullable runtime facts stay null and saved secret values are returned
+catalogue keeps a server version and never gives a secret field a stored value
+missing definition fields and malformed secret metadata reject the response
+runtime missing and runtime available are authoritative booleans
+routes match the authoritative protocol version and encode only UUIDs
+catalogue accepts a trusted known schema on a normalized platform
+catalogue blocks unverified schemas fields capabilities and incompatible platforms locally
+
+TEST-app.relaxkonos.mobile.core.net.DeploymentRevisionHttpTest.xml 2027-01-02T04:00:12.501415+08:00
+app.relaxkonos.mobile.core.net.DeploymentRevisionHttpTest tests=3 failures=0 errors=0 skipped=0
+catalog installation sends explicit host port for HTTP readiness
+revision HTTP sends exact version and source without definition or secret fields
+catalog HTTP submits only reviewed exact version baseline and confirmation
+
+TEST-app.relaxkonos.mobile.ui.manage.deployments.DeploymentRecoveryLabelTest.xml 2027-01-02T04:00:12.501415+08:00
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentRecoveryLabelTest tests=1 failures=0 errors=0 skipped=0
+recoveryOutcomeIsIndependentOfDeploymentFailure

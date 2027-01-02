@@ -126,7 +126,8 @@ internal static class DockerComposeHttpChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        var authorized = true;
+        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => authorized));
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(leases);
         var engine = DispatchProxy.Create<IDockerEngineService, CatalogUpdateEngine>();
@@ -158,7 +159,21 @@ internal static class DockerComposeHttpChecks
         builder.Services.AddSingleton<IDockerProxyService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
-        builder.Services.AddSingleton<DockerStackOperationCoordinator>(_ => throw new NotSupportedException());
+        var actor = ObservationRequestAccess.Owner(new(Environment.MachineName, user.Id, workspace, device, login,
+            null, ObservationPolicy.Docker, null));
+        var ledger = Directory.CreateTempSubdirectory();
+        var stored = DockerChecks.NewStackStore(ledger.FullName, 2);
+        var entry = stored.Create("handoff", DockerStackOperationKind.Stop, actor, "handoff-key",
+            DockerStackValidation.Reference("handoff"), out _);
+        stored.Update(entry.Operation.OperationId, row => row with
+        {
+            State = DockerStackOperationState.Succeeded, Stage = DockerStackOperationStage.Completed,
+            Cancellable = false, CompletedAt = DateTimeOffset.UtcNow
+        }, "completed");
+        using var receipts = DockerChecks.NewStackCoordinator(ledger.FullName, new FakeComposeService(),
+            new TestApplicationLifetime(), 2);
+        builder.Services.AddSingleton(receipts);
+        string? appId = null;
         builder.Services.AddScoped<IDockerComposeService>(_ => new ComposeScope(fixture));
         await using var app = builder.Build();
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -166,6 +181,7 @@ internal static class DockerComposeHttpChecks
         app.Use(async (context, next) =>
         {
             var current = fixture;
+            current.ReplacePrincipal = () => context.User = new ClaimsPrincipal(new ClaimsIdentity(context.User.Identity!));
             context.Response.OnStarting(async () =>
             {
                 current.Responding.TrySetResult();
@@ -183,6 +199,8 @@ internal static class DockerComposeHttpChecks
                     new Claim("workspace_id", workspace.ToString()), new Claim("device_id", device.ToString()),
                     new Claim("security_version", "1"), new Claim("sid", login.ToString()),
                     new Claim("amr", "system"), new Claim("auth_time", "1")], "test"));
+            if (appId != null && context.User.Identity is ClaimsIdentity identity)
+                identity.AddClaim(new Claim("app_id", appId));
             return next(context);
         });
         app.UseAuthorization();
@@ -197,6 +215,8 @@ internal static class DockerComposeHttpChecks
                 "An unauthorized Compose request must not admit CLI work.");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
 
+        using (var missingLogin = await http.GetAsync("stacks", ct))
+            TestAssert.Assert(missingLogin.StatusCode == HttpStatusCode.Forbidden && leases.Acquired == 0, "Incomplete login admitted Compose.");
         using (var unscoped = await http.GetAsync("inventory/catalog", ct))
             TestAssert.Assert(unscoped.StatusCode == HttpStatusCode.Forbidden, "Unscoped role reached the Docker CLI.");
         http.DefaultRequestHeaders.Remove("X-Test-Role");
@@ -251,6 +271,34 @@ internal static class DockerComposeHttpChecks
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
 
+        try
+        {
+            async Task LookupAsync(HttpStatusCode expected)
+            {
+                using var query = new HttpRequestMessage(HttpMethod.Get, "stack-operations/by-request");
+                query.Headers.Add("Idempotency-Key", "handoff-key");
+                using var reply = await http.SendAsync(query, ct);
+                var text = await reply.Content.ReadAsStringAsync(ct);
+                TestAssert.Assert(reply.StatusCode == expected && reply.Headers.CacheControl?.NoStore == true &&
+                    text.Contains(entry.Operation.OperationId.ToString("D")) == (expected == HttpStatusCode.OK),
+                    $"Unexpected Compose receipt scope {reply.StatusCode} instead of {expected}.");
+            }
+            await LookupAsync(HttpStatusCode.OK);
+            login = Guid.NewGuid();
+            device = Guid.NewGuid();
+            await LookupAsync(HttpStatusCode.OK);
+            var original = workspace;
+            workspace = Guid.NewGuid();
+            await LookupAsync(HttpStatusCode.NotFound);
+            workspace = original;
+            appId = "another-app";
+            await LookupAsync(HttpStatusCode.NotFound);
+            appId = null;
+            await LookupAsync(HttpStatusCode.OK);
+            Console.WriteLine("PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.");
+        }
+        finally { ledger.Delete(true); }
+
         TestAssert.Assert(grants == 0, "An observer reached privileged Engine authorization.");
         using (var alias = await http.GetAsync("containers/alias", ct))
             TestAssert.Assert(alias.StatusCode == HttpStatusCode.NotFound && !engineFixture.Calls.Any(),
@@ -277,6 +325,26 @@ internal static class DockerComposeHttpChecks
                 "Workspace revocation before returning details was ignored.");
         Console.WriteLine("PASS Docker HTTP rejects aliases, late Engine changes and revocation, hides managed environment and blocks logs.");
 
+        user.SecurityVersion = 1;
+        users.Update(user);
+        foreach (var replace in new[] { false, true })
+        {
+            fixture = new ReadFixture();
+            fixture.ReleaseCleanup.TrySetResult();
+            fixture.ReleaseResponse.TrySetResult();
+            var pending = http.GetAsync("stacks/fixture/definition", ct);
+            await fixture.Entered.Task.WaitAsync(ct);
+            if (replace) fixture.ReplacePrincipal!();
+            else authorized = false;
+            fixture.ReleaseRead.TrySetResult();
+            using var blocked = await pending;
+            await fixture.Exited.Task.WaitAsync(ct);
+            TestAssert.Assert(blocked.StatusCode == HttpStatusCode.Forbidden && blocked.Headers.CacheControl?.NoStore == true &&
+                (await blocked.Content.ReadAsByteArrayAsync(ct)).Length == 0 && leases.Active == 0,
+                "Revocation or equivalent principal replacement disclosed a Compose definition or leaked its lease.");
+            authorized = true;
+        }
+        Console.WriteLine("PASS Compose incomplete login refused before lease, late control loss and equivalent principal replacement suppressed definitions.");
         foreach (var route in new[] { "stacks", "stacks/fixture/definition", "stacks/fixture/services", "compose/drafts/review" })
         {
             fixture = new ReadFixture();
@@ -314,6 +382,7 @@ internal static class DockerComposeHttpChecks
 
     private sealed class ReadFixture
     {
+        internal Action? ReplacePrincipal;
         internal bool FailCleanup { get; init; }
         internal readonly TaskCompletionSource Entered = Signal(), Responding = Signal(), Cleaning = Signal(), Exited = Signal();
         internal readonly TaskCompletionSource ReleaseRead = Signal(), ReleaseResponse = Signal(), ReleaseCleanup = Signal();

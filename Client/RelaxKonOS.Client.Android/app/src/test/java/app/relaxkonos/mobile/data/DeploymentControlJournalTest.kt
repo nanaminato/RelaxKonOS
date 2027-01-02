@@ -15,12 +15,14 @@ class DeploymentControlJournalTest {
     @Test fun `restored malformed keys and action arguments fail closed without overwriting`() = runTest {
         val owner = owner()
         for ((kind, argument, key) in listOf(
+            Triple("Rollback", "revision", "key"), Triple("Reinstall", "revision", "key"),
             Triple("Rollback", "", "key"), Triple("Cancel", " ", "key"),
             Triple("Delete", "", "key"), Triple("Delete", "unexpected-target", "key"), Triple("Start", "", "bad key"),
+            Triple("Stop", "", "key"), Triple("Restart", "invalid", "key"), Triple("Start", "", "key"),
         )) {
-            val bytes = org.json.JSONObject().put("version", 2).put("requests", org.json.JSONArray().put(
+            val bytes = org.json.JSONObject().put("version", 3).put("requests", org.json.JSONArray().put(
                 org.json.JSONObject().put("serviceId", owner.serviceId).put("userId", owner.userId).put("workspaceId", owner.workspaceId)
-                    .put("applicationId", "review-app").put("kind", kind).put("argument", argument).put("key", key)
+                    .put("applicationId", "review-app").put("kind", kind).put("argument", argument).put("expectedUpdatedAt", "").put("key", key)
             )).toString().toByteArray()
             var writes = 0
             val journal = DeploymentControlJournal(object : DeploymentControlStorage {
@@ -51,7 +53,7 @@ class DeploymentControlJournalTest {
     @Test fun `atomic file storage restores exact references and isolates owners`() = runTest {
         val owner = owner(); val directory = temporary.newFolder()
         val journal = DeploymentControlJournal(FileDeploymentControlStorage(directory))
-        val pending = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, "review-app", DeploymentControlKind.Rollback, "review-revision", "review-key")
+        val pending = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, "review-app", DeploymentControlKind.Rollback, "review-revision", "2026-10-01T00:00:00.1234567Z", "review-key")
         journal.begin(pending)
         val restored = DeploymentControlJournal(FileDeploymentControlStorage(directory))
         assertEquals(pending, restored.pending(owner, pending.applicationId))
@@ -69,9 +71,9 @@ class DeploymentControlJournalTest {
     }
     @Test fun `unresolved key cannot be overwritten by a different action`() = runTest {
         val owner = owner(); val journal = DeploymentControlJournal(MemoryDeploymentControlStorage())
-        val pending = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, "review-app", DeploymentControlKind.Delete, "2026-10-01T00:00:00.1234567Z", "review-key")
+        val pending = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, "review-app", DeploymentControlKind.Delete, "", "2026-10-01T00:00:00.1234567Z", "review-key")
         journal.begin(pending)
-        try { journal.begin(pending.copy(kind = DeploymentControlKind.Start, argument = "", key = "new-key")); fail("Unresolved request must not be replaced") }
+        try { journal.begin(pending.copy(kind = DeploymentControlKind.Start, argument = pending.argument, key = "new-key")); fail("Unresolved request must not be replaced") }
         catch (_: IllegalStateException) { }
         assertEquals(pending, journal.pending(owner, pending.applicationId))
     }

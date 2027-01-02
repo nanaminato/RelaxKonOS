@@ -1,0 +1,100 @@
+docker-scope-1113 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --observations-only, --docker-observation-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Windows independent live test build adds -o artifacts/1113-live-bin; server assembly hash identical. Final --observations-only rerun on both OS from live-bin with added Compose tests.
+dotnet artifacts/1113-live-bin/RelaxKonOS.Server.Tests.dll --docker-inventory-live 'C:/Program Files/Docker/cli-plugins/docker-compose.exe' 15E40BC3EBA1DE5B0C823A8D4C0CAE3022DA5DB9AC5E74ACBF6F1B63602E1A85
+Six suites and live check exit 0. Desktop actual Engine, simulated callback denial.
+
+SHA256
+e104d44254a75f5d85f4000f56807705272b7a4a4204bfb01bfcf4df73128a62  RelaxKonOS.Server/Endpoints/DockerInventoryEndpoints.cs
+48bdaa4873794bca6ca4134303b4cb3999788e59c064c44b726243072f1f936b  RelaxKonOS.Server/Endpoints/ReviewedComposeEndpoints.cs
+8ee7d516cbe5abaf112946e93f7fb231e01f35d86eded594f11ebfd6bf4e4a38  RelaxKonOS.Server/Startup/Modules/DockerModule.cs
+23fdf70d471c24cd640a7646ac7db52b160cf31232d5805b3e512e847b5d73ca  RelaxKonOS.Server/Docker/DockerEngineObservation.cs
+0949ca5b4be74603b3fbe29689f15d973a92b19dcf7cd38ad0bd0c94836b9ceb  RelaxKonOS.Server/Docker/LocalReviewedComposeHost.cs
+b50cf679bcb8a03e93e7c3b6500eb0d731f5bd2364b0fb43b7d19fc3c52d5ceb  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs
+c9c29b72072d93c7cf229a8252ebb707ec2f890f6df02200fb33570b778de936  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.Catalog.cs
+d5788db19d1b9d86c08c9e1b9892e7d7fee3ce7ce2a2c8321302b05238147f3e  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryHttpChecks.cs
+0bd5a7577179daf029081fc33fcf78ea17087e92fa5d93488db94a19f1c2a4e5  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryWireChecks.cs
+d035d74caa757025165b9f90e90582fab13e99f1ab37aeff4f9730bab77b0ae3  Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs
+84087bca6a5338e5f2fa93721ef7d964dff0d296f16a69252b67e22c8ccfddf2  artifacts/1113-live-bin/RelaxKonOS.Server.dll
+7b9d36365c14ec2ee38b8d5f4151045b859a4766c83e3e91759b14416bd84062  artifacts/1113-live-bin/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  artifacts/1113-live-bin/RelaxKonOS.Protocol.dll
+5fe0eb74b2b045bc86c838102c5cfb7dbe7afc7598a99618db38dee2c9b685ce  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+84087bca6a5338e5f2fa93721ef7d964dff0d296f16a69252b67e22c8ccfddf2  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+46aeceb02213d4adecce2d6f23a54decb3ad319ac68c5037275ec4ee04b75da4  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+c01832be79b634c0b5020292e431bb6867d0c2018308590cd734449ed5beec7d  artifacts/1113-initial.log
+813c6c06ae745307890fcf876c7d5627dba1f010a2bb819310afbf169c232bfc  artifacts/1113-build-Server.log
+9c090726f870d7eca420ee090e429bd68365226ebf8fc708c4c40547b75822c1  artifacts/1113-build-live.log
+ae7df3dea418df1db54570951255be26c521611f31e11db7cb96a23e979c3fbd  artifacts/1113-live.log
+90895051502aef98243e29b15f53c4d3d8202509b181b451a3197f8fbc081111  artifacts/1113-win-observations.log
+81d19dbb7e9deba7500111b1890d0e5693d69e2a3c0dcb85d346447cb8756ea3  artifacts/1113-win-docker-observation.log
+c57c8ac8dd8337fba7a59788c0828a6e07aeb1b8b99fdccfcfbbc3c446aeda24  artifacts/1113-linux-observations.log
+81d19dbb7e9deba7500111b1890d0e5693d69e2a3c0dcb85d346447cb8756ea3  artifacts/1113-linux-docker-observation.log
+bc63ee66224053cdc3f2d74b06f31f4c39a74e60259fae6af8a3d332d316cbd3  artifacts/1113-final-win-observations.log
+bc63ee66224053cdc3f2d74b06f31f4c39a74e60259fae6af8a3d332d316cbd3  artifacts/1113-final-linux-observations.log
+
+1113-initial.log 2027-01-02T06:15:52.491400+08:00
+Initial build CS0136 in DockerInventoryHttpChecks.cs: local test variable renamed.
+
+1113-build-Server.log 2027-01-02T06:16:21.963818+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.94
+
+1113-build-live.log 2027-01-02T06:17:29.874122+08:00
+    37 个警告
+    0 个错误
+
+已用时间 00:00:17.10
+
+1113-live.log 2027-01-02T06:17:33.198534+08:00
+docker.container Succeeded
+docker.image Succeeded
+docker.network Succeeded
+docker.volume Succeeded
+Container count=11
+Image count=56
+Network count=5
+Volume count=4
+PASS live native catalog refused all seven simulated authorization cutoffs.
+PASS live native Docker catalog with health enabled, no spurious alert.
+PASS native Docker inventory and isolated Compose config
+
+1113-win-observations.log 2027-01-02T06:16:29.356965+08:00
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.
+
+1113-win-docker-observation.log 2027-01-02T06:18:06.958652+08:00
+PASS Docker catalog stopped at all seven authorization boundaries on one Engine connection.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1113-linux-observations.log 2027-01-02T06:16:40.170319+08:00
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.
+
+1113-linux-docker-observation.log 2027-01-02T06:18:17.929949+08:00
+PASS Docker catalog stopped at all seven authorization boundaries on one Engine connection.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1113-final-win-observations.log 2027-01-02T06:17:46.217474+08:00
+PASS Compose source session and apply elevation revoked mid-inventory, no file read, render, reservation or dispatch.
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.
+
+1113-final-linux-observations.log 2027-01-02T06:17:51.138066+08:00
+PASS Compose source session and apply elevation revoked mid-inventory, no file read, render, reservation or dispatch.
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.

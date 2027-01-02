@@ -247,7 +247,7 @@ internal static class DockerComposeSourceChecks
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class Access(ObservationScope expected, string directory) : IComposeSourceAccess
+    internal sealed class Access(ObservationScope expected, string directory) : IComposeSourceAccess
     {
         internal bool Revoked;
         internal int Calls;

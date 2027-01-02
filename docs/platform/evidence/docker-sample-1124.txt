@@ -1,0 +1,124 @@
+docker-sample-1124
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows and isolated Linux dotnet RelaxKonOS.Server.Tests.dll --event-alerts-only and --observations-only. All exited 0.
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --<case>-only"
+Windows: Get-Service -Name docker and com.docker.service. docker version --format "Engine OS={{.Server.Os}} arch={{.Server.Arch}} version={{.Server.Version}}". No service changes.
+Linux socket peer was a fixture. The two-process test used synthetic source health and SCM. No installed host handoff inferred.
+
+SHA256
+d12ffe0505b475a9c7492c5ce02e2c1dc15100f98f3df2528be7803cce0f9f49  RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs
+2544539221412322986548f4aaff44dea6bdf2c4ce45de7d6614c73e38314f87  RelaxKonOS.Server/Startup/DockerWatchHost.cs
+8c59c0a7e5c94d26696bb3c7be37d8cb34aacd9aa636bf3f46faa68d2cf8bdc3  RelaxKonOS.Server/Privileged/UnixSocketPrivilegedOperationTransport.cs
+0dfe5343f52e0783968cc65ae91d10da0ebe0c6eb635f96fac2d3281cd1aeb96  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+9adb3f4a6e7478d9c8678e83d9d2d3314f540406a2adc503dc0c8c70240dc9ca  Tests/Server/RelaxKonOS.Server.Tests/DockerSampleSocketChecks.cs
+955faef5d7c3de0007487c640d49f988fe4338dfa7f29ee79e81a5d64ee27c44  Tests/Server/RelaxKonOS.Server.Tests/DockerAlertHandoffChecks.cs
+cb9cee49a6cdd2b896b006b5661b68270a3705acae313d8a2ae8d6a38fd3cc3e  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+10b00567ca7a7083e10c057ed43846781d6568b231f18b18e5f4d88f72841b86  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+96e2be6991f3cc82adbaf98487aa642cf6c6fc97f20bce19dde72e96b1913768  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+ef1a8dda1afc6f3be6b049b8d053649e2f30d2537e6f9ecbdedc076a54b63baf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+7d8b6fcf18424abe172b8a3bf0da8b9cb502d92f8cda65c2b614d96a96ac0d9a  artifacts/1124-build-Server.log
+77e333f289bb02224bc5fb489275368db5d34408a9e512846db5cde9e4960f5f  artifacts/1124-host.log
+35822aa4149e8a27ce1902addf48e83fdbe7b1b898e3b317d7f6c8bf677fb8c6  artifacts/1124-linux-event-alerts.log
+2a50f7c5ba41b2f04d8fa22863c8e05c02044f7dceb72d38ba0ce97463ffaea1  artifacts/1124-linux-observations.log
+dc00162724074b2978a5ef1a2002bfb0472b4d47440658d1c7657cb5eab38b0f  artifacts/1124-win-event-alerts.log
+2a50f7c5ba41b2f04d8fa22863c8e05c02044f7dceb72d38ba0ce97463ffaea1  artifacts/1124-win-observations.log
+
+1124-build-Server.log 2027-01-02T07:40:34.891961+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:13.75
+
+1124-host.log 2027-01-02T07:41:04.264051+08:00
+service=docker query=NoServiceFoundForGivenName
+service=com.docker.service status=Stopped
+Engine OS=linux arch=amd64 version=29.8.0
+docker-version-exit=0
+Remote acceptance details available=False
+
+1124-linux-event-alerts.log 2027-01-02T07:40:59.594302+08:00
+PASS Docker standby SQLite contention returned in 1053 ms.
+PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.
+PASS Docker generation changed during SQLite writer waits: baseline, timeout and recovery rolled back, two valid edges notified once.
+PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.
+PASS Docker service sampling rejects nine ambiguous replies, bounds a stalled read and releases the gate.
+PASS Linux Docker service socket stall
+PASS Linux Docker service socket progress
+PASS Linux Docker service socket cancellable
+PASS Linux Docker service socket mixed
+PASS Linux Docker service socket clean
+PASS six Docker confirmations and passive sample serialized, cancelled and stale waiters skipped.
+PASS Docker Helper success past cancellation discarded, next sample accepted.
+PASS Docker service baseline, unknown observations, retry cap, restart and recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Faster success cannot mask a Docker timeout, stale success cannot resolve it and late duplicate cannot reopen it.
+PASS Docker inventory timeout has an independent baseline and recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS disabled in-flight Docker probe skipped confirmation and checkpoint.
+PASS Linux Docker source lock replaced during Engine read and Helper confirmation, no stale event.
+PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.
+PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker ping opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+PASS retired summary route returns 404, filtered events and alerts retain the global summary.
+PASS HTTP camelCase alert status, severity and event source, exclusions and six invalid filters.
+PASS revoked detail withheld, four unversioned writes rejected, four audit handoffs denied, one commit per concurrent pair.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1124-linux-observations.log 2027-01-02T07:41:09.834065+08:00
+PASS database official Docker repositories, tag and digest validation for PostgreSQL and MySQL.
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.
+
+1124-win-event-alerts.log 2027-01-02T07:40:48.715198+08:00
+PASS Docker standby SQLite contention returned in 1089 ms.
+PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.
+PASS Core acquired host.lock during pending Docker confirmation and fenced the late write.
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS Docker generation changed during SQLite writer waits: baseline, timeout and recovery rolled back, two valid edges notified once.
+PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.
+PASS Docker service sampling rejects nine ambiguous replies, bounds a stalled read and releases the gate.
+PASS six Docker confirmations and passive sample serialized, cancelled and stale waiters skipped.
+PASS Docker Helper success past cancellation discarded, next sample accepted.
+PASS Docker service baseline, unknown observations, retry cap, restart and recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Faster success cannot mask a Docker timeout, stale success cannot resolve it and late duplicate cannot reopen it.
+PASS Docker inventory timeout has an independent baseline and recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS disabled in-flight Docker probe skipped confirmation and checkpoint.
+PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.
+PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker ping opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+PASS retired summary route returns 404, filtered events and alerts retain the global summary.
+PASS HTTP camelCase alert status, severity and event source, exclusions and six invalid filters.
+PASS revoked detail withheld, four unversioned writes rejected, four audit handoffs denied, one commit per concurrent pair.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1124-win-observations.log 2027-01-02T07:41:05.257933+08:00
+PASS database official Docker repositories, tag and digest validation for PostgreSQL and MySQL.
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.

@@ -20,7 +20,7 @@ internal static class ReviewedComposeDeploymentChecks
             Task<bool> Can(DockerReadGrant g, CancellationToken token) => Task.FromResult(allowed);
             ComposeDeploymentJournal Journal() => new(config, new TestHostEnvironment(directory.FullName),
                 DataProtectionProvider.Create(keys), clock);
-            ReviewedComposeDeployment Open() => new(Journal(), sources, renderer, host, clock, Can);
+            ReviewedComposeDeployment Open() => new(Journal(), sources, renderer, host, clock, Can, token => Can(grant, token));
             var service = Open();
             var id = Guid.NewGuid();
             try { await service.ApplyAsync(grant, id, intent, default); throw new Exception("Missing journal accepted"); }
@@ -41,7 +41,8 @@ internal static class ReviewedComposeDeploymentChecks
             TestAssert.Assert((await service.GetAsync(grant, revoked, default))?.Phase == ComposePhase.NotDispatched &&
                 host.Writes == 0, "Failed launch retained Engine reservation or dispatched");
             await Reject(() => service.ApplyAsync(grant, Guid.NewGuid(), rejectedIntent, default), "docker.operation_conflict");
-            var first = service.ApplyAsync(grant, id, intent, default);
+            using var request = new CancellationTokenSource();
+            var first = service.ApplyAsync(grant, id, intent, request.Token);
             if (await Task.WhenAny(host.Started.Task, first).WaitAsync(TimeSpan.FromSeconds(10)) == first)
                 throw new Exception("Submission returned before dispatch: " + (await first).Phase);
             try
@@ -57,8 +58,16 @@ internal static class ReviewedComposeDeploymentChecks
                 await Reject(() => Open().ApplyAsync(grant, Guid.NewGuid(), intent with { ReviewId = other.ReviewId! }, default),
                     "docker.engine_busy");
             }
-            finally { host.Release.SetResult(); }
+            finally
+            {
+                request.Cancel();
+                allowed = false;
+                host.Release.SetResult();
+            }
             var lost = await first;
+            allowed = true;
+            TestAssert.Assert(host.Reads == 1, "Request cancellation stopped independent readback.");
+            Console.WriteLine("PASS Compose dispatched worker recorded completion and attempted readback after request cancellation and revocation.");
             TestAssert.Assert(lost.Phase == ComposePhase.Unconfirmed && host.Writes == 1, "Lost acknowledgement reported success");
             var fresh = Open();
             var reconnect = grant with { Generation = Guid.NewGuid() };
@@ -90,6 +99,22 @@ internal static class ReviewedComposeDeploymentChecks
                     "Unproven readback accepted: " + drift);
             }
             host.Inventory.Drift = "";
+            for (var boundary = 1; boundary <= 4; boundary++)
+            {
+                int reads = 0;
+                host.Inventory.OnRead = () => { if (++reads == boundary) allowed = false; };
+                try
+                {
+                    await fresh.ReconcileAsync(grant, id, default);
+                    throw new Exception("Revoked volume readback accepted.");
+                }
+                catch (UnauthorizedAccessException) { }
+                allowed = true;
+                TestAssert.Assert(reads == boundary && host.Writes == 1 && await fresh.GetAsync(grant, id, default) == lost,
+                    "Revoked volume readback advanced or continued.");
+            }
+            host.Inventory.OnRead = null;
+            Console.WriteLine("PASS Compose volume receipt stopped at each of four reads and preserved unconfirmed state.");
             var verified = await fresh.ReconcileAsync(grant, id, default);
             TestAssert.Assert(verified?.Phase == ComposePhase.Verified &&
                 await Open().ApplyAsync(grant, id, intent, default) == verified && host.Writes == 1,
@@ -140,9 +165,10 @@ internal static class ReviewedComposeDeploymentChecks
         internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
-            Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
+            Func<CancellationToken, Task<bool>> canObserve, Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
         {
             BeforeLaunch?.Invoke();
+            if (!await canObserve(ct)) throw new UnauthorizedAccessException();
             await beginDispatch(ct);
             Interlocked.Increment(ref Writes);
             Started.TrySetResult();

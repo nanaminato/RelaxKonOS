@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Observations;
@@ -19,12 +21,12 @@ internal static class DockerObservationChecks
         using var reader = LocalDockerInventoryReader.Open(grant.Endpoint);
         IReadOnlyList<EngineFact>? evidence = null;
         var snapshot = await new DockerEngineObservation(reader, TimeProvider.System)
-            .ObserveAsync(grant, ct, rows => evidence = rows);
+            .ObserveAsync(grant, ct, rows => evidence = rows, null);
         TestAssert.Assert(snapshot.Resources.Summary.Outcome == ObservationOutcome.Complete &&
             evidence!.Single(r => r.Kind == Container && r.Id == container).Ports is
                 [{ Protocol: "tcp", Target: 5432, Address: "127.0.0.1", Published: var host }] && host == published,
             "Missing native binding or incomplete inventory.");
-        var catalog = await LocalDockerInventoryReader.CatalogAsync(grant, null, ct);
+        var catalog = await LocalDockerInventoryReader.CatalogAsync(grant, null, static _ => Task.FromResult(true), ct);
         TestAssert.Assert(catalog != null && catalog.Containers.Single(c => c.Id == container).State == "running" &&
             catalog.Networks.Any(n => n.Name == "bridge" && n.Driver == "bridge" && n.Scope == "local"),
             "Catalog missing the live container or bridge.");
@@ -57,7 +59,7 @@ internal static class DockerObservationChecks
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerCliEngineService>.Instance);
         var grant = await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, null, ct)
             ?? throw new Exception("Local Engine was not authorized.");
-        var snapshot = await LocalDockerInventoryReader.ObserveAsync(grant, null, ct);
+        var snapshot = await LocalDockerInventoryReader.ObserveAsync(grant, null, static _ => Task.FromResult(true), ct);
         snapshot.OnDeserialized();
         foreach (var source in snapshot.Resources.Summary.Sources)
             Console.WriteLine($"{source.SourceId} {source.Status}");
@@ -66,6 +68,7 @@ internal static class DockerObservationChecks
             throw new Exception("Incomplete inventory or changed daemon");
         foreach (var kind in Enum.GetValues<RelaxKonOS.Protocol.Docker.EngineResourceKind>())
             Console.WriteLine($"{kind} count={snapshot.Resources.Items.Count(row => row.Value.Kind == kind)}");
+        await CheckLiveCatalogAsync(grant, ct);
         var renderer = new IsolatedComposeRenderer(executable, sha256);
         var rendered = await renderer.RenderAsync("rkcheck",
             [new("compose.yml", false, "services: {api: {image: rk-check:1}}"u8.ToArray())], [], ct);
@@ -74,6 +77,37 @@ internal static class DockerObservationChecks
             doc.RootElement.GetProperty("services").GetProperty("api").GetProperty("image").GetString() != "rk-check:1")
             throw new Exception("Isolated Compose rendering failed");
         Console.WriteLine("PASS native Docker inventory and isolated Compose config");
+    }
+
+    private static async Task CheckLiveCatalogAsync(DockerReadGrant grant, CancellationToken ct)
+    {
+        var root = Directory.CreateTempSubdirectory("docker-live-health-");
+        try
+        {
+            var store = DockerAlertHandoffChecks.Ledger(root.FullName);
+            var health = new DockerApiHealth(store, new() { InstanceId = Guid.NewGuid().ToString() },
+                NullLogger<DockerApiHealth>.Instance);
+            for (var allowed = 0; allowed <= 6; allowed++)
+            {
+                var checks = 0;
+                try
+                {
+                    await LocalDockerInventoryReader.CatalogAsync(grant, health, _ => Task.FromResult(checks++ < allowed), ct);
+                    throw new Exception("Revoked live catalog returned.");
+                }
+                catch (UnauthorizedAccessException) when (checks == allowed + 1) { }
+            }
+            Console.WriteLine("PASS live native catalog refused all seven simulated authorization cutoffs.");
+            var catalog = await LocalDockerInventoryReader.CatalogAsync(grant, health, static _ => Task.FromResult(true), ct);
+            TestAssert.Assert(catalog != null && (await store.ListAlertsAsync(1, null, null, null, ct)).Items.Count == 0,
+                "Incomplete live catalog or unexpected alert.");
+            Console.WriteLine("PASS live native Docker catalog with health enabled, no spurious alert.");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            root.Delete(true);
+        }
     }
 
     internal static async Task RunAsync(IComposePreviewRenderer? real = null)
@@ -220,15 +254,31 @@ internal static class DockerObservationChecks
             new("team", [new("api", api.Mounts[0])]));
         int began = 0;
         var operation = Guid.NewGuid();
+        int checks = 0;
         Task<ComposeCompletion> Launch() => host.DispatchAsync(grant, operation, candidate,
+            _ => Task.FromResult(++checks <= 7),
             _ => { began++; return Task.CompletedTask; }, default);
         async Task Reject()
         {
+            checks = 0;
             try { await Launch(); }
             catch (DockerReadException) { return; }
             throw new Exception("Unverified Compose dispatch accepted");
         }
 
+        for (var allowed = 0; allowed <= 6; allowed++)
+        {
+            var seen = 0;
+            try
+            {
+                await host.DispatchAsync(grant, operation, candidate, _ => Task.FromResult(seen++ < allowed),
+                    _ => throw new Exception("Revoked baseline entered Dispatching."), default);
+                throw new Exception("Revoked publisher returned.");
+            }
+            catch (UnauthorizedAccessException) when (seen == allowed + 1) { }
+        }
+        TestAssert.Assert(publisher.Writes == 0, "Revoked baseline published.");
+        Console.WriteLine("PASS Compose staged baseline refused seven authorization cutoffs before dispatch.");
         reader.Rows[0] = original[0] with { Id = api.Id };
         await Reject();
         reader.Rows = [.. original];
@@ -245,6 +295,7 @@ internal static class DockerObservationChecks
         }
         reader.Rows = [.. original];
         publisher.Drift = "";
+        checks = 0;
         var receipt = await Launch();
         TestAssert.Assert(receipt.Operation == operation && receipt.EngineId == grant.EngineId &&
             receipt.Fingerprint == candidate.Fingerprint && receipt.Members.ToHashSet().SetEquals(
@@ -258,7 +309,7 @@ internal static class DockerObservationChecks
             try
             {
                 await host.DispatchAsync(grant with { Generation = Guid.NewGuid() }, operation, candidate,
-                    _ => throw new Exception("Stale connection reached launch"), default);
+                    _ => Task.FromResult(true), _ => throw new Exception("Stale connection reached launch"), default);
             }
             catch (DockerReadException) { return; }
             throw new Exception("Foreign generation accepted");
@@ -349,7 +400,8 @@ internal static class DockerObservationChecks
         internal List<EngineFact> Rows = [];
         public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct) =>
             Task.FromResult(++Probes > SwitchAfterProbe ? "engine-b" : "engine-a");
-        public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct) =>
+        public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind,
+            Func<Task> requireCurrent, CancellationToken ct) =>
             kind == Failure ? throw new DockerReadException("private-failure") :
                 Task.FromResult<IReadOnlyList<EngineFact>>(Rows.Where(x => x.Kind == kind).ToArray());
     }

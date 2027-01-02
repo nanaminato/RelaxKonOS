@@ -37,16 +37,16 @@ internal static class CatalogUpdateChecks
         Console.WriteLine("Generated acceptance manifests loaded through the production catalog reader.");
     }
 
-    public static async Task RunAsync(string? retainedFixture = null)
+    public static async Task RunAsync(string? retainedFixture = null, bool liveRemoval = false)
     {
         RetainedVolumeChecks.CheckDetachedMounts();
         var root = Path.Combine(Path.GetTempPath(), "relaxkonos-catalog-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        try { await VerifyAsync(root, retainedFixture); }
+        try { await VerifyAsync(root, retainedFixture, liveRemoval); }
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    private static async Task VerifyAsync(string root, string? retainedFixture)
+    private static async Task VerifyAsync(string root, string? retainedFixture, bool liveRemoval)
     {
         var id = new string('d', 64);
         Check(DockerContainerCreation.FromOutput(id + "\r\n") is { Success: true, ContainerId: var createdId } && createdId == id,
@@ -73,9 +73,9 @@ internal static class CatalogUpdateChecks
         var clients = new FixtureHttpClientFactory([]);
         var runtime = new ApplicationDeploymentRuntime(engine, options, clients, NullLogger<ApplicationDeploymentRuntime>.Instance);
         var inventory = new CatalogComposeInventory(controlled);
-        var manager = new ApplicationDeploymentManager(catalog, secrets, operations, runtime, new ApplicationContainerObservation(engine), options,
+        var manager = new ApplicationDeploymentManager(catalog, secrets, operations, runtime, DefinitionReadEngine.Observation(engine), options,
             new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance))
-            { OpenRemovalInventory = inventory.OpenAsync };
+            { OpenRemovalInventory = inventory.OpenAsync, OpenUninstallInventory = inventory.OpenSystem };
         var target = ApplicationCatalog.Require("upgrade-fixture", "1.0.0");
         Check(!(target with { UpgradeFrom = [new("0.9.0", target.ImageReference.Replace("registry.example", "mirror.example"))] }).IsValid(),
             "A different repository name for the same digest cannot be declared as an upgrade source.");
@@ -146,7 +146,7 @@ internal static class CatalogUpdateChecks
         var dispatch = new ApplicationManagedComposeDispatch(operations, docker);
         var install = new ApplicationManagedComposeInstall(catalog, secrets, runtime, dispatch, options) { OpenInventory = inventory.OpenAsync };
         var service = new ApplicationDeploymentService(catalog, secrets, new(environment, options, NullLogger<ApplicationDeploymentStagingStore>.Instance), runtime, null!, options, environment, logs, null!, NullLogger<ApplicationDeploymentService>.Instance,
-            ApplicationArchiveExecution.Bundled, install) { OpenPurgeInventory = (_, ct) => inventory.OpenAsync(ct) };
+            ApplicationArchiveExecution.Bundled, install) { OpenDeploymentInventory = (_, ct) => inventory.OpenAsync(ct) };
         var coordinator = new ApplicationDeploymentCoordinator(operations, catalog, service, options, logs, new TestApplicationLifetime(), new CatalogUpdateEventPublisher(), NullLogger<ApplicationDeploymentCoordinator>.Instance, dispatch);
         await coordinator.StartAsync(default);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
@@ -287,10 +287,13 @@ internal static class CatalogUpdateChecks
             Configuration = retainedDefinition.Configuration,
         }, out _);
         catalog.Activate(retention.Id, retainedRevision.Id, DateTimeOffset.UtcNow);
-        catalog.BindRuntime(retention.Id, "retained-container", "old-id", null);
+        var canonical = ApplicationDeploymentValidation.ContainerName(retention.Id);
+        var fullId = new string('b', 64);
+        catalog.BindRuntime(retention.Id, canonical, fullId, null);
         controlled.ReportedStatus = new(true, "", "29.0", "linux", "amd64");
         await VerifyOrdinaryDeletionAsync(http, manager, catalog, coordinator, operations, controlled, inventory);
         var volume = retainedRevision.Volumes.Single();
+        inventory.RetentionMount = volume;
         var volumeName = ApplicationDeploymentValidation.VolumeName(retention.Id, volume.Name);
         controlled.Volume = new(volumeName, "local", "/private",
             ApplicationDeploymentValidation.Labels(retention.Id, retention.Name, retainedRevision.Id, retainedRevision.Number, Guid.NewGuid(),
@@ -317,22 +320,120 @@ internal static class CatalogUpdateChecks
         Console.WriteLine("PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.");
         var uninstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: reviewed.UpdatedAt, DeleteConfirmed: true, DeletionScope: DeleteScope);
         Expect(() => coordinator.Start(uninstall with { DeleteVolumes = true }, "catalog-test", "no-purge"), ApplicationDeploymentProblemCodes.NotSupported);
+        async Task DeniedAsync(DeploymentRequest request, string code, Action<DeploymentStage> progress)
+        {
+            try
+            {
+                await service.StartAsync(Guid.NewGuid(), request, "catalog-test", new RetentionProgress(progress), default);
+                throw new InvalidOperationException("Unexpected retention transition.");
+            }
+            catch (ApplicationDeploymentException error) when (error.ProblemCode == code) { }
+        }
+        await DeniedAsync(uninstall, ApplicationDeploymentProblemCodes.DriftContainerMissing, _ => { });
+        controlled.RetentionContainer = new(fullId, canonical, "fixture", "", "running", "", "", "", "", [], [], [], [],
+            ApplicationDeploymentValidation.Labels(retention.Id, retention.Name, retainedRevision.Id, retainedRevision.Number,
+                Guid.NewGuid(), ApplicationDeploymentValidation.RoleCandidate)
+                .Select(label => label.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]));
+        var originalContainer = controlled.RetentionContainer;
+        controlled.RetentionContainer = originalContainer with { Name = ApplicationDeploymentValidation.CandidateContainerName(retention.Id) };
+        var candidateOperation = Guid.Parse(originalContainer.Labels[ApplicationDeploymentValidation.OperationLabel]);
+        controlled.RetentionContainer = controlled.RetentionContainer with { ImageId = retainedRevision.ImageId };
+        controlled.FailStop = true;
+        Check(!await runtime.CleanCandidateAsync(retainedRevision, candidateOperation, fullId, false, default)
+            && controlled.RetentionActions.SequenceEqual(["stop"]), "Failed stop removed a candidate.");
+        controlled.FailStop = false;
+        Check(!await runtime.CleanCandidateAsync(retainedRevision, candidateOperation, fullId, false, default)
+            && controlled.RetentionActions.SequenceEqual(["stop", "stop"]), "Running candidate removed after stop acknowledgement.");
+        controlled.RetentionActions.Clear();
+        Console.WriteLine("PASS failed stop and stale running state both blocked candidate removal.");
+        var expectedMount = new LocalDockerInventoryReader.ReinstallCandidate(
+            Guid.Parse(originalContainer.Labels[ApplicationDeploymentValidation.OperationLabel]), "/private/revision");
+        using (var reader = await inventory.OpenAsync(default))
+        {
+            object Bind(string path = "/private/revision", bool writable = false,
+                string destination = ApplicationDeploymentService.SecretsMountPath, string kind = "bind") =>
+                new { Type = kind, Source = path, Destination = destination, RW = writable };
+            async Task InspectCandidate(bool allowed, params object[] extra)
+            {
+                inventory.ExtraMounts = extra;
+                try
+                {
+                    var rows = await reader.ReadMountedVolumesAsync(reviewed, retainedRevision, fullId, expectedMount, default);
+                    Check(allowed && rows.Length == 1, "Unexpected candidate mounts accepted.");
+                }
+                catch (DockerReadException) when (!allowed) { }
+            }
+            await InspectCandidate(true, Bind());
+            await InspectCandidate(false);
+            await InspectCandidate(false, Bind(writable: true));
+            await InspectCandidate(false, Bind("/private/other"));
+            await InspectCandidate(false, Bind(destination: "/other"));
+            await InspectCandidate(false, Bind(kind: "tmpfs"));
+            await InspectCandidate(false, Bind(), Bind("/extra"));
+            inventory.ExtraMounts = [];
+            Console.WriteLine("PASS native candidate inspection required exact read-only bind and rejected missing, changed and extra mounts.");
+        }
+        controlled.RetentionContainer = originalContainer;
+        inventory.RetentionMount = volume with { ReadOnly = !volume.ReadOnly };
+        await DeniedAsync(uninstall, ApplicationDeploymentProblemCodes.DriftUnownedResource, _ => { });
+        inventory.RetentionMount = volume with { ContainerPath = "/other-path" };
+        await DeniedAsync(uninstall, ApplicationDeploymentProblemCodes.DriftUnownedResource, _ => { });
+        inventory.RetentionMount = volume;
+        Console.WriteLine("PASS retention rejected changed mount mode and destination before stop.");
+        var originalDaemon = inventory.EngineId;
+        await DeniedAsync(uninstall, ApplicationDeploymentProblemCodes.ResourceConflict, stage =>
+        {
+            if (stage == DeploymentStage.Deactivating) inventory.EngineId = "replacement";
+        });
+        Check(controlled.RetentionActions.Count == 0 && catalog.Find(retention.Id) == reviewed,
+            "Changed daemon stopped a workload or retired the definition.");
+        inventory.EngineId = originalDaemon;
+        Console.WriteLine("PASS missing original or daemon switch before stop refused, zero container writes.");
+        controlled.FailStop = true;
+        await DeniedAsync(uninstall, ApplicationDeploymentProblemCodes.ContainerStopFailed, _ => { });
+        Check(controlled.RetentionActions.SequenceEqual(["stop"]) && controlled.RetentionContainer == originalContainer &&
+            catalog.Find(retention.Id) == reviewed && secrets.Reveal(retention.Id, "TOKEN", 1) == "retained_secret",
+            "Failed stop must not remove the container or commit retirement.");
+        controlled.FailStop = false;
+        controlled.RetentionActions.Clear();
+        Console.WriteLine("PASS failed stop prevented forced removal and preserved the original definition and secret.");
         var removed = coordinator.Start(uninstall, "catalog-test", "retention-uninstall");
         deadline = DateTimeOffset.UtcNow.AddSeconds(10);
         while (coordinator.Get(removed.OperationId)!.State is DeploymentOperationState.Queued or DeploymentOperationState.Running && DateTimeOffset.UtcNow < deadline) await Task.Delay(10);
         var retained = new ApplicationDeploymentCatalogStore(environment, options).Find(retention.Id)!;
         Check(coordinator.Get(removed.OperationId)!.State == DeploymentOperationState.Succeeded
             && retained.DesiredState == ApplicationDesiredState.Retained && retained.CurrentRevisionId == retainedRevision.Id
+            && retained.RetainedEngine == ApplicationDeploymentValidation.Reference(inventory.EngineId)
+            && controlled.RetentionActions.SequenceEqual(["stop", "delete"])
             && retained.ContainerId is null && retained.ContainerName is null && secrets.Reveal(retention.Id, "TOKEN", 1) == "retained_secret",
             "Uninstall clears the runtime binding but retains the original instance, revision, volume and secret version on disk.");
         Check(coordinator.Start(uninstall, "catalog-test", "retention-uninstall").OperationId == removed.OperationId,
             "Uninstall replay keeps its original operation after the retained state is committed.");
         var reinstallRoute = ApplicationDeploymentApiRoutes.CatalogReinstall(retention.Id);
-        using (var unconfirmed = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(retainedRevision.Id), RelaxKonOsJsonOptions.Default))
+        var priorCount = operations.Read().Length;
+        foreach (var revisionRoute in new[] { reinstallRoute, ApplicationDeploymentApiRoutes.Rollback(retention.Id) })
+        {
+            async Task RefuseRevisionAsync(object body, HttpStatusCode status)
+            {
+                using var post = new HttpRequestMessage(HttpMethod.Post, revisionRoute)
+                {
+                    Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default)
+                };
+                post.Headers.Add("Idempotency-Key", "reviewed-revision");
+                using var result = await http.SendAsync(post);
+                Check(result.StatusCode == status && operations.Read().Length == priorCount &&
+                    catalog.Find(retention.Id)!.UpdatedAt == retained.UpdatedAt, "Invalid revision request changed state.");
+            }
+            await RefuseRevisionAsync(new { revisionId = retainedRevision.Id, confirmed = true }, HttpStatusCode.BadRequest);
+            await RefuseRevisionAsync(new { revisionId = Guid.Empty, expectedUpdatedAt = retained.UpdatedAt, confirmed = true }, HttpStatusCode.BadRequest);
+            await RefuseRevisionAsync(new { revisionId = retainedRevision.Id, expectedUpdatedAt = reviewed.UpdatedAt, confirmed = true }, HttpStatusCode.Conflict);
+        }
+        Console.WriteLine("PASS rollback and reinstall refused old request, empty revision and stale version before allocation.");
+        using (var unconfirmed = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(retainedRevision.Id, retained.UpdatedAt), RelaxKonOsJsonOptions.Default))
             Check(unconfirmed.StatusCode == HttpStatusCode.BadRequest, "Reinstall requires explicit confirmation.");
-        using (var stale = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(Guid.NewGuid(), true), RelaxKonOsJsonOptions.Default))
+        using (var stale = await http.PostAsJsonAsync(reinstallRoute, new ReinstallCatalogApplicationRequest(Guid.NewGuid(), retained.UpdatedAt, true), RelaxKonOsJsonOptions.Default))
             Check(stale.StatusCode == HttpStatusCode.Conflict, "Reinstall rejects any revision other than the retained instance revision.");
-        Expect(() => coordinator.Start(new(retention.Id, DeploymentOperationKind.Start), "catalog-test", "start-retained"),
+        Expect(() => coordinator.Start(new(retention.Id, DeploymentOperationKind.Start, ExpectedUpdatedAt: retained.UpdatedAt), "catalog-test", "start-retained"),
             ApplicationDeploymentProblemCodes.NotSupported);
 
         if (retainedFixture != null)
@@ -351,10 +452,119 @@ internal static class CatalogUpdateChecks
             }
             Console.WriteLine("PASS exported synthetic retained catalog, operation history and ciphertext without keys.");
         }
-        await DeploymentRemovalChecks.RetainedAsync(manager, catalog, secrets, retained, retainedRevision, environment, options);
-        var reinstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Reinstall, RevisionId: retainedRevision.Id);
+        ApplicationDeploymentManager? live = null;
+        if (liveRemoval)
+        {
+            var cli = new DockerCliEngineService(new(), new DisabledDockerProxyResolver(), NullLogger<DockerCliEngineService>.Instance);
+            var native = new ApplicationDeploymentRuntime(cli, options, clients, NullLogger<ApplicationDeploymentRuntime>.Instance);
+            var liveService = new ApplicationDeploymentService(catalog, secrets, null!, native, null!, options, environment,
+                logs, null!, NullLogger<ApplicationDeploymentService>.Instance, ApplicationArchiveExecution.Bundled);
+            live = new(catalog, secrets, operations, native, new(DeploymentObservationEngine.ForEngine(cli, null)), options,
+                new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance));
+            var appId = Guid.NewGuid();
+            var temporary = retained with
+            {
+                Id = appId, Name = "real-retention", CurrentRevisionId = null, RetainedEngine = null,
+                DesiredState = ApplicationDesiredState.Stopped, Volumes = [new("probe", "/rk-data", false)], HostPort = 19281
+            };
+            catalog.Create(temporary);
+            var input = Guid.NewGuid().ToString("N");
+            secrets.Set(appId, "TOKEN", input);
+            var source = DeploymentObservationEngine.ForEngine(cli, null);
+            var identity = await source.Identify(default);
+            var image = (await cli.ListImagesAsync()).Single(row => row.Repository == "busybox" && row.Tag == "1.37");
+            var secretRevision = catalog.AddRevision(retainedRevision with
+            {
+                Id = Guid.NewGuid(), ApplicationId = appId, Number = 0, Volumes = temporary.Volumes,
+                HostPort = temporary.HostPort, ImageId = image.Id
+            }, out _);
+            var revision = catalog.AddRevision(retainedRevision with
+            {
+                Id = Guid.NewGuid(), ApplicationId = appId, Number = 0, Volumes = temporary.Volumes, HostPort = temporary.HostPort,
+                ImageId = image.Id, Configuration = []
+            }, out _);
+            var name = ApplicationDeploymentValidation.ContainerName(appId);
+            var labels = ApplicationDeploymentValidation.Labels(appId, temporary.Name, revision.Id, revision.Number,
+                Guid.NewGuid(), ApplicationDeploymentValidation.RoleCandidate);
+            var probe = ApplicationDeploymentValidation.VolumeName(appId, "probe");
+            var owner = ApplicationDeploymentValidation.Labels(appId, temporary.Name, revision.Id, revision.Number,
+                Guid.NewGuid(), ApplicationDeploymentValidation.RoleVolume);
+            using var reader = LocalDockerInventoryReader.Open(identity.Endpoint);
+            async Task CreateProbe()
+            {
+                Check(await source.Identify(default) == identity && (await cli.ListVolumesAsync()).All(v => v.Name != probe) &&
+                    (await cli.CreateVolumeAsync(new ManagedVolumeCreateRequest(probe, owner), default)).Success,
+                    "Probe creation failed.");
+            }
+            async Task RemoveProbe()
+            {
+                Check(await source.Identify(default) == identity && await cli.GetVolumeAsync(probe) is { } row &&
+                    row.Driver == "local" && row.UsedBy.Count == 0 &&
+                    owner.All(label => row.Labels.Any(p => $"{p.Key}={p.Value}" == label)), "Probe ownership changed.");
+                var bindings = await reader.CapturePurgeAsync(appId, ["probe"], default);
+                await reader.PurgeAsync(appId, bindings, default);
+            }
+            string? container = null;
+            await CreateProbe();
+            try
+            {
+                var created = await cli.CreateContainerAsync(new(name, image.Id,
+                    ["sh", "-c", "touch /rk-data/marker && exec sleep 90"], Mounts: [$"{probe}:/rk-data"], Network: "none", Labels: labels));
+                Check(created.Success, "Failed to create isolated retention fixture.");
+                container = created.ContainerId!;
+                Check((await native.StartAsync(container, default)).Success, "Retention fixture did not start.");
+                var active = catalog.Activate(appId, revision.Id, DateTimeOffset.UtcNow, (name, container));
+                var retireRequest = new DeploymentRequest(appId, DeploymentOperationKind.Delete, ExpectedUpdatedAt: active.UpdatedAt,
+                    DeleteConfirmed: true, DeletionScope: DeleteScope);
+                await liveService.StartAsync(Guid.NewGuid(), retireRequest, "catalog-test", new RetentionProgress(_ => { }), default);
+                var disk = new ApplicationDeploymentCatalogStore(environment, options);
+                var reopened = disk.Find(appId)!;
+                Check(reopened.DesiredState == ApplicationDesiredState.Retained && reopened.ContainerId == null &&
+                    reopened.RetainedEngine == ApplicationDeploymentValidation.Reference(identity.EngineId) &&
+                    !await native.HasContainerAsync(container, default) && secrets.Reveal(appId, "TOKEN", 1) == input,
+                    "Real stop did not preserve exact engine identity and secret.");
+                var claims = disk.ReinstallClaims(reopened, disk.FindRevision(revision.Id)!, secrets);
+                await VerifyPinnedReinstallAsync(cli, identity.Endpoint, reopened, revision, claims, secrets, secretRevision);
+                await RemoveProbe();
+                await CreateProbe();
+                var attempt = Guid.NewGuid();
+                var pinned = cli.PinReinstall(identity.Endpoint, reopened, revision, attempt, claims, secrets);
+                try
+                {
+                    var unexpected = await pinned.CreateContainerAsync(new(ApplicationDeploymentValidation.CandidateContainerName(appId),
+                        image.Id, ["sleep", "90"], Mounts: [$"{probe}:/rk-data"], Network: "none",
+                        Labels: ApplicationDeploymentValidation.Labels(appId, temporary.Name, revision.Id, revision.Number,
+                            attempt, ApplicationDeploymentValidation.RoleCandidate)));
+                    if (unexpected.Success) container = unexpected.ContainerId;
+                    throw new Exception("Recreated volume reached Docker create.");
+                }
+                catch (InvalidOperationException error) when (error.InnerException is DockerReadException) { }
+                Console.WriteLine("PASS marker survived pinned reinstall, same-name same-label replacement refused before create.");
+                var review = await live.ReviewRemovalAsync(appId, DeleteScope, default);
+                var receipt = await live.ApplyRemovalAsync(appId, DeleteScope, new(review, appId, temporary.Name), () => true, default);
+                Check(receipt.PlanId == review.PlanId && catalog.Find(appId) == null && !secrets.Has(appId, "TOKEN", 1),
+                    "The separate retirement did not commit.");
+                Console.WriteLine("PASS real Docker isolated workload started, stopped and removed, reopened retention preserved daemon digest and secret, separate retirement committed.");
+            }
+            finally
+            {
+                if (container != null && await source.Identify(default) == identity && await native.HasContainerAsync(container, default))
+                    Check((await cli.ApplyContainerActionAsync(container, "delete", new(Force: true, Confirmed: true), default)).Success, "Retention fixture cleanup failed.");
+                await RemoveProbe();
+            }
+        }
+        await DeploymentRemovalChecks.RetainedAsync(manager, catalog, secrets, retained, retainedRevision, environment, options,
+            inventory, controlled, live);
+        var reinstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Reinstall, RevisionId: retainedRevision.Id, ExpectedUpdatedAt: retained.UpdatedAt);
+        inventory.EngineId = "replacement";
+        var beforeReinstall = controlled.Calls.Count;
+        await DeniedAsync(reinstall, ApplicationDeploymentProblemCodes.ResourceConflict, _ => { });
+        Check(controlled.Calls.Count == beforeReinstall && catalog.Find(retention.Id)!.RetainedEngine == retained.RetainedEngine,
+            "Another daemon reached the workload or lost the retention identity.");
+        inventory.EngineId = originalDaemon;
+        Console.WriteLine("PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.");
         var pending = operations.Create(retention.Id, retention.Name, reinstall.Kind, "catalog-test", "original-reinstall",
-            ApplicationDeploymentService.Fingerprint(reinstall), ApplicationDeploymentService.Resources(retention.Id), out _);
+            ApplicationDeploymentService.Fingerprint(reinstall), out _);
         operations.Update(pending.Operation.OperationId, current => current with { State = DeploymentOperationState.Running,
             Stage = DeploymentStage.Creating, StartedAt = DateTimeOffset.UtcNow }, "test-dispatched");
         var callCount = controlled.Calls.Count;
@@ -382,6 +592,111 @@ internal static class CatalogUpdateChecks
         Console.WriteLine("Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.");
     }
 
+    private static async Task VerifyPinnedReinstallAsync(DockerCliEngineService cli, string endpoint,
+        ApplicationRecord retained, RevisionRecord revision, DeploymentVolumeBinding[] claims,
+        ApplicationDeploymentSecretStore secrets, RevisionRecord secretRevision)
+    {
+        var operation = Guid.NewGuid();
+        var secretApp = retained with { CurrentRevisionId = secretRevision.Id };
+        var secretClient = cli.PinReinstall(endpoint, secretApp, secretRevision, operation, claims, secrets);
+        var data = $"{claims.Single().Name}:/rk-data";
+        var source = secrets.MountDirectory(retained.Id, secretRevision.Id);
+        var target = ApplicationDeploymentService.SecretsMountPath;
+        Check(secretClient.PermitsReinstallMounts([data, $"{source}:{target}:ro"]) &&
+            !secretClient.PermitsReinstallMounts([data]) &&
+            !secretClient.PermitsReinstallMounts([data, $"{source}:{target}"]) &&
+            !secretClient.PermitsReinstallMounts([data, $"{source}-other:{target}:ro"]),
+            "Pinned reinstall did not require the exact read-only secret directory.");
+        Console.WriteLine("PASS secret mount validator required original revision path and read-only mode.");
+        var candidate = ApplicationDeploymentValidation.CandidateContainerName(retained.Id);
+        var canonical = ApplicationDeploymentValidation.ContainerName(retained.Id);
+        var request = new DockerContainerCreateRequest(candidate, revision.ImageId!,
+            ["sh", "-c", "test -f /rk-data/marker && exec sleep 90"], Mounts: [$"{claims.Single().Name}:/rk-data"], Network: "none",
+            Labels: ApplicationDeploymentValidation.Labels(retained.Id, retained.Name, revision.Id, revision.Number,
+                operation, ApplicationDeploymentValidation.RoleCandidate));
+        var secretRequest = request with
+        {
+            Mounts = [data, $"{source}:{target}:ro"],
+            Labels = ApplicationDeploymentValidation.Labels(retained.Id, retained.Name, secretRevision.Id,
+                secretRevision.Number, operation, ApplicationDeploymentValidation.RoleCandidate)
+        };
+        var materialized = secrets.Materialize(retained.Id, secretRevision.Id, secretRevision.Configuration);
+        var tokenFile = Path.Combine(materialized, "TOKEN");
+        try
+        {
+            File.WriteAllText(tokenFile, "changed");
+            try
+            {
+                var unexpected = await secretClient.CreateContainerAsync(secretRequest);
+                if (unexpected.Success)
+                    await secretClient.ApplyContainerActionAsync(unexpected.ContainerId!, "delete", new(Force: false, Confirmed: true));
+                throw new Exception("Changed secret reached create.");
+            }
+            catch (ApplicationDeploymentException e) when (e.ProblemCode == ApplicationDeploymentProblemCodes.DriftUnownedResource) { }
+            Console.WriteLine("PASS changed materialized secret rejected before Docker create.");
+        }
+        finally
+        {
+            File.WriteAllText(tokenFile, secrets.Reveal(retained.Id, "TOKEN", 1));
+            secrets.ReleaseMaterialized(retained.Id, secretRevision.Id);
+            Check(!Directory.Exists(source) && secrets.Has(retained.Id, "TOKEN", 1), "Failed to release verified secret mount.");
+        }
+        try
+        {
+            cli.PinReinstall(endpoint, retained, revision with { ImageId = "busybox:1.37" }, operation, claims, secrets);
+            throw new Exception("Mutable image reference authorized for reinstall.");
+        }
+        catch (DockerReadException) { }
+        try
+        {
+            cli.PinReinstall(endpoint, retained, revision, operation, [], secrets);
+            throw new Exception("Missing retained volume proof accepted.");
+        }
+        catch (DockerReadException) { }
+        var pinned = cli.PinReinstall(endpoint, retained, revision, operation, claims, secrets);
+        static async Task Deny(Func<Task> write)
+        {
+            try { await write(); }
+            catch (InvalidOperationException) { return; }
+            throw new Exception("Unbound reinstall command accepted.");
+        }
+        await Deny(() => pinned.CreateContainerAsync(request with { Name = canonical }));
+        await Deny(() => pinned.CreateContainerAsync(request with { Labels = [] }));
+        await Deny(() => pinned.CreateContainerAsync(request with { Image = "other" }));
+        await Deny(() => pinned.CreateContainerAsync(request with { Mounts = [] }));
+        await Deny(() => pinned.CreateContainerAsync(request with { Mounts = [$"{claims.Single().Name}:/rk-data:ro"] }));
+        var replaced = cli.PinReinstall(endpoint, retained with { RetainedEngine = new string('A', 64) }, revision, operation, claims, secrets);
+        await Deny(() => replaced.CreateContainerAsync(request));
+        var context = Environment.GetEnvironmentVariable("DOCKER_CONTEXT");
+        string? created = null;
+        try
+        {
+            Environment.SetEnvironmentVariable("DOCKER_CONTEXT", "missing-" + operation.ToString("N"));
+            var creation = await pinned.CreateContainerAsync(request);
+            Check(creation.Success, "Pinned create failed after context switch.");
+            var id = created = creation.ContainerId!;
+            await Deny(() => pinned.CreateContainerAsync(request));
+            Check(!pinned.PermitsPinnedWrite(["rm", "--force", id]) && !pinned.PermitsPinnedWrite(["rm", id[..12]]) &&
+                !pinned.PermitsPinnedWrite(["start", new string('a', 64)]) &&
+                !pinned.PermitsPinnedWrite(["rename", id, canonical + "-other"]) &&
+                !pinned.PermitsPinnedWrite(["volume", "rm", "foreign"]), "Pinned command exceeded its receipt.");
+            Check((await pinned.ApplyContainerActionAsync(id, "start", new())).Success &&
+                (await pinned.UpdateContainerAsync(id, new(canonical))).Success &&
+                await pinned.GetContainerAsync(id) is { State: "running" } row && row.Name == canonical,
+                "Pinned candidate was not running under its canonical name.");
+            Check((await pinned.ApplyContainerActionAsync(id, "stop", new(Force: true, Confirmed: true))).Success,
+                "Pinned compensation stop failed.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DOCKER_CONTEXT", context);
+            if (created != null)
+                Check((await pinned.ApplyContainerActionAsync(created, "delete", new(Force: false, Confirmed: true))).Success,
+                    "Pinned compensation cleanup failed.");
+        }
+        Console.WriteLine("PASS pinned reinstall ignored ambient context change, rejected foreign daemon, name, labels, image and replay, started, renamed and compensated one full receipt.");
+    }
+
     private static async Task VerifyOrdinaryDeletionAsync(HttpClient http, ApplicationDeploymentManager manager,
         ApplicationDeploymentCatalogStore catalog, ApplicationDeploymentCoordinator coordinator,
         ApplicationDeploymentOperationStore operations, CatalogUpdateEngine engine, CatalogComposeInventory inventory)
@@ -398,6 +713,28 @@ internal static class CatalogUpdateChecks
         edit.EnsureSuccessStatusCode();
         var changed = (await edit.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default))!;
         var count = operations.Read().Length;
+        foreach (var action in new[] { ApplicationDeploymentApiRoutes.Start(draft.Id),
+            ApplicationDeploymentApiRoutes.Stop(draft.Id), ApplicationDeploymentApiRoutes.Restart(draft.Id) })
+        {
+            async Task RefuseLifecycle(object body, HttpStatusCode expected)
+            {
+                using var message = new HttpRequestMessage(HttpMethod.Post, action)
+                {
+                    Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default)
+                };
+                message.Headers.Add("Idempotency-Key", "reviewed-lifecycle");
+                using var response = await http.SendAsync(message);
+                Check(response.StatusCode == expected && operations.Read().Length == count &&
+                    catalog.Find(draft.Id)?.UpdatedAt == changed.UpdatedAt,
+                    $"Lifecycle expected {expected}, got {response.StatusCode} or queued stale work.");
+            }
+            await RefuseLifecycle(new { force = false, confirmed = true }, HttpStatusCode.BadRequest);
+            await RefuseLifecycle(new ApplicationLifecycleRequest(default, Confirmed: true), HttpStatusCode.BadRequest);
+            await RefuseLifecycle(new ApplicationLifecycleRequest(draft.UpdatedAt, Confirmed: true), HttpStatusCode.Conflict);
+            await RefuseLifecycle(new ApplicationLifecycleRequest(changed.UpdatedAt.AddTicks(-1), Confirmed: true), HttpStatusCode.Conflict);
+            await RefuseLifecycle(new ApplicationLifecycleRequest(changed.UpdatedAt, Force: true), HttpStatusCode.BadRequest);
+        }
+        Console.WriteLine("PASS independent HTTP edit fences start, stop and restart before queueing. Old body, default version, one-tick drift and unconfirmed force rejected.");
         async Task<Guid?> DeleteAsync(DeleteApplicationRequest request, HttpStatusCode expected)
         {
             using var message = new HttpRequestMessage(HttpMethod.Delete, route)
@@ -568,13 +905,16 @@ internal static class CatalogUpdateChecks
         var copiedCatalog = new ApplicationDeploymentCatalogStore(new TestHostEnvironment(copy), options);
         var pending = new ApplicationDeploymentDefinitionMutationStore(copiedCatalog);
         const string installKey = "managed-compose-install";
-        var requestReference = ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
+        var owner = ObservationRequestAccess.Owner(new(Environment.MachineName, DeleteScope.UserId, DeleteScope.WorkspaceId,
+            DeleteScope.DeviceId, DeleteScope.SessionId, null, RelaxKonOS.Server.Observations.ObservationPolicy.Deployment, null));
+        var requestReference = ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(
+            new { Owner = owner, Request = request }, RelaxKonOsJsonOptions.Default));
         Task<CatalogApplicationInstallDto> ReplayInstall(Func<ApplicationDto, DeploymentOperationDto> resolve) =>
             pending.InstallAsync(DeleteScope.UserId.ToString(), installKey, requestReference, () => Task.CompletedTask,
                 _ => throw new InvalidOperationException("Replayed template install must not run."), resolve, default);
         DeploymentOperationDto Resolve(ApplicationDto savedApp, string key) =>
             coordinator.FindCatalogInstall(new(savedApp.Id, DeploymentOperationKind.Deploy, release.Bind(request, true).Source,
-                ExpectedUpdatedAt: savedApp.UpdatedAt, ManagedComposeInstall: true), DeleteScope.UserId.ToString(), key);
+                ExpectedUpdatedAt: savedApp.UpdatedAt, ManagedComposeInstall: true, RequestOwner: owner), DeleteScope.UserId.ToString(), key);
         try
         {
             await ReplayInstall(savedApp => Resolve(savedApp, "missing-operation"));
@@ -629,6 +969,13 @@ internal static class CatalogUpdateChecks
             new(ImageReference: release.ImageReference)), "catalog-test", "new-while-unverified"),
             ApplicationDeploymentProblemCodes.ResourceConflict);
         await coordinator.StartAsync(default);
+        http.DefaultRequestHeaders.Add("X-Other-Workspace", "1");
+        using (var foreign = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default))
+            Check(foreign.StatusCode == HttpStatusCode.Conflict &&
+                (await foreign.Content.ReadAsStringAsync()).Contains(ApplicationDeploymentProblemCodes.IdempotencyConflict),
+                "A second workspace obtained the original install receipt.");
+        http.DefaultRequestHeaders.Remove("X-Other-Workspace");
+        Console.WriteLine("PASS catalog installation replay rejected another workspace before dispatch.");
         using var replay = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default);
         var repeated = (await replay.Content.ReadFromJsonAsync<CatalogApplicationInstallDto>(RelaxKonOsJsonOptions.Default))!;
         Check(repeated.Operation.OperationId == original.Operation.OperationId && compose.ManagedDeployCalls == 1
@@ -682,7 +1029,7 @@ internal static class CatalogUpdateChecks
         Expect(() => reloaded.ComposeClaims(activeBinding with { Volumes = new() }, secrets), ApplicationDeploymentProblemCodes.ResourceConflict);
         Console.WriteLine("PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.");
 
-        var reinstall = new DeploymentRequest(application.Id, DeploymentOperationKind.Reinstall, RevisionId: after.CurrentRevisionId);
+        var reinstall = new DeploymentRequest(application.Id, DeploymentOperationKind.Reinstall, RevisionId: after.CurrentRevisionId, ExpectedUpdatedAt: after.UpdatedAt);
         Expect(() => coordinator.Start(reinstall with { RevisionId = Guid.NewGuid() }, "catalog-test", "wrong-revision"),
             ApplicationDeploymentProblemCodes.DefinitionConflict);
         async Task<DeploymentEntry> RunReinstall(string key)
@@ -728,7 +1075,7 @@ internal static class CatalogUpdateChecks
         var selected = await manager.ConfirmUninstallAsync(application.Id, scope, removalRequest with { Review = offline }, default);
         var deploymentRoot = Path.GetDirectoryName(installReceipts)!;
         Check(selected.MatchesRoots(new(deploymentRoot, deploymentRoot)) &&
-            ApplicationDeploymentCatalogStore.ReadUninstallClaims(Path.GetDirectoryName(installReceipts)!, application.Id)!.Single() == claim,
+            ApplicationDeploymentCatalogStore.ReadUninstallClaims(Path.GetDirectoryName(installReceipts)!, application.Id, selected.Engine)!.Single() == claim,
             "The sealed snapshot must identify the same original database volume.");
         engine.ComposeCreated = "2026-04-01T00:00:00Z";
         try
@@ -798,8 +1145,7 @@ internal static class CatalogUpdateChecks
         (DeploymentOperationDto Operation, Guid RevisionId, ManagedComposePlan Plan, string Key) Prepare(string key, int port)
         {
             var applicationId = Guid.NewGuid();
-            var entry = store.Create(applicationId, "compose-fixture", DeploymentOperationKind.Deploy, actor, key, fingerprint,
-                ApplicationDeploymentService.Resources(applicationId), out _);
+            var entry = store.Create(applicationId, "compose-fixture", DeploymentOperationKind.Deploy, actor, key, fingerprint, out _);
             var operation = store.Update(entry.Operation.OperationId, prior => prior with
             {
                 State = DeploymentOperationState.Running,
@@ -819,11 +1165,27 @@ internal static class CatalogUpdateChecks
         store.Update(bindingId, op => op, "candidate", candidateContainerId: candidate);
         Expect(() => store.Update(bindingId, op => op, "candidate", candidateContainerId: new string('a', 64)),
             ApplicationDeploymentProblemCodes.ResourceConflict);
+        var failure = new DeploymentFailure(ApplicationDeploymentProblemCodes.HealthCheckTimeout,
+            ApplicationDeploymentProblemCodes.RecoveryFailed);
+        var unresolved = failure.Outcome(false);
+        Check(unresolved.State == DeploymentOperationState.Interrupted &&
+            unresolved.ProblemCode == ApplicationDeploymentProblemCodes.HealthCheckTimeout &&
+            unresolved.RecoveryProblemCode == ApplicationDeploymentProblemCodes.CandidateUnverified &&
+            failure.Outcome(true).RecoveryProblemCode == ApplicationDeploymentService.RetainedOutcomeUnknown,
+            "Failed compensation lost the cause or selected the wrong recovery path.");
         var held = store.Update(bindingId, op => op with
         {
-            State = DeploymentOperationState.Interrupted, Stage = DeploymentStage.Interrupted,
-            RecoveryProblemCode = ApplicationDeploymentProblemCodes.CandidateUnverified
+            State = unresolved.State, Stage = DeploymentStage.Interrupted, ProblemCode = unresolved.ProblemCode,
+            RecoveryProblemCode = unresolved.RecoveryProblemCode
         }, "completed");
+        var restored = new DeploymentFailure(ApplicationDeploymentProblemCodes.HealthCheckTimeout,
+            ApplicationDeploymentProblemCodes.PreviousInstanceRestored).Outcome(false);
+        Check(restored.State == DeploymentOperationState.Failed &&
+            !ApplicationDeploymentOperationStore.BlocksMutation(held with { State = restored.State,
+                RecoveryProblemCode = restored.RecoveryProblemCode }) &&
+            ApplicationDeploymentOperationStore.BlocksMutation(held with { RecoveryProblemCode = failure.Outcome(true).RecoveryProblemCode }),
+            "The recovery fence did not distinguish restored and retained outcomes.");
+        Console.WriteLine("PASS failed compensation preserves initial cause, blocks ordinary and retained writes, verified restoration releases admission.");
         Check(ApplicationDeploymentOperationStore.BlocksMutation(held) && store.Get(bindingId)?.CandidateContainerId == candidate,
             "An unverified candidate must keep the original full ID and block mutations.");
         store.Update(bindingId, op => op with { RecoveryProblemCode = null }, "recovered");
@@ -872,8 +1234,7 @@ internal static class CatalogUpdateChecks
             Check(same?.Operation.OperationId == operationId
                 && same.Operation.RecoveryProblemCode == ApplicationManagedComposeDispatch.OutcomeUnknown
                 && reopened.HasUnresolvedOutcome(id), "Unverified Compose intent must keep its original ID and mutation fence.");
-            Expect(() => reopened.Create(id, "compose-fixture", DeploymentOperationKind.Deploy, actor, "conflicting-" + pending.Key, fingerprint,
-                ApplicationDeploymentService.Resources(id), out _), ApplicationDeploymentProblemCodes.ResourceConflict);
+            Expect(() => reopened.Create(id, "compose-fixture", DeploymentOperationKind.Deploy, actor, "conflicting-" + pending.Key, fingerprint, out _), ApplicationDeploymentProblemCodes.ResourceConflict);
         }
         Check(reopened.Get(accepted.Operation.OperationId)?.Compose?.ReceiptId == lostResponse.OperationId
             && reopened.Get(missing.Operation.OperationId)?.Compose?.ReceiptId is null,
@@ -1048,8 +1409,20 @@ internal static class CatalogUpdateChecks
     private static void Check(bool condition, string message) => TestAssert.Assert(condition, message);
 }
 
+internal sealed class RetentionProgress(Action<DeploymentStage> report) : IApplicationDeploymentProgress
+{
+    public Task ReportAsync(ApplicationDeploymentProgress progress, CancellationToken cancellationToken = default)
+    {
+        report(progress.Stage);
+        return Task.CompletedTask;
+    }
+}
+
 public class CatalogUpdateEngine : DispatchProxy
 {
+    public DockerContainerDetailsDto? RetentionContainer { get; set; }
+    public bool FailStop { get; set; }
+    public List<string> RetentionActions { get; } = [];
     public DockerContainerDetailsDto? Container { get; set; }
     public DockerNetworkDetailsDto? Network { get; set; }
     public DockerStatusDto? ReportedStatus { get; set; }
@@ -1067,6 +1440,21 @@ public class CatalogUpdateEngine : DispatchProxy
     public System.Collections.Concurrent.ConcurrentBag<string> Calls { get; } = [];
     protected override object? Invoke(MethodInfo? method, object?[]? args) {
         Calls.Add(method!.Name);
+        if (RetentionContainer is { } held)
+        {
+            if (method.Name == nameof(IDockerEngineService.ListContainersAsync))
+                return Task.FromResult<IReadOnlyList<DockerContainerDto>>([new(held.Id, held.Name, held.Image, held.State, held.Status)]);
+            if (method.Name == nameof(IDockerEngineService.GetContainerAsync) && Equals(args![0], held.Id))
+                return Task.FromResult(held);
+            if (method.Name == nameof(IDockerEngineService.ApplyContainerActionAsync) && Equals(args![0], held.Id)
+                && args[1] is "stop" or "delete")
+            {
+                RetentionActions.Add((string)args[1]!);
+                if (FailStop && Equals(args[1], "stop")) return Task.FromResult(new DockerOperationResult(false, "failed"));
+                if (Equals(args[1], "delete")) RetentionContainer = null;
+                return Task.FromResult(new DockerOperationResult(true, ""));
+            }
+        }
         if (method.Name == nameof(IDockerEngineService.ListContainersAsync)) return Task.FromResult<IReadOnlyList<DockerContainerDto>>([]);
         if (method.Name == nameof(IDockerEngineService.ListImagesAsync)) return Task.FromResult(ListedImages);
         if (method.Name == nameof(IDockerEngineService.GetStatusAsync)) { Started.TrySetResult(); return ReportedStatus is { } status ? Task.FromResult(status) : Status.Task; }

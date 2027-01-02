@@ -7,6 +7,8 @@ internal static class DeploymentServiceRegistration
     public static void AddDeploymentServices(this WebApplicationBuilder builder)
     {
         builder.Services.AddSingleton<RelaxKonOS.Server.Installations.InstallationOperationStore>();
+        builder.Services.AddSingleton<RelaxKonOS.Server.Installations.InstallationFileReferenceStore>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<RelaxKonOS.Server.Installations.InstallationFileReferenceStore>());
         builder.Services.AddSingleton<RelaxKonOS.Server.Installations.InstallationCoordinator>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<RelaxKonOS.Server.Installations.InstallationCoordinator>());
         builder.Services.AddSingleton<RelaxKonOS.Server.Installations.IInstallationService, RelaxKonOS.Server.Installations.GitInstallationService>();
@@ -22,7 +24,6 @@ internal static class DeploymentServiceRegistration
             sp.GetRequiredService<RelaxKonOS.Server.Installations.MihomoRuntimeInstallationService>());
         builder.Services.AddSingleton<RelaxKonOS.Server.Installations.IInstallationService, RelaxKonOS.Server.Installations.SingBoxInstallationService>();
         builder.Services.AddSingleton<RelaxKonOS.Server.Installations.IInstallationService, RelaxKonOS.Server.Installations.DockerInstallationService>();
-        builder.Services.AddSingleton<RelaxKonOS.Server.Installations.InstallationFileReferenceStore>();
 
         builder.Services.AddApplicationDeploymentState();
         builder.Services.AddBackupRecoveryState();

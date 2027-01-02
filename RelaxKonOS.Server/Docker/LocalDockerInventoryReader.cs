@@ -15,6 +15,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private readonly string endpoint;
     private readonly HttpClient http;
     private int disconnected;
+    private bool identityTimedOut;
     private bool inventoryTimedOut;
     internal DockerProcessStamp? DaemonProcess { get; private set; }
     private Func<bool>? currentPeer;
@@ -74,24 +75,33 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         }
     }
 
-    internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, DockerApiHealth? health, CancellationToken ct)
+    internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, DockerApiHealth? health,
+        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
     {
         using var reader = Open(grant.Endpoint, trackProcess: health != null);
-        return await reader.ObserveInventoryAsync(grant, health, ct);
+        return await reader.ObserveInventoryAsync(grant, health, current, ct);
     }
 
-    private async Task<DockerInventorySnapshot> ObserveInventoryAsync(DockerReadGrant grant, DockerApiHealth? health, CancellationToken ct)
+    private async Task<DockerInventorySnapshot> ObserveInventoryAsync(DockerReadGrant grant, DockerApiHealth? health,
+        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
     {
+        var infoAttempt = health?.EngineInfo.Begin();
         var attempt = health?.Inventory.Begin();
-        var snapshot = await new DockerEngineObservation(this, TimeProvider.System).ObserveAsync(grant, ct);
+        var snapshot = await new DockerEngineObservation(this, TimeProvider.System).ObserveAsync(grant, ct, null, current);
         ct.ThrowIfCancellationRequested();
-        if (currentPeer is { } current && attempt is long number)
+        if (currentPeer is { } peer && infoAttempt is long info && attempt is long number)
         {
+            // Both identity checks bracket one batch. A rejected or changed identity
+            // cannot establish recovery, even when the first /info succeeded.
+            var complete = snapshot.Resources.Summary.Outcome == ObservationOutcome.Complete;
+            if (identityTimedOut || complete)
+                await health!.EngineInfo.ReportAsync(info, !identityTimedOut, peer, ct);
+            ct.ThrowIfCancellationRequested();
             // Timeouts may surface as an incomplete snapshot after the single connection is lost.
             // Other incomplete reads are inconclusive and must not resolve an existing incident.
-            if (inventoryTimedOut) await health!.Inventory.ReportAsync(number, false, current, ct);
-            else if (snapshot.Resources.Summary.Outcome == ObservationOutcome.Complete)
-                await health!.Inventory.ReportAsync(number, true, current, ct);
+            if (inventoryTimedOut) await health!.Inventory.ReportAsync(number, false, peer, ct);
+            else if (complete)
+                await health!.Inventory.ReportAsync(number, true, peer, ct);
             ct.ThrowIfCancellationRequested();
         }
         return snapshot;
@@ -195,7 +205,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
 
     // No interactive grant or resource keys. Only a health result can leave the probe.
     internal static Task<bool?> ProbeLocalInventoryAsync(CancellationToken ct,
-        Func<CancellationToken, Task<bool>>? stillOwner) =>
+        Func<CancellationToken, Task<bool>> stillOwner) =>
         ProbeLocalAsync((reader, token) => reader.CheckInventoryAsync(token, stillOwner), ct);
 
     internal static Task<bool?> ProbeLocalListAsync(EngineResourceKind kind, CancellationToken ct) =>
@@ -205,8 +215,8 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     {
         try
         {
-            var rows = await ReadRowsAsync(endpoint, kind, ct);
-            DockerEngineObservation.ValidateRows(kind, rows, ct);
+            var rows = await ReadRowsAsync(endpoint, kind, null, ct);
+            DockerEngineObservation.ValidateListHealth(kind, rows, ct);
             return true;
         }
         catch (TimeoutException) when (inventoryTimedOut && !ct.IsCancellationRequested) { return false; }
@@ -274,9 +284,11 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         throw new NotSupportedException();
     }
 
-    internal LocalDockerInventoryReader(string endpoint, Func<CancellationToken, ValueTask<Stream>> connect, bool localProbe = false)
+    internal LocalDockerInventoryReader(string endpoint, Func<CancellationToken, ValueTask<Stream>> connect,
+        bool localProbe = false, Func<bool>? currentPeer = null)
     {
         this.endpoint = endpoint;
+        this.currentPeer = currentPeer;
         int opened = 0;
         var handler = new SocketsHttpHandler
         {
@@ -324,7 +336,9 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            if (path != "info") inventoryTimedOut = true;
+            if (path == "info") identityTimedOut = true;
+            else if (path is "containers/json?all=1" or "images/json?all=1" or "networks" or "volumes")
+                inventoryTimedOut = true;
             throw new TimeoutException();
         }
         catch (HttpRequestException) { throw new DockerReadException("docker.connection_failed"); }
@@ -338,10 +352,12 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         return Text(doc.RootElement, "ID");
     }
 
-    public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct) =>
-        ReadRowsAsync(grant.Endpoint, kind, ct);
+    public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind,
+        Func<Task> requireCurrent, CancellationToken ct) =>
+        ReadRowsAsync(grant.Endpoint, kind, requireCurrent, ct);
 
-    private async Task<IReadOnlyList<EngineFact>> ReadRowsAsync(string selected, EngineResourceKind kind, CancellationToken ct)
+    private async Task<IReadOnlyList<EngineFact>> ReadRowsAsync(string selected, EngineResourceKind kind,
+        Func<Task>? requireCurrent, CancellationToken ct)
     {
         using var doc = await GetAsync(selected, kind switch
         {
@@ -359,13 +375,15 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             rows = Field(rows, "Volumes");
             if (rows.ValueKind == JsonValueKind.Null) return [];
         }
+        using var details = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        details.CancelAfter(http.Timeout);
         var result = new List<EngineFact>();
         foreach (var row in Array(rows))
         {
             ct.ThrowIfCancellationRequested();
             EngineFact fact = kind switch
             {
-                EngineResourceKind.Container => Container(row),
+                EngineResourceKind.Container => await ContainerAsync(row, requireCurrent, details.Token, ct),
                 EngineResourceKind.Image => Image(row),
                 EngineResourceKind.Network => new(kind, Text(row, "Name"), Text(row, "Id"), "",
                     Text(row, "Driver"), Text(row, "Scope")),
@@ -399,11 +417,27 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         return new(EngineResourceKind.Image, names.Length == 0 ? id : string.Join(", ", names), id, "");
     }
 
-    private static EngineFact Container(JsonElement row)
+    private static string ContainerName(JsonElement row)
     {
         var names = Array(Field(row, "Names")).Select(Value).Select(n => n.TrimStart('/'))
             .Where(n => !n.Contains('/')).Distinct(StringComparer.Ordinal).ToArray();
-        if (names.Length != 1) throw Invalid();
+        if (names.Length != 1 || string.IsNullOrWhiteSpace(names[0])) throw Invalid();
+        return names[0];
+    }
+
+    private static string ContainerImageId(JsonElement row)
+    {
+        var image = Text(row, "ImageID");
+        if (DockerResourceCatalog.IsFullId(image)) return "sha256:" + image;
+        if (!image.StartsWith("sha256:", StringComparison.Ordinal) || !DockerResourceCatalog.IsFullId(image[7..]))
+            throw Invalid();
+        return image;
+    }
+
+    private async Task<EngineFact> ContainerAsync(JsonElement row, Func<Task>? requireCurrent,
+        CancellationToken detailBudget, CancellationToken ct)
+    {
+        var name = ContainerName(row);
         var labels = Field(row, "Labels");
         if (labels.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null)) throw Invalid();
         string Label(string suffix) => labels.ValueKind == JsonValueKind.Object &&
@@ -423,11 +457,43 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                 _ => throw Invalid()
             }, Text(m, "Destination"), rw.GetBoolean());
         }).ToArray();
-        // Docker Desktop reports null for the port list of a network-disabled container.
-        // No other network mode can infer an empty binding set from a missing observation.
+        EngineFact Fact(IReadOnlyList<EnginePort>? ports) =>
+            new(EngineResourceKind.Container, name, Text(row, "Id"), Text(row, "State"),
+                Mounts: mounts, ImageId: ContainerImageId(row), Ports: ports,
+                Compose: hint is { Project: "", WorkingDirectory: "", OrderedFiles: "", Service: "" } ? null : hint);
+
+        // Desktop also returns null for running containers on a Compose network.
+        // A null list alone cannot establish absence of published or configured ports.
         var bindings = Field(row, "Ports");
-        IEnumerable<JsonElement> portRows = bindings.ValueKind == JsonValueKind.Null &&
-            Text(Field(row, "HostConfig"), "NetworkMode") == "none" ? [] : Array(bindings);
+        if (bindings.ValueKind == JsonValueKind.Null)
+        {
+            var mode = Text(Field(row, "HostConfig"), "NetworkMode");
+            if (mode != "none")
+            {
+                var id = Text(row, "Id");
+                if (!DockerResourceCatalog.IsFullId(id) || Text(row, "State") != "running" ||
+                    string.IsNullOrWhiteSpace(mode) || mode == "host" || mode.StartsWith("container:", StringComparison.Ordinal))
+                    throw Invalid();
+                if (requireCurrent == null)
+                {
+                    // Background probes are authorized for the list alone. A running
+                    // attachment proves this is a populated summary, not an empty port set.
+                    var networks = Field(Field(row, "NetworkSettings"), "Networks");
+                    var attachment = Field(networks, mode);
+                    if (!DockerResourceCatalog.IsFullId(Text(attachment, "NetworkID")) ||
+                        !DockerResourceCatalog.IsFullId(Text(attachment, "EndpointID"))) throw Invalid();
+                    return Fact(null);
+                }
+                await requireCurrent();
+                try
+                {
+                    using var inspect = await GetAsync(endpoint, $"containers/{id}/json", detailBudget);
+                    VerifyEmptyPorts(inspect.RootElement, id, name, mode);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Invalid(); }
+            }
+        }
+        IEnumerable<JsonElement> portRows = bindings.ValueKind == JsonValueKind.Null ? [] : Array(bindings);
         var ports = portRows.Select(port =>
         {
             var target = Field(port, "PrivatePort");
@@ -441,14 +507,22 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             return new EnginePort(Text(port, "Type"), number,
                 port.TryGetProperty("IP", out var address) ? Value(address) : "", published);
         }).ToArray();
-        var image = Text(row, "ImageID");
-        if (image.Length == 64 && image.All(char.IsAsciiHexDigitLower)) image = "sha256:" + image;
-        return new(EngineResourceKind.Container, names[0], Text(row, "Id"), Text(row, "State"),
-            Mounts: mounts, ImageId: image, Ports: ports,
-            Compose: hint is { Project: "", WorkingDirectory: "", OrderedFiles: "", Service: "" } ? null : hint);
+        return Fact(ports);
     }
 
     private static DockerReadException Invalid() => new("docker.invalid_inventory");
+    private static void VerifyEmptyPorts(JsonElement inspect, string id, string name, string mode)
+    {
+        static bool Empty(JsonElement value) => value.ValueKind == JsonValueKind.Object && !value.EnumerateObject().Any();
+        var host = Field(inspect, "HostConfig");
+        var configured = Field(host, "PortBindings");
+        if (Text(inspect, "Id") != id || Text(inspect, "Name") != "/" + name ||
+            Text(Field(inspect, "State"), "Status") != "running" || Text(host, "NetworkMode") != mode ||
+            Field(host, "PublishAllPorts").ValueKind != JsonValueKind.False ||
+            configured.ValueKind != JsonValueKind.Null && !Empty(configured) ||
+            !Empty(Field(Field(inspect, "NetworkSettings"), "Ports"))) throw Invalid();
+    }
+
     private static JsonElement Field(JsonElement row, string key) =>
         row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var field) ? field : throw Invalid();
     private static JsonElement.ArrayEnumerator Array(JsonElement value) =>

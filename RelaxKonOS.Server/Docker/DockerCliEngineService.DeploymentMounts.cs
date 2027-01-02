@@ -8,12 +8,12 @@ public sealed record DockerDeploymentMount(string Name, string Destination, bool
 
 public sealed record DockerDeploymentSecretMount(string Source, string Destination, string[] Names);
 
-public sealed record DockerDeploymentPort(int ContainerPort, int HostPort);
+public sealed record DockerDeploymentPort(int ContainerPort, int? HostPort, string BindAddress, string State);
 
 public sealed partial class DockerCliEngineService
 {
     public async Task<IReadOnlyList<DockerDeploymentMount>> InspectDeploymentMountsAsync(
-        string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort? port, CancellationToken cancellationToken = default)
+        string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort port, CancellationToken cancellationToken = default)
     {
         if (containerId.Length != 64 || !containerId.All(char.IsAsciiHexDigitLower))
             throw new DockerReadException("docker.validation_failed");
@@ -27,14 +27,14 @@ public sealed partial class DockerCliEngineService
 
         try
         {
-            if ((secrets is not null || port is not null) && await SelectedLocalEndpointAsync(cancellationToken) is null)
+            if (await SelectedLocalEndpointAsync(cancellationToken) is null)
                 throw new DockerReadException("docker.connection_failed");
             using var document = JsonDocument.Parse(await Observe(["container", "inspect", containerId, "--format", "{{json .}}"]));
             var root = document.RootElement;
             if (Read(root, "Id") != containerId || !root.TryGetProperty("Mounts", out var mounts)
                 || mounts.ValueKind != JsonValueKind.Array || mounts.GetArrayLength() > (secrets is null ? 8 : 9))
                 throw new DockerReadException("docker.api_incompatible");
-            if (port is not null && !MatchesDeploymentPort(root, port))
+            if (!MatchesDeploymentPort(root, port))
                 throw new DockerReadException("docker.api_incompatible");
             var observations = new List<DockerDeploymentMount>();
             var verifiedBind = false;
@@ -65,17 +65,43 @@ public sealed partial class DockerCliEngineService
 
     internal static bool MatchesDeploymentPort(JsonElement root, DockerDeploymentPort expected)
     {
-        // Only a live, local, exclusively loopback-published TCP binding can back a recovered route.
-        bool Matches(JsonElement bindings)
+        var config = Object(root, "HostConfig");
+        var network = Object(root, "NetworkSettings");
+        if (expected.State is not ("running" or "created" or "exited") ||
+            Read(Object(root, "State"), "Status") != expected.State ||
+            !ApplicationDeployments.ApplicationDeploymentValidation.IsValidPort(expected.ContainerPort) ||
+            expected.HostPort is < 1 or > 65535 ||
+            !ApplicationDeployments.ApplicationDeploymentValidation.IsValidBindAddress(expected.BindAddress) ||
+            config.ValueKind != JsonValueKind.Object || network.ValueKind != JsonValueKind.Object ||
+            !config.TryGetProperty("PublishAllPorts", out var all) || all.ValueKind != JsonValueKind.False ||
+            Read(config, "NetworkMode") is "" or "host" ||
+            !config.TryGetProperty("PortBindings", out var configured) ||
+            !network.TryGetProperty("Ports", out var live)) return false;
+
+        // Image EXPOSE entries without a host publication appear as null. Stopped
+        // containers retain configured bindings but must have no live publications.
+        bool Matches(JsonElement bindings, bool published)
         {
-            if (bindings.ValueKind != JsonValueKind.Object ||
-                !bindings.TryGetProperty($"{expected.ContainerPort}/tcp", out var rows) ||
-                rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() != 1) return false;
-            return Read(rows[0], "HostIp") == "127.0.0.1"
-                && Read(rows[0], "HostPort") == expected.HostPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (bindings.ValueKind == JsonValueKind.Null) return !published;
+            if (bindings.ValueKind != JsonValueKind.Object) return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var matched = false;
+            foreach (var property in bindings.EnumerateObject())
+            {
+                if (!seen.Add(property.Name)) return false;
+                var rows = property.Value;
+                if (rows.ValueKind == JsonValueKind.Null) continue;
+                if (!published || property.Name != $"{expected.ContainerPort}/tcp" ||
+                    rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() != 1 ||
+                    Read(rows[0], "HostIp") != expected.BindAddress ||
+                    Read(rows[0], "HostPort") != expected.HostPort?.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    return false;
+                matched = true;
+            }
+            return matched == published;
         }
-        return Matches(Object(Object(root, "HostConfig"), "PortBindings"))
-            && Matches(Object(Object(root, "NetworkSettings"), "Ports"));
+        return Matches(configured, expected.HostPort.HasValue) &&
+            Matches(live, expected.HostPort.HasValue && expected.State == "running");
     }
 
     internal static void VerifySecretMount(JsonElement mount, JsonElement config, DockerDeploymentSecretMount expected)

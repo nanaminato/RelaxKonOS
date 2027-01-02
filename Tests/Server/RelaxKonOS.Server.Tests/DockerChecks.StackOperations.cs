@@ -226,13 +226,13 @@ internal static async Task VerifyStackOperationsAsync(string root)
 
     // Nothing is admitted before startup reconciliation has finished: an operation that is accepted
     // and then never run is worse than a refusal.
-    var notReady = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey)),
+    var notReady = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("shop", shopYaml), actor, deployKey)),
         "An operation was admitted before the coordinator was ready.");
     TestAssert.Assert(notReady.ProblemCode == DockerStackProblem.StoreUnavailable,
         "A coordinator that had not reconciled yet did not refuse the submission.");
 
     // An approval is bound to one exact document.
-    var edited = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(
+    var edited = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(static () => Task.FromResult(true),
         new DockerStackDeployRequest(new DockerStackDefinitionDto("shop", shopYaml),
             DockerStackValidation.DefinitionVersion("shop", shopYaml + "  # edited\n")), actor, Guid.NewGuid().ToString("N"))),
         "A deployment whose source changed after the preview was accepted.");
@@ -241,17 +241,31 @@ internal static async Task VerifyStackOperationsAsync(string root)
 
     // The import subset is enforced before anything is recorded, and nothing is silently rewritten.
     const string buildYaml = "services:\n  web:\n    build: .\n";
-    var unsupported = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(Deploy("shop", buildYaml), actor, Guid.NewGuid().ToString("N"))),
+    var unsupported = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("shop", buildYaml), actor, Guid.NewGuid().ToString("N"))),
         "An unsupported Compose document was queued.");
     TestAssert.Assert(unsupported.ProblemCode == DockerStackProblem.FeatureUnsupported,
         "An unsupported Compose feature was not refused with the shared feature code.");
 
     await coordinator.StartAsync(CancellationToken.None);
 
+    foreach (var action in new Func<Task>[]
+    {
+        () => coordinator.DeployAsync(static () => Task.FromResult(false), Deploy("shop", shopYaml), actor, deployKey),
+        () => coordinator.ApplyActionAsync(static () => Task.FromResult(false), "shop", DockerStackOperationKind.Stop,
+            new string('A', 64), true, actor, deployKey)
+    })
+    {
+        try { await action(); throw new Exception("Revoked Compose operation was accepted."); }
+        catch (UnauthorizedAccessException) { }
+        TestAssert.Assert(coordinator.GetByRequest(actor, deployKey) == null && coordinator.GetActive("shop") == null &&
+            compose.DeployCalls == 0, "Revoked Compose operation acquired a receipt or dispatched.");
+    }
+    Console.WriteLine("PASS Compose deploy and project stop denied after work admission without durable receipt.");
+
     // A mutation without a usable idempotency key can never be replayed, so it is refused outright.
     foreach (var badKey in new[] { string.Empty, "   ", new string('k', 129), "key\nwith-newline" })
     {
-        var missingKey = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, badKey)),
+        var missingKey = await CaptureStackFailureAsync(async () => (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("shop", shopYaml), actor, badKey)),
             "A submission without a usable idempotency key was admitted.");
         TestAssert.Assert(missingKey.ProblemCode == DockerStackProblem.IdempotencyRequired,
             "A missing or malformed idempotency key did not report the idempotency requirement.");
@@ -262,13 +276,13 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.NextResult = new DockerStackMutationResult(true, string.Empty, ["Container shop-web-1 Started"]);
     using (LocalEngineWrites.TryBuild() ?? throw new Exception("Unexpected Docker work"))
     {
-        var busy = await CaptureStackFailureAsync(() => coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey),
+        var busy = await CaptureStackFailureAsync(() => coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("shop", shopYaml), actor, deployKey),
             "Compose accepted a deployment during a Git build.");
         TestAssert.Assert(busy.ProblemCode == DockerStackProblem.OperationConflict &&
             coordinator.GetByRequest(actor, deployKey) == null && compose.DeployCalls == 0,
             "Refused Compose deployment created a receipt or dispatched.");
     }
-    var submitted = (await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey));
+    var submitted = (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("shop", shopYaml), actor, deployKey));
     TestAssert.Assert(submitted.State == DockerStackOperationState.Queued && submitted.Stage == DockerStackOperationStage.Queued,
         "A submitted deployment was not answered with its queued record.");
     var deployed = await AwaitTerminalOperationAsync(coordinator, submitted.OperationId);
@@ -279,14 +293,14 @@ internal static async Task VerifyStackOperationsAsync(string root)
 
     DockerStackOperationDto replayedDeployment;
     using (LocalEngineWrites.TryBuild() ?? throw new Exception("Compose lease leaked"))
-        replayedDeployment = await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey);
+        replayedDeployment = await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("shop", shopYaml), actor, deployKey);
     Console.WriteLine("PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build");
     TestAssert.Assert(replayedDeployment.OperationId == submitted.OperationId,
         "Replaying an idempotency key started a second deployment of the same project.");
 
     var previousDispatches = compose.DeployCalls;
     var staleDraft = Deploy("drift", shopYaml);
-    var refused = await coordinator.DeployAsync(staleDraft with
+    var refused = await coordinator.DeployAsync(static () => Task.FromResult(true), staleDraft with
     {
         DefinitionVersion = DockerStackValidation.DraftVersion("drift", shopYaml, new string('B', 64))
     }, actor, Guid.NewGuid().ToString("N"));
@@ -337,7 +351,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.Observed = [RunningService("web"), StoppedService("cache")];
     compose.NextResult = new DockerStackMutationResult(true, string.Empty, ["cache failed to start"]);
     var partial = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.DeployAsync(Deploy("portal", portalYaml), actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("portal", portalYaml), actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(partial.State == DockerStackOperationState.PartialFailed
         && partial.ProblemCode == DockerStackProblem.PartialFailure
         && partial.RecoveryProblemCode is null
@@ -351,7 +365,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.Observed = [];
     compose.NextResult = new DockerStackMutationResult(false, DockerStackProblem.ComposeFailed, ["no such image"]);
     var broken = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.DeployAsync(Deploy("broken", brokenYaml), actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("broken", brokenYaml), actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(broken.State == DockerStackOperationState.Failed
         && broken.ProblemCode == DockerStackProblem.ComposeFailed && broken.RecoveryProblemCode is null
         && broken.Services.Count == 0,
@@ -359,7 +373,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
 
     compose.Observed = [RunningService("web")];
     var halfApplied = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.DeployAsync(Deploy("half", brokenYaml), actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("half", brokenYaml), actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(halfApplied.State == DockerStackOperationState.PartialFailed
         && halfApplied.ProblemCode == DockerStackProblem.ComposeFailed
         && halfApplied.RecoveryProblemCode == DockerStackProblem.PartialFailure,
@@ -367,7 +381,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
 
     // Removing a project needs an explicit confirmation, and the flag is part of the request identity.
     var unconfirmedDelete = await CaptureStackFailureAsync(async () =>
-        (await coordinator.ApplyActionAsync("shop", DockerStackOperationKind.Delete, new string('A', 64), confirmed: false, actor, Guid.NewGuid().ToString("N"))),
+        (await coordinator.ApplyActionAsync(static () => Task.FromResult(true), "shop", DockerStackOperationKind.Delete, new string('A', 64), confirmed: false, actor, Guid.NewGuid().ToString("N"))),
         "A project removal without confirmation was queued.");
     TestAssert.Assert(unconfirmedDelete.ProblemCode == DockerStackProblem.ConfirmationRequired,
         "An unconfirmed project removal did not report the confirmation requirement.");
@@ -375,7 +389,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.Observed = [];
     compose.NextResult = new DockerStackMutationResult(true, string.Empty, ["removed"]);
     var removed = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.ApplyActionAsync("shop", DockerStackOperationKind.Delete, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.ApplyActionAsync(static () => Task.FromResult(true), "shop", DockerStackOperationKind.Delete, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(removed.State == DockerStackOperationState.Succeeded && removed.Kind == DockerStackOperationKind.Delete
         && compose.AppliedActions.Contains(DockerStackOperationKind.Delete),
         "A confirmed project removal was not executed, or was not classified as a success.");
@@ -384,14 +398,14 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.Observed = [RunningService("web"), StoppedService("db")];
     compose.NextResult = new DockerStackMutationResult(true, string.Empty, ["stopped"]);
     var stoppedLoudly = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.ApplyActionAsync("legacy", DockerStackOperationKind.Stop, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.ApplyActionAsync(static () => Task.FromResult(true), "legacy", DockerStackOperationKind.Stop, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(stoppedLoudly.State == DockerStackOperationState.PartialFailed
         && stoppedLoudly.ProblemCode == DockerStackProblem.PartialFailure && stoppedLoudly.RecoveryProblemCode is null,
         "A stop that left a service running was reported as a success.");
 
     compose.Observed = [StoppedService("web")];
     var stoppedQuietly = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.ApplyActionAsync("legacy", DockerStackOperationKind.Stop, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.ApplyActionAsync(static () => Task.FromResult(true), "legacy", DockerStackOperationKind.Stop, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(stoppedQuietly.State == DockerStackOperationState.Succeeded,
         "A stop that left nothing running was not reported as a success.");
     await events.WaitForAsync(stoppedQuietly.OperationId);
@@ -434,7 +448,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.PreviewServices = ["web"];
     compose.Observed = [StoppedService("web")];
     compose.BlockOnDeploy = true;
-    var cancellable = (await coordinator.DeployAsync(Deploy("cancelme", cancelYaml), actor, Guid.NewGuid().ToString("N")));
+    var cancellable = (await coordinator.DeployAsync(static () => Task.FromResult(true), Deploy("cancelme", cancelYaml), actor, Guid.NewGuid().ToString("N")));
     await AwaitRunningOperationAsync(coordinator, cancellable.OperationId);
     var cancellation = coordinator.Cancel(cancellable.OperationId, Guid.NewGuid().ToString("N"));
     TestAssert.Assert(!cancellation.Cancellable && DockerStackOperationStore.Active(cancellation),
@@ -452,7 +466,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     // Losing the first observation must retain the original live work and prohibit another mutation.
     compose.ObservationUnavailable = true;
     var priorActions = compose.AppliedActions.Count;
-    var liveRecovery = await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-live");
+    var liveRecovery = await coordinator.ApplyActionAsync(static () => Task.FromResult(true), "observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-live");
     using (var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
     {
         while (coordinator.Get(liveRecovery.OperationId) is not { State: DockerStackOperationState.Running,
@@ -460,9 +474,9 @@ internal static async Task VerifyStackOperationsAsync(string root)
             await Task.Delay(10, budget.Token);
     }
     TestAssert.Assert(coordinator.HasResponsibility
-        && (await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-live")).OperationId == liveRecovery.OperationId,
+        && (await coordinator.ApplyActionAsync(static () => Task.FromResult(true), "observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-live")).OperationId == liveRecovery.OperationId,
         "A live observation outage lost the original receipt or work lease.");
-    var liveConflict = await CaptureStackFailureAsync(() => coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-conflict"),
+    var liveConflict = await CaptureStackFailureAsync(() => coordinator.ApplyActionAsync(static () => Task.FromResult(true), "observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-conflict"),
         "A new operation was admitted before the original observation finished.");
     TestAssert.Assert(liveConflict.ProblemCode == DockerStackProblem.OperationConflict, "An observation outage removed project exclusion.");
     compose.ObservationUnavailable = false;
@@ -471,7 +485,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
         && compose.AppliedActions.Count == priorActions + 1, "Live recovery must observe the original operation without a second mutation.");
 
     var observing = compose.HoldNextObservation();
-    var cancelledDuringObservation = await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-cancel-observation");
+    var cancelledDuringObservation = await coordinator.ApplyActionAsync(static () => Task.FromResult(true), "observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-cancel-observation");
     await observing.WaitAsync(TimeSpan.FromSeconds(10));
     compose.ObservationUnavailable = true;
     var acknowledgement = coordinator.Cancel(cancelledDuringObservation.OperationId, "key-cancel-ack");
@@ -511,9 +525,9 @@ internal static async Task VerifyStackOperationsAsync(string root)
 
     TestAssert.Assert(recoveryCoordinator.HasResponsibility
         && recoveryStore.Get(interrupted.OperationId)?.Operation.State == DockerStackOperationState.Running
-        && (await recoveryCoordinator.DeployAsync(originalRequest, actor, "key-r1")).OperationId == interrupted.OperationId,
+        && (await recoveryCoordinator.DeployAsync(static () => Task.FromResult(true), originalRequest, actor, "key-r1")).OperationId == interrupted.OperationId,
         "An unavailable Engine must preserve the original active receipt and recovery work lease.");
-    var recoveryConflict = await CaptureStackFailureAsync(() => recoveryCoordinator.DeployAsync(originalRequest, actor, "key-r3"),
+    var recoveryConflict = await CaptureStackFailureAsync(() => recoveryCoordinator.DeployAsync(static () => Task.FromResult(true), originalRequest, actor, "key-r3"),
         "A new operation was admitted for a project with an unobserved outcome.");
     TestAssert.Assert(recoveryConflict.ProblemCode == DockerStackProblem.OperationConflict,
         "Startup reconciliation did not protect the affected project during an outage.");

@@ -159,17 +159,18 @@ class MobileRecoveryHttpTest {
         }
     }
 
-    @Test fun `retained data reinstall submits only revision and confirmation with original key`() = runTest {
+    @Test fun `retained data reinstall submits reviewed version revision and confirmation with original key`() = runTest {
         serve("""{"operationId":"$operationId","applicationId":"$targetId","kind":"reinstall","state":"queued","stage":"queued",
             "progress":null,"problemCode":null,"recoveryProblemCode":null,"createdAt":"2026-11-11T00:00:00Z","cancellable":true}""") { url, requests ->
-            val result = api.reinstallCatalogApplication(url, "token", targetId, operationId, "original-key")
+            val result = api.reinstallCatalogApplication(url, "token", targetId, operationId, "2026-10-01T00:00:00.1234567Z", "original-key")
             assertEquals("reinstall", (result as ApiResult.Success).value.kind)
             val request = requests.single()
             assertEquals("POST", request.method)
             assertEquals("/api/v1.0/application-deployments/applications/$targetId/catalog-reinstall", request.route)
             assertEquals("original-key", request.key)
             val body = JSONObject(request.body)
-            assertEquals(setOf("revisionId", "confirmed"), body.keys().asSequence().toSet())
+            assertEquals(setOf("revisionId", "expectedUpdatedAt", "confirmed"), body.keys().asSequence().toSet())
+            assertEquals("2026-10-01T00:00:00.1234567Z", body.getString("expectedUpdatedAt"))
             assertEquals(operationId, body.getString("revisionId"))
             assertTrue(body.getBoolean("confirmed"))
         }

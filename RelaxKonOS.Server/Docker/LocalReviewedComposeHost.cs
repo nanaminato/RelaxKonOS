@@ -20,7 +20,7 @@ internal sealed class LocalReviewedComposeHost(IComposePublisher publisher, Time
 
     public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation,
         VerifiedComposeCandidate candidate,
-        Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> canObserve, Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
     {
         if (operation == Guid.Empty) throw Conflict();
         var retained = candidate.Impacts.Where(i => i.Change == "retain_orphan")
@@ -53,7 +53,8 @@ internal sealed class LocalReviewedComposeHost(IComposePublisher publisher, Time
             var reader = open(grant);
             using var cleanup = reader as IDisposable;
             IReadOnlyList<EngineFact>? facts = null;
-            var snapshot = await new DockerEngineObservation(reader, clock).ObserveAsync(grant, token, rows => facts = rows);
+            var snapshot = await new DockerEngineObservation(reader, clock).ObserveAsync(grant, token, rows => facts = rows,
+                checkBaseline ? canObserve : null);
             var inventory = DockerComposeSources.InventoryDigest(snapshot);
             if (facts == null || inventory == null || checkBaseline && inventory != candidate.Inventory)
                 throw Conflict();

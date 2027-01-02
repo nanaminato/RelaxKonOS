@@ -7,13 +7,13 @@ namespace RelaxKonOS.Server.Docker;
 internal interface IReviewedComposeHost
 {
     Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
-        Func<CancellationToken, Task> beginDispatch, CancellationToken ct);
+        Func<CancellationToken, Task<bool>> canObserve, Func<CancellationToken, Task> beginDispatch, CancellationToken ct);
     IDockerInventoryReader OpenInventory(DockerReadGrant grant);
 }
 
 internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal, DockerComposeSources sources,
     IComposePreviewRenderer renderer, IReviewedComposeHost host, TimeProvider clock,
-    Func<DockerReadGrant, CancellationToken, Task<bool>> canExecute)
+    Func<DockerReadGrant, CancellationToken, Task<bool>> canExecute, Func<CancellationToken, Task<bool>> canObserve)
 {
     internal async Task<ComposeReceipt> ApplyAsync(DockerReadGrant grant, Guid id, ComposeDeployIntent intent, CancellationToken ct)
     {
@@ -57,6 +57,18 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
             throw;
         }
 
+        // Staging runs on the worker budget. The request still owns the baseline,
+        // but must never cancel the independent readback after Dispatching.
+        async Task<bool> CheckBaselineAsync(CancellationToken token)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (current.ExpiresAt <= clock.GetUtcNow()) throw new DockerReadException("docker.source_conflict");
+            var allowed = await canObserve(token);
+            ct.ThrowIfCancellationRequested();
+            if (current.ExpiresAt <= clock.GetUtcNow()) throw new DockerReadException("docker.source_conflict");
+            return allowed;
+        }
+
         // Staging and final inventory checks remain Prepared. Only this durable transition permits up.
         async Task BeginDispatch(CancellationToken token)
         {
@@ -72,10 +84,10 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         try
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            var completion = await host.DispatchAsync(grant, id, current, BeginDispatch, budget.Token);
+            var completion = await host.DispatchAsync(grant, id, current, CheckBaselineAsync, BeginDispatch, budget.Token);
             if (entry.Phase != ComposePhase.Dispatching) throw new DockerReadException("docker.source_conflict");
             entry = await journal.RecordCompletionAsync(grant, entry, completion, CancellationToken.None);
-            if (await ComposeReadback.VerifyAsync(host.OpenInventory, grant, entry, budget.Token)) phase = ComposePhase.Verified;
+            if (await ComposeReadback.VerifyAsync(host.OpenInventory, grant, entry, null, budget.Token)) phase = ComposePhase.Verified;
         }
         catch when (entry.Phase == ComposePhase.Prepared)
         {
@@ -105,13 +117,13 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         var entry = await journal.FindAsync(grant, id, null, ct);
         await AuthorizeAsync(grant, ct);
         if (entry == null || !entry.Pending) return entry?.Receipt;
-        return await ReconcilePendingAsync(journal, host.OpenInventory, grant, entry, token => canExecute(grant, token), ct);
+        return await ReconcilePendingAsync(journal, host.OpenInventory, grant, entry, token => canExecute(grant, token), canObserve, ct);
     }
 
     // Receipt recovery deliberately has no source reader, renderer or elevation dependency.
     internal static async Task<ComposeReceipt?> ReconcilePendingAsync(ComposeDeploymentJournal journal,
         Func<DockerReadGrant, IDockerInventoryReader> openInventory, DockerReadGrant grant, ComposeEntry prior,
-        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> current, Func<CancellationToken, Task<bool>> canObserve, CancellationToken ct)
     {
         var id = prior.Id;
         // The OS may still be releasing a dead worker's handles at the first recovery probe.
@@ -124,7 +136,7 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         if (entry == null || !entry.Pending) return entry?.Receipt;
         if (entry.Phase == ComposePhase.Prepared)
             return (await journal.AdvanceAsync(entry, ComposePhase.NotDispatched, ct)).Receipt;
-        var verified = await ComposeReadback.VerifyAsync(openInventory, grant, entry, ct);
+        var verified = await ComposeReadback.VerifyAsync(openInventory, grant, entry, canObserve, ct);
         if (!await current(ct)) throw new UnauthorizedAccessException();
         var phase = verified ? ComposePhase.Verified : ComposePhase.Unconfirmed;
         return phase == entry.Phase ? entry.Receipt : (await journal.AdvanceAsync(entry, phase, ct)).Receipt;

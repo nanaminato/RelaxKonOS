@@ -72,6 +72,11 @@ internal static class DockerInventoryHttpChecks
         var calls = 0;
         var catalogCalls = 0;
         var revokeAt = 0;
+        int revokeAfterRead = 0, nativeReads = 0;
+        void OnRead()
+        {
+            if (++nativeReads == revokeAfterRead) revoke();
+        }
         async Task<DockerReadGrant?> Authorize(ObservationScope scope, CancellationToken ct)
         {
             if (!selected) return null;
@@ -81,14 +86,14 @@ internal static class DockerInventoryHttpChecks
             if (revokeAt > 0 && --revokeAt == 0) revoke();
             return grant;
         }
-        app.MapDockerInventory(Authorize, async (grant, ct) =>
+        app.MapDockerInventory(Authorize, async (grant, current, ct) =>
         {
             calls++;
-            var result = await new DockerEngineObservation(new Reader(partial), TimeProvider.System).ObserveAsync(grant, ct);
+            var result = await new DockerEngineObservation(new Reader(partial, OnRead), TimeProvider.System).ObserveAsync(grant, ct, null, current);
             if (rotate) generation = Guid.NewGuid();
             return result;
         });
-        app.MapDockerCatalog(Authorize, async (grant, ct) =>
+        app.MapDockerCatalog(Authorize, async (grant, current, ct) =>
         {
             catalogCalls++;
             var rows = new LocalDockerInventoryReader.CatalogRows();
@@ -96,13 +101,14 @@ internal static class DockerInventoryHttpChecks
             rows.Add(new(EngineResourceKind.Container, "app", new string('a', 64), "running"), container.RootElement);
             using var image = JsonDocument.Parse("""{"Size":100,"Created":1,"RepoTags":["registry:5000/demo:v1","registry:5000/demo:v2"]}""");
             rows.Add(new(EngineResourceKind.Image, "demo", "sha256:" + new string('b', 64), ""), image.RootElement);
-            var snapshot = await new DockerEngineObservation(new Reader(partial), clock).ObserveAsync(grant, ct);
+            var snapshot = await new DockerEngineObservation(new Reader(partial, OnRead), clock).ObserveAsync(grant, ct, null, current);
             if (rotate) generation = Guid.NewGuid();
             return rows.Complete(snapshot);
         });
+        Action? duringSourceRead = null;
         app.MapDockerSourceReview((scope, _) => Task.FromResult<DockerReadGrant?>(
-            new(scope, generation, "local", "engine")), (grant, ct) =>
-            new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
+            new(scope, generation, "local", "engine")), (grant, current, ct) =>
+            new DockerEngineObservation(new Reader(false, duringSourceRead), clock).ObserveAsync(grant, ct, null, current));
         var revokeEngineAt = 0;
         app.MapDockerEngineChanges(async (scope, _) =>
         {
@@ -113,8 +119,8 @@ internal static class DockerInventoryHttpChecks
         });
         var receiptEngine = "engine";
         app.MapReviewedCompose((scope, _) => Task.FromResult<DockerReadGrant?>(
-            new(scope, generation, "local", receiptEngine)), (grant, ct) =>
-            new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
+            new(scope, generation, "local", receiptEngine)), (grant, current, ct) =>
+            new DockerEngineObservation(new Reader(false, duringSourceRead), clock).ObserveAsync(grant, ct, null, current));
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         async Task<HttpResponseMessage> Read(string? role, string route = DockerApiRoutes.Inventory)
@@ -228,6 +234,12 @@ internal static class DockerInventoryHttpChecks
             using var traversal = await Post(DockerApiRoutes.ComposeSource, select with
                 { Selection = select.Selection with { Files = ["../outside"] } }, HttpStatusCode.BadRequest);
             TestAssert.Assert(files.Calls == 0, "Rejected source request read files");
+            var sourceReads = 0;
+            duringSourceRead = () => { if (++sourceReads == 2) revoke(); };
+            using var lostSession = await Post(DockerApiRoutes.ComposeSource, select, HttpStatusCode.Forbidden);
+            TestAssert.Assert(sourceReads == 2 && files.Calls == 0, "Compose source continued after revocation.");
+            duringSourceRead = null;
+            refresh();
             using var accepted = await Post(DockerApiRoutes.ComposeSource, select, HttpStatusCode.OK);
             var reference = (await accepted.Content.ReadFromJsonAsync<ComposeSourceReference>(RelaxKonOsJsonOptions.Default))!;
             var review = new ReviewComposeSource(target, reference.SourceRef);
@@ -256,6 +268,16 @@ internal static class DockerInventoryHttpChecks
             TestAssert.Assert(unknown.StatusCode == HttpStatusCode.NotFound && deniedQuery.StatusCode == HttpStatusCode.Forbidden &&
                 (await deniedGrant.Content.ReadAsStringAsync()).Contains("elevation-required") && files.Calls == 3 &&
                 fixture.Writes == 0, "Compose operation crossed authority boundary");
+            fixture.Target = apply.ElevationTarget();
+            sourceReads = 0;
+            duringSourceRead = () => { if (++sourceReads == 3) fixture.Target = null; };
+            using var lostElevation = await Post(route, apply, HttpStatusCode.Forbidden);
+            using var absent = await Query("controller");
+            TestAssert.Assert(sourceReads == 3 && files.Calls == 3 && renderer.Calls == 1 &&
+                absent.StatusCode == HttpStatusCode.NotFound && fixture.Writes == 0,
+                "Compose revalidation crossed elevation loss.");
+            Console.WriteLine("PASS Compose source session and apply elevation revoked mid-inventory, no file read, render, reservation or dispatch.");
+            duringSourceRead = null;
             fixture.Target = apply.ElevationTarget();
             using (LocalEngineWrites.TryBuild() ?? throw new Exception("Leaked Docker change"))
             {
@@ -299,6 +321,18 @@ internal static class DockerInventoryHttpChecks
             TestAssert.Assert(await drifted.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt,
                 "Changed volume was accepted during recovery");
             fixture.Inventory.Drift = "";
+            for (var boundary = 1; boundary <= 3; boundary++)
+            {
+                var readCount = 0;
+                fixture.Inventory.OnRead = () => { if (++readCount == boundary) revoke(); };
+                using var interruptedQuery = await Query("controller");
+                TestAssert.Assert(interruptedQuery.StatusCode == HttpStatusCode.Forbidden && readCount == boundary &&
+                    (await interruptedQuery.Content.ReadAsByteArrayAsync()).Length == 0 && fixture.Writes == 1,
+                    "Compose receipt query continued after revocation.");
+                refresh();
+            }
+            fixture.Inventory.OnRead = null;
+            Console.WriteLine("PASS Compose receipt HTTP stopped at each of three reads, empty 403, no redispatch.");
             fixture.OnReadback = () => generation = Guid.NewGuid();
             using var switched = await Query("controller");
             TestAssert.Assert(switched.StatusCode == HttpStatusCode.Forbidden, "Receipt escaped a late connection switch");
@@ -309,7 +343,7 @@ internal static class DockerInventoryHttpChecks
             TestAssert.Assert(replayReceipt == receipt &&
                 recovered?.Phase == ComposePhase.Verified && recovered.OperationId == apply.OperationId &&
                 await terminal.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == recovered &&
-                fixture.Readbacks == 4 &&
+                fixture.Readbacks == 7 &&
                 query.Headers.CacheControl?.NoStore == true && fixture.Writes == 1, "Receipt query redispatched or lost state");
             TestAssert.Assert(renderer.Calls == renders && files.Calls == reads + 1, "Invalid source rendered or expired source read");
             Console.WriteLine("PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.");
@@ -323,6 +357,19 @@ internal static class DockerInventoryHttpChecks
         TestAssert.Assert(stale.StatusCode == HttpStatusCode.Forbidden && calls == 3, "Late Engine response escaped scope");
         Console.WriteLine("PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.");
         rotate = false;
+        foreach (var route in new[] { DockerApiRoutes.Inventory, DockerApiRoutes.Catalog })
+        for (var boundary = 1; boundary <= 6; boundary++)
+        {
+            nativeReads = 0;
+            revokeAfterRead = boundary;
+            using var interrupted = await Read("observer", route);
+            TestAssert.Assert(interrupted.StatusCode == HttpStatusCode.Forbidden && nativeReads == boundary &&
+                (await interrupted.Content.ReadAsByteArrayAsync()).Length == 0,
+                "Docker inventory continued or disclosed data after session revocation.");
+            refresh();
+        }
+        revokeAfterRead = 0;
+        Console.WriteLine("PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.");
         foreach (var route in new[] { DockerApiRoutes.Inventory, DockerApiRoutes.Catalog })
         foreach (var boundary in new[] { 1, 2 })
         {
@@ -358,7 +405,7 @@ internal static class DockerInventoryHttpChecks
             return Inventory;
         }
         public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
-            Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
+            Func<CancellationToken, Task<bool>> canObserve, Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
         {
             await beginDispatch(ct);
             Writes++;
@@ -385,17 +432,25 @@ internal static class DockerInventoryHttpChecks
         }
     }
 
-    private sealed class Reader(bool partial = true) : IDockerInventoryReader
+    private sealed class Reader(bool partial = true, Action? onRead = null) : IDockerInventoryReader
     {
-        public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct) => Task.FromResult("engine");
+        public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct)
+        {
+            onRead?.Invoke();
+            return Task.FromResult("engine");
+        }
 
-        public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<EngineFact>>(kind switch
+        public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind,
+            Func<Task> requireCurrent, CancellationToken ct)
+        {
+            onRead?.Invoke();
+            return Task.FromResult<IReadOnlyList<EngineFact>>(kind switch
             {
                 EngineResourceKind.Container => [new(kind, "api", new string('a', 64), "running", Mounts: [],
                     Compose: new("team", "/private", "private.yml", "api"), ImageId: "sha256:" + new string('b', 64), Ports: [])],
                 EngineResourceKind.Volume when partial => throw new DockerReadException("private"),
                 _ => []
             });
+        }
     }
 }

@@ -1,8 +1,12 @@
 # RelaxKonOS DockerManager 设计
 
+Docker 管理路由在请求开始时固定观察范围。Compose 读取在取得模块租约后、序列化前复核权限。交互式草稿部署和项目操作在取得工作租约后、创建持久回执前再检查控制权，项目操作还要重新验证评审。已受理的工作独立执行。来源卸载授权在检查引擎和文件后重新核对发起会话。见[交接与撤权验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#compose-access-1086)。
+
 统一日志时间线和单项容器日志都要求 Docker 控制权、完整的 64 位小写十六进制容器 ID 和相同的本机引擎授权。编排项目历史只需要读取权，应用部署托管的容器从部署来源查询。见[来源授权与交接验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#timeline-source-access)。
 
 ## 原生清单与 Compose 评审
+
+交互清单和目录读取在同一引擎连接上执行。每次读取引擎身份、容器、镜像、网络、卷之前，以及最后一次身份核对后，均复核请求的 Docker 观察范围。Compose 来源选择、预览和发布前的源文件复读还要求管理权和原文件执行身份，发布复读另核对本次提升授权。权限失效返回 403，停止后续读取，不交付部分清单。该检查不依赖额外的引擎请求，也不取消已派发的独立任务。见[逐次撤权验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-scope-1113)。
 
 桌面端读取清单时，任一并行请求被拒都要撤下已有资源和选择，禁止把拒绝显示为空清单。短暂读取故障保留禁用行，重新读取成功后才允许操作。容器详情、日志、统计、网络和卷详情只接受当前选择对应的回包。镜像、网络和卷删除在评审和确认后都核对选择版本，切回原对象也需重新确认。见[客户端验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-clients-1031)。
 
@@ -10,7 +14,9 @@
 
 容器端口绑定不得重复。发布端口须有可解析的 IP 地址，未发布端口不应携带绑定地址。网络驱动和作用域均须非空。不符合要求的来源不能用于完整目录或确认后台恢复。见[本机实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-grants-1030)。
 
-Docker Desktop 在网络禁用时可能返回 `Ports: null`。只在 `HostConfig.NetworkMode` 明确为 `none` 时按无端口处理。端口字段缺失或其他网络模式返回空值时，清单仍不完整。数据库管理器只使用获得 Docker 读取授权后的完整本机清单，按镜像来源提示容器候选。参见[断网实测与负例](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-observation-1024)。
+Docker Desktop 的端口列表可能为 null。网络明确禁用时可直接确认为空。完整观察与 Compose 回读对仍在运行且未使用主机或其他容器网络的容器，按完整 ID 在同一连接读取容器详情。每次补读前复核交互授权，同一列表共用 15 秒补读期限。ID、名称、运行状态和网络模式必须一致，自动发布须关闭，配置绑定为空，运行时端口映射必须是空对象。字段缺失或证据不符仍拒绝完整结果。补读不向调用方返回环境变量，也不计为列表超时。后台清单和独立列表探测只读原列表，不执行补读。运行中容器的端口列表为 null 时，若网络模式指向列表内同名网络，且网络与端点编号都是完整的 64 位小写十六进制值，可确认列表响应健康。端口仍为未知，不生成资源修订，也不授权变更。见[双容器与来源锁实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-probe-1116)。
+
+数据库管理器仅在具备 Docker 读取权限时读取本机容器清单，并按镜像来源提示候选。它在同一连接上依次请求 info、containers/json?all=1 和 info，逐次复核访问权。该查询不读取容器详情，不推断端口为空，也不会改变全量清单告警的恢复状态。其他容器的端口信息不完整时仍能发现符合条件的数据库。见[混合容器复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-neighbor-1115)。见[来源隔离和实际 SQL 探测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-containers-1103)。参见[断网实测与负例](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-observation-1024)。
 
 参与协作的任一 Core 进程有 Git 构建或取消清理未退出时，评审后的引擎变更和 Compose 发布在创建回执前返回 HTTP 409 `docker.engine_busy`，项目、应用和模板任务在排队前返回已有的操作冲突，目录安装还会在创建应用定义前检查。更新纯偏好可继续，撤销已应用的引擎代理仍需互斥。读取、评审和重取已有回执不占用写入名额。冲突解除后可用原请求重试，服务端仍会复核授权、时效和现场。
 
@@ -55,7 +61,7 @@ Developer 配置将 Docker Manager 列为交互式安装项。用户从应用安
 
 GET 对已结束操作直接返回存档。对未决操作，若派发者仍持有互斥锁，只返回已知阶段。取得锁后重新读取操作并复核授权。未派发的 Prepared 可落为 NotDispatched。已进入派发但缺少完成凭据时保持 Unconfirmed。凭据存在时只通过清单读取接口核对 Engine 和容器完整成员证据，匹配后才记为 Verified。恢复可更新内部回执，不修改 Engine，不读取项目源，不提权。核对期间连接变化会拒绝返回结果。
 
-隔离执行器 LocalReviewedComposeHost 使用评审时固定的 Compose 二进制摘要、按序文件字节、显式环境文件及 profile。仅允许本机 Docker 默认管道或 Unix 套接字。暂存后再次读取完整清单，核对受连接代次约束的资源修订摘要，再核验权限与到期时间。日志从 Prepared 转为 Dispatching 后才允许启动进程。暂存或授权失败记为 NotDispatched，已进入派发但缺少可靠结果时保留未核实状态。
+隔离执行器 LocalReviewedComposeHost 使用评审时固定的 Compose 二进制摘要、按序文件字节、显式环境文件及 profile。仅允许本机 Docker 默认管道或 Unix 套接字。暂存后再次读取完整清单，每次读取前检查请求取消、评审期限、管理权、文件身份和本次提升授权，核对受连接代次约束的资源修订摘要，再核验权限与到期时间。日志从 Prepared 转为 Dispatching 后才允许启动进程。暂存或授权失败记为 NotDispatched，已进入派发但缺少可靠结果时保留未核实状态。
 
 Linux 上执行独立程序的 `up` 也需先取得引擎写入权，再由子命令持有共享锁。握手完成后通过 `/usr/bin/env -i` 只传入隔离工作目录、Docker 端点和禁用隐式环境文件所需的固定变量。独立 Compose 仍按已核对的绝对路径执行。预览和 `ps` 保持独立只读调用。Core 异常退出后，其他共享同一 `/dev/shm` 的 Core 会拒绝新写入，直至持锁描述符关闭。
 
@@ -63,7 +69,7 @@ Linux 上的 [Compose 输入](../../RelaxKonOS.Server/Docker/LinuxComposeInputs.
 
 强制结束 Core 可能留下空的私有工作目录。内存文件不保证禁止操作系统换页，也不保护 Compose 交给引擎的业务参数。Windows 独立 Compose 的 YAML 和显式环境文件由 Core 通过本机命名管道提供。管道禁用远程连接，访问权限只授予当前账号，每次写入前核对正在运行的 Compose 子进程 PID。切换到下一条命令时重新绑定进程。CLI 可重复打开输入，参数中只传管道名。私有工作目录仍需可创建和删除，创建失败时终止执行。管道不保护已交给子进程或引擎的数据。
 
-Windows 已用固定摘要的 Compose 5.5.1 实测配置渲染和派发前强制终止。中断后可能留下空目录，管道名回收可能略晚于进程退出。Windows 真实引擎的 `up`、`ps`、派发中断和两种安装模式仍待验。
+Windows 已用固定摘要的 Compose 5.5.1 实测配置渲染和派发前强制终止。中断后可能留下空目录，管道名回收可能略晚于进程退出。[Windows Desktop 实机验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#compose-dispatch-1114)已验证请求取消后独立完成 up、ps 和替换核对。回执重查在引擎身份、容器、必要的命名卷及补充详情读取前逐次核对管理和读取权限，不要求重新提升或访问源文件。正式服务进程中断和两种安装模式仍待验。
 
 执行参数固定为 `up --detach --no-build --pull never --wait --wait-timeout 120`，要求镜像已在本地，不请求删除孤立容器、卷或网络。成功后在同一工作目录运行 `ps --all --quiet --no-trunc --orphans=true`。只接受完整且不重复的容器 ID，必须与执行端独立读取的项目成员完全一致。保留的孤立成员须与执行前的 ID 和成员摘要一致。操作日志另行读回验证。外部程序仍可能在最后一次观察后修改资源，Engine 端没有跨命令事务。Ubuntu 系统版已在独立项目执行受审发布，并在 Core 重启后查询原回执。外部卷保护和中断后残留清理仍需实测，见[验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
@@ -305,7 +311,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 
 - **偏移/结果的唯一真相是服务端记录**，客户端不从自己的请求推断“部署成功”。
 - **幂等键绑定请求指纹**：`Idempotency-Key` 相同但请求不同（例如换了一份 YAML）返回 `docker.stack_idempotency_conflict`；不会把一次批准套用到另一份文档。桌面客户端在回执未知时为同一项目和定义版本的重试复用键，请求变了就换键。直接收到回执或通过原请求查到对应回执后，后续主动发起的新操作使用新键。核实到排队或运行状态时，编辑器保留草稿并等待再次核实，不允许重复提交。
-- **按原请求核实回执**：`GET /api/v1.0/docker/stack-operations/by-request` 携带原 `Idempotency-Key` 请求头，只查询当前认证操作者的现有账本记录，不创建或重放操作。404 不能证明原请求从未提交：请求可能仍在处理，旧终态记录也可能超过账本保留上限。
+- **按原请求核实回执**：`GET /api/v1.0/docker/stack-operations/by-request` 携带原 `Idempotency-Key` 请求头，按主机、账号、工作区和应用标识共同确定发起者，只查询现有账本，不创建或重放操作。同一范围可换设备和登录会话，不按旧账号单字段回查。项目历史及按操作编号读取仍遵循原有读取策略。404 不能证明原请求从未提交：请求可能仍在处理，旧终态记录也可能超过账本保留上限。
 - **草稿版本**。控制者先调用 `compose/drafts/review`。桌面与手机只提交已显示的 `definitionVersion`，编辑后必须重新评审。这个不透明值绑定项目名、文档、Engine ID、目录、已有源文件与解析结果摘要、容器 ID 及状态、网络和卷集合。缺版本拒绝 428，文档变更拒绝 409。工作线程和执行器复核目标，漂移时回执为 `docker.stack_definition_changed`。同幂等键和请求仍可查询原回执。
 - **项目操作**。桌面和 Android 均先显示当前项目、动作、修订和容器、网络、卷数量。评审绑定会话、项目、动作及修订。修订包含引擎、项目定义与归属、原生成员和容器运行时间。执行前重新观察，原地重启也使旧评审失效。查询既有请求请使用原幂等键，切勿自动重新评审后重发。
 - **归属与清理**。服务端只从自己的项目目录读取 `compose.source.yaml` 和 `compose.resolved.yaml`，核对 `compose.receipt` 和成员配置路径。不得从容器标签读取任意路径的内容。原文件丢失、来源不一致或缺回执的旧项目仍可在清单中观察，拒绝草稿覆盖和项目级操作。删除需明确确认，只用已核验的本地定义执行 `down`。不按标签强删，也不请求清理孤立服务、命名卷和外部网络。文件发布中断导致三份内容不一致时阻断后续修改，需核查实际资源。Engine 与文件系统之间没有跨系统事务。
@@ -325,6 +331,8 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 - 管理器不保存 Docker socket、daemon TLS 私钥、Docker Desktop 账户令牌或明文 `.env` 秘密。
 
 ### 独立删除已下线项目的源文件
+
+第 6 阶段离线清理在最后一次平台预检后重新核对整个项目文件集和目录身份，再检查授权与取消状态，随后标记删除开始。Windows 在同一次引擎检查的两次清点间比对卷返回的元数据、容器与网络标签和容器挂载，任一变化均拒绝。相同名称和完全相同的元数据不能证明卷从未重建。删除按文件执行，开始后仍可能部分失败。见[预检与本机受阻记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#compose-preflight-1107)。
 
 桌面 Docker 编排页允许输入已下线项目的准确名称，评审并单独删除平台为该项目保存的三份文件。项目 `delete` 仅执行 `compose down` 并保留源文件。清空平台不会自动发起 `discard`，也不会替用户移除卷或网络。
 
@@ -458,8 +466,9 @@ Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查
 - 评审必须包含 action 和 stopActivationSocket。只有 stop 要求后者为真。提交原评审和 confirmed=true。CLI 指向非本机端点、实例或会话变化时拒绝。Windows 按当前会话中 Docker Desktop 后端进程及启动时间核对，无法区分会话时拒绝。
 - **Linux init 识别**：控制路径先确认 systemd 运行时存在；没有 systemd 时依次使用固定的 OpenRC、`/etc/init.d/docker` 或 SysV `service docker` 入口。Docker 首次安装仍仅支持文档列出的 Ubuntu + systemd 路径，但已运行的原生 Docker 引擎不应因 init 系统不同而被误报为平台不支持。
 - 后台 API 监测和交互式引擎信息、清单读取共用[提交前的进程复核](RelaxKonOS.EventAlertCenter.md#84-docker)。等待事件库写锁期间服务被替换、原进程退出或请求已取消时，旧采样不能为新进程建立健康基线或改变告警状态。
-- Linux 系统版的原生资源授权读取引擎信息时，会将已核实本机进程的超时和后续成功交给[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。已有成功基线时，15 秒的读取超时产生 `docker.api_timeout`，与服务停机分别计算。调用方取消、没有套接字权限和远程上下文不产生该告警。默认没有后台连接。管理员可设置 `EventAlerts__DockerApiProbeEnabled=true` 并重启对应服务，连续两次确认服务运行后按现有权限探测本机引擎信息。仅启用该项时，探测与授权读取共用引擎信息检查点，不读取资源清单。若第三方恰在最后检查与连接之间停机且保留激活套接字，仍有触发 systemd 激活的风险。
+- 原生资源授权以及交互式观察、目录读取前后核对引擎身份时，会将已核实本机进程的超时和后续成功交给[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。已有成功基线时，15 秒的读取超时产生 `docker.api_timeout`，与服务停机分别计算。调用方取消、没有套接字权限和远程上下文不产生该告警。交互清单需前后身份一致、四类读取完整才可用该批结果恢复引擎信息告警。列表自身超时只影响清单告警。见[身份读取回归](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-info-1112)。默认没有后台连接。管理员可设置 `EventAlerts__DockerApiProbeEnabled=true` 并重启对应服务，连续两次确认服务运行后按现有权限探测本机引擎信息。仅启用该项时，探测与授权读取共用引擎信息检查点，不读取资源清单。若第三方恰在最后检查与连接之间停机且保留激活套接字，仍有触发 systemd 激活的风险。
 - Linux 系统版在相同授权范围内独立记录 `docker.inventory_timeout`。容器、镜像、网络或卷列表的单次读取超过 15 秒时，即使引擎信息仍可用，也会在已有完整清单基线的前提下报告清单超时。只有超时确认后发起的完整四类资源读取才能自动解除。引擎信息和清单均不会因其他并发请求先成功而漏报超时。引擎信息和清单读取先核对 HTTP 状态。错误状态不会因正文停滞被判为超时，成功响应的正文与响应头共用读取期限。HTTP 200 仍需检查观察结果，不完整时不能推断资源已移除。
+- Linux 服务采样与引擎请求分别计时。Helper 两秒内未提供有效样本时，本轮不能确认服务状态或提交依赖这次确认的引擎告警。详见[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。
 - 管理员可在 Linux 系统版另行设置 `EventAlerts__DockerInventoryProbeEnabled=true` 并重启对应服务，以便无人登录时检查四类资源列表。默认关闭。十五种后台探测均可由 `relaxkonos-docker-watch.service` 在 Core 停止后独立执行，修改共用服务环境文件后应重启两者。该项使用执行账户现有本机套接字权限，同一连接前后核对引擎身份。只汇报健康结果，与交互观察共用清单告警。两次身份读取不用于判断 `docker.api_timeout` 是否恢复。启用前请评估完整清单的开销和上述套接字激活风险。见[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。
 - 可单独设置 `EventAlerts__DockerVersionProbeEnabled=true` 监测本机引擎版本请求，默认关闭。Core 和独立监测服务均可执行。版本请求有成功基线后超时产生 `docker.version_timeout`，只有后续有效的版本响应可自动解除。检查不调用 Docker CLI，不记录版本内容，不改变引擎配置。
 - 本机存活检查由 `EventAlerts__DockerPingProbeEnabled=true` 启用，默认关闭。请求为不带版本前缀的 `HEAD /_ping`，只检查响应头，不查询清单。已建立成功基线、进程身份可核实时，15 秒内未收到响应头产生 `docker.ping_timeout`。同一检查再次成功可自动解除。此检查独立运行，不代表某次 Git 构建能够连接或完成。

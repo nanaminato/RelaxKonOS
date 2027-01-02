@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text.Json;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.BackupRecovery;
@@ -18,6 +17,7 @@ public static class BackupRecoveryEndpoints
         var group = app.MapGroup(BackupRecoveryApiRoutes.Root)
             .RequireAuthorization()
             .WithTags("BackupRecovery")
+            .AddEndpointFilter(ObservationRequestAccess.DeploymentFilterAsync)
             .RequireHostFeature(ServerHostFeature.ApplicationDeployments);
         group.MapPost(BackupRecoveryApiRoutes.ExportDeploymentPattern, (Guid applicationId, HttpContext http,
             DeploymentCatalogRecovery recovery, CancellationToken ct) => HandleAsync(async () =>
@@ -47,7 +47,7 @@ public static class BackupRecoveryEndpoints
                     await ApplicationDeploymentEndpoints.RequireControlAsync(http);
                     RequireBinding(http, actor, scope);
                 }
-                var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(),
+                var restored = await mutations.ExecuteAsync(ObservationRequestAccess.For(http).Actor, http.Request.Headers["Idempotency-Key"].ToString(),
                     "rebind", fingerprint, RequireControl, write => recovery.RestoreAsync(applicationId, request.Data, actor, scope, RequireControl, write, ct), ct);
                 await RequireControl();
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
@@ -61,9 +61,13 @@ public static class BackupRecoveryEndpoints
                 var key = http.Request.Headers["Idempotency-Key"].ToString();
                 if (string.IsNullOrWhiteSpace(key) || key.Length > 256)
                     return Problem("backup-recovery.idempotency_key_required", 400);
-                var actor = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")
-                    ?? throw new UnauthorizedAccessException();
-                var manifest = await backups.CreateAsync(applicationId, actor, key, ct);
+                var actor = ObservationRequestAccess.For(http).Actor;
+                async Task RequireControl(CancellationToken token)
+                {
+                    if (!await ObservationRequestAccess.For(http).CurrentAsync(token))
+                        throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
+                }
+                var manifest = await backups.CreateAsync(applicationId, actor, key, RequireControl, ct);
                 return Results.Accepted(BackupRecoveryApiRoutes.Backup(manifest.BackupId), manifest);
             }))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
@@ -73,16 +77,15 @@ public static class BackupRecoveryEndpoints
                 var key = http.Request.Headers["Idempotency-Key"].ToString();
                 if (string.IsNullOrWhiteSpace(key) || key.Length > 256)
                     return Task.FromResult(Problem("backup-recovery.idempotency_key_required", 400));
-                var actor = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")
-                    ?? throw new UnauthorizedAccessException();
+                var actor = ObservationRequestAccess.For(http).Actor;
                 return Task.FromResult(backups.Find(applicationId, actor, key) is { } manifest
                     ? Results.Ok(manifest) : Results.NotFound());
             }))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         group.MapGet(BackupRecoveryApiRoutes.ApplicationBackupsPattern, (Guid applicationId, ApplicationDefinitionBackupService backups) =>
-            Results.Ok(backups.List(applicationId))).RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
+            HandleAsync(() => Task.FromResult(Results.Ok(backups.List(applicationId))))).RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
         group.MapGet(BackupRecoveryApiRoutes.BackupPattern, (Guid backupId, ApplicationDefinitionBackupService backups) =>
-            backups.Get(backupId) is { } manifest ? Results.Ok(manifest) : Results.NotFound())
+            HandleAsync(() => Task.FromResult(backups.Get(backupId) is { } manifest ? Results.Ok(manifest) : Results.NotFound())))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
         group.MapPost(BackupRecoveryApiRoutes.UninstallReviewPattern, (Guid backupId, HttpContext http,
             BackupRecoveryManifestStore manifests, BackupRecoveryObjectStore objects) => HandleAsync(async () =>
@@ -131,13 +134,12 @@ public static class BackupRecoveryEndpoints
                 return Results.Ok(review);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         group.MapPost(BackupRecoveryApiRoutes.RemovalApplyPattern, (Guid backupId, HttpContext http,
-            DefinitionBackupRemovalRequest request, BackupRecoveryManifestStore manifests, BackupRecoveryObjectStore objects,
-            Microsoft.AspNetCore.Authorization.IAuthorizationService authorization) => HandleAsync(async () =>
+            DefinitionBackupRemovalRequest request, BackupRecoveryManifestStore manifests, BackupRecoveryObjectStore objects) => HandleAsync(async () =>
             {
                 http.Response.Headers.CacheControl = "no-store";
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
-                bool Current() => authorization.AuthorizeAsync(http.User, http, ApplicationDeploymentEndpoints.ManagePolicy)
-                    .GetAwaiter().GetResult().Succeeded;
+                bool Current() => ObservationRequestAccess.For(http).CurrentAsync().GetAwaiter().GetResult()
+                    && BusinessRemovalScope.From(http.User) == scope;
                 var receipt = await manifests.ApplyRemovalAsync(backupId, scope, request, objects, Current, http.RequestAborted);
                 await ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 return receipt.CleanupPending
@@ -154,8 +156,14 @@ public static class BackupRecoveryEndpoints
                 await ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 return receipt == null ? Results.NotFound() : Results.Ok(receipt);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
-        group.MapGet(BackupRecoveryApiRoutes.PreflightPattern, async (Guid backupId, ApplicationDefinitionBackupService backups, CancellationToken ct) =>
-            await HandleAsync(async () => Results.Ok(await backups.PreflightAsync(backupId, ct))))
+        group.MapGet(BackupRecoveryApiRoutes.PreflightPattern, (Guid backupId, HttpContext http, ApplicationDefinitionBackupService backups, CancellationToken ct) =>
+            HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (http.Request.QueryString.HasValue) return Results.BadRequest();
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                return Results.Ok(await backups.PreflightAsync(backupId, scope, ct));
+            }))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
         group.MapPost(BackupRecoveryApiRoutes.RestoreDefinitionPattern, async (Guid backupId, RestoreApplicationDefinitionRequest request,
             HttpContext http, ApplicationDefinitionBackupService backups, ApplicationDeploymentDefinitionMutationStore mutations, CancellationToken ct) =>
@@ -163,23 +171,26 @@ public static class BackupRecoveryEndpoints
             {
                 if (string.IsNullOrWhiteSpace(http.Request.Headers["Idempotency-Key"]))
                     return Problem("backup-recovery.idempotency_key_required", 400);
+                if (http.Request.QueryString.HasValue || request.RestoreProof is not { Length: > 0 and <= 4096 })
+                    return Results.BadRequest();
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 if (!request.Confirmed) return Problem(BackupRecoveryProblemCodes.RestoreConfirmationRequired, 400);
-                var actor = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")
-                    ?? throw new UnauthorizedAccessException();
+                var actor = ObservationRequestAccess.For(http).SubjectId.ToString("D");
                 Task RequireControl() => ApplicationDeploymentEndpoints.RequireControlAsync(http);
-                var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(), "restore",
+                var restored = await mutations.ExecuteAsync(ObservationRequestAccess.For(http).Actor, http.Request.Headers["Idempotency-Key"].ToString(), "restore",
                     ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(new { backupId, request })),
-                    RequireControl, write => backups.RestoreDefinitionAsync(backupId, request, actor, RequireControl, write, ct), ct);
+                    RequireControl, write => backups.RestoreDefinitionAsync(backupId, request, scope, actor, RequireControl, write, ct), ct);
                 await RequireControl();
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             }))
-            .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
+            .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
         return app;
     }
 
     private static void RequireBinding(HttpContext http, string actor, BusinessRecovery scope)
     {
-        if ((http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")) != actor ||
+        if (BusinessRemovalScope.From(http.User)?.UserId != Guid.Parse(actor) ||
             !scope.StillBound(http.RequestServices.GetRequiredService<IConfiguration>(),
             http.RequestServices.GetRequiredService<IUserRepository>().FindById(Guid.Parse(actor))))
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
@@ -189,9 +200,8 @@ public static class BackupRecoveryEndpoints
     private static BusinessRecovery OpenScope(HttpContext http, out string actor)
     {
         http.Response.Headers.CacheControl = "no-store";
-        actor = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")
-            ?? throw new UnauthorizedAccessException();
-        if (!Guid.TryParse(actor, out var id)) throw new UnauthorizedAccessException();
+        var id = ObservationRequestAccess.For(http).SubjectId;
+        actor = id.ToString("D");
         return BusinessRecovery.Open(http.RequestServices.GetRequiredService<IConfiguration>(),
             http.RequestServices.GetRequiredService<IUserRepository>().FindById(id))
             ?? throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);

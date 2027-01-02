@@ -762,16 +762,22 @@ internal fun RetainedRemoval(browser: DeploymentBrowser, owner: SessionState.Act
 @Composable
 private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentBrowser, viewModel: DeploymentsViewModel, modifier: Modifier) {
     val ownerKey = DeploymentOwnerKey(state.owner)
-    var actionToConfirm by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentLifecycleAction?>(null) }
-    var rollbackRevision by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentRevision?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
     val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val currentApplication = (state.detail as? ApiResult.Success)?.value?.application
+    var actionToConfirm by remember(ownerKey, state.selectedId, resumed, currentApplication) {
+        mutableStateOf<Pair<DeploymentApplication, DeploymentLifecycleAction>?>(null)
+    }
     var deleteConfirmation by remember(ownerKey, state.selectedId, resumed, currentApplication) {
         mutableStateOf<DeploymentApplication?>(null)
     }
-    var reinstallConfirmation by remember(ownerKey, state.selectedId, resumed) { mutableStateOf<Pair<String, String>?>(null) }
+    var rollbackRevision by remember(ownerKey, state.selectedId, resumed, currentApplication) {
+        mutableStateOf<Pair<DeploymentApplication, DeploymentRevision>?>(null)
+    }
+    var reinstallConfirmation by remember(ownerKey, state.selectedId, resumed, currentApplication) {
+        mutableStateOf<Pair<DeploymentApplication, String>?>(null)
+    }
     var updateTemplate by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentApplication?>(null) }
     var newRevision by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentSnapshot?>(null) }
     var editDefinition by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentApplication?>(null) }
@@ -826,14 +832,14 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
                                             val retained = app.desiredState == "retained"
                                             if (!retained) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                                                 if (app.actualState == "running") {
-                                                    TextButton(onClick = { actionToConfirm = DeploymentLifecycleAction.Stop }, enabled = !state.submitting && !state.controlBlocked) {
+                                                    TextButton(onClick = { actionToConfirm = app to DeploymentLifecycleAction.Stop }, enabled = !state.submitting && !state.controlBlocked) {
                                                         Text(stringResource(R.string.deployment_stop))
                                                     }
-                                                    TextButton(onClick = { actionToConfirm = DeploymentLifecycleAction.Restart }, enabled = !state.submitting && !state.controlBlocked) {
+                                                    TextButton(onClick = { actionToConfirm = app to DeploymentLifecycleAction.Restart }, enabled = !state.submitting && !state.controlBlocked) {
                                                         Text(stringResource(R.string.deployment_restart))
                                                     }
                                                 } else if (app.actualState == "stopped") {
-                                                    TextButton(onClick = { browser.lifecycle(DeploymentLifecycleAction.Start) }, enabled = !state.submitting && !state.controlBlocked) {
+                                                    TextButton(onClick = { browser.lifecycle(app, DeploymentLifecycleAction.Start) }, enabled = !state.submitting && !state.controlBlocked) {
                                                         Text(stringResource(R.string.deployment_start))
                                                     }
                                                 }
@@ -841,7 +847,7 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
                                             val retainedRevision = snapshot.revisions.singleOrNull { it.isCurrent }
                                             if (retained && app.catalogTemplateId != null && retainedRevision != null) {
                                                 TextButton(
-                                                    onClick = { reinstallConfirmation = app.id to retainedRevision.id },
+                                                    onClick = { reinstallConfirmation = app to retainedRevision.id },
                                                     enabled = !state.submitting && !state.controlBlocked && snapshot.activeOperation == null,
                                                 ) { Text(stringResource(R.string.catalog_reinstall)) }
                                                 state.owner?.let { owner ->
@@ -881,7 +887,7 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
                                                 if (revision.isCurrent) {
                                                     Text(stringResource(R.string.deployments_current), color = MaterialTheme.colorScheme.primary)
                                                 } else if (snapshot.application.catalogTemplateId == null) {
-                                                    TextButton(onClick = { rollbackRevision = revision }, enabled = !state.submitting && !state.controlBlocked && snapshot.activeOperation == null) {
+                                                    TextButton(onClick = { rollbackRevision = app to revision }, enabled = !state.submitting && !state.controlBlocked && snapshot.activeOperation == null) {
                                                         Text(stringResource(R.string.deployment_rollback))
                                                     }
                                                 }
@@ -918,26 +924,26 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
     editDefinition?.let { application ->
         state.owner?.let { owner -> DeploymentDefinitionDialog(owner, application, onDismiss = { editDefinition = null }, onSaved = browser::refresh) }
     }
-    actionToConfirm?.let { action ->
+    actionToConfirm?.let { (reviewed, action) ->
         AlertDialog(
             onDismissRequest = { if (!state.submitting) actionToConfirm = null },
             title = { Text(stringResource(R.string.deployments_confirm_title)) },
             text = { Text(stringResource(R.string.deployments_confirm_action, label(action.name))) },
             confirmButton = {
-                TextButton(onClick = { browser.lifecycle(action); actionToConfirm = null }, enabled = !state.submitting && !state.controlBlocked) {
+                TextButton(onClick = { browser.lifecycle(reviewed, action); actionToConfirm = null }, enabled = !state.submitting && !state.controlBlocked) {
                     Text(stringResource(R.string.deployments_confirm))
                 }
             },
             dismissButton = { TextButton(onClick = { actionToConfirm = null }, enabled = !state.submitting) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
-    rollbackRevision?.let { revision ->
+    rollbackRevision?.let { (reviewed, revision) ->
         AlertDialog(
             onDismissRequest = { if (!state.submitting) rollbackRevision = null },
             title = { Text(stringResource(R.string.deployments_rollback_title)) },
             text = { Text(stringResource(R.string.deployments_rollback_note, revision.number)) },
             confirmButton = {
-                TextButton(onClick = { browser.rollback(revision); rollbackRevision = null }, enabled = !state.submitting && !state.controlBlocked) {
+                TextButton(onClick = { browser.rollback(reviewed, revision); rollbackRevision = null }, enabled = !state.submitting && !state.controlBlocked) {
                     Text(stringResource(R.string.deployment_rollback))
                 }
             },
@@ -945,7 +951,7 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
         )
     }
     val reinstallOwner = state.owner
-    if (resumed && reinstallOwner != null) reinstallConfirmation?.let { (applicationId, revisionId) ->
+    if (resumed && reinstallOwner != null) reinstallConfirmation?.let { (reviewed, revisionId) ->
         AlertDialog(
             onDismissRequest = { reinstallConfirmation = null },
             title = { Text(stringResource(R.string.catalog_reinstall)) },
@@ -954,7 +960,7 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
                 TextButton(onClick = {
                     reinstallConfirmation = null
                     if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-                        browser.reinstallCatalog(reinstallOwner, applicationId, revisionId)
+                        browser.reinstallCatalog(reinstallOwner, reviewed, revisionId)
                 }, enabled = !state.submitting && !state.controlBlocked) { Text(stringResource(R.string.deployments_confirm)) }
             },
             dismissButton = { TextButton(onClick = { reinstallConfirmation = null }) { Text(stringResource(R.string.common_cancel)) } },
@@ -1193,7 +1199,11 @@ private fun OperationCard(operation: DeploymentOperation, title: String, onCance
         Text(stringResource(R.string.deployments_stage, label(operation.stage)))
         Text(stringResource(R.string.deployments_operation_id, operation.operationId), style = MaterialTheme.typography.bodySmall)
         operation.problemCode?.let { Text(deploymentProblem(it).text(), color = MaterialTheme.colorScheme.error) }
-        if (operation.recoveryProblemCode != null) Text(stringResource(R.string.deployments_recovery), color = MaterialTheme.colorScheme.error)
+        operation.recoveryProblemCode?.let { code ->
+            val message = deploymentRecoveryLabel(code)
+            Text(stringResource(message), color = if (message == R.string.deployments_restored)
+                MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+        }
         onCancel?.let { TextButton(onClick = it) { Text(stringResource(R.string.common_cancel)) } }
     }
 }

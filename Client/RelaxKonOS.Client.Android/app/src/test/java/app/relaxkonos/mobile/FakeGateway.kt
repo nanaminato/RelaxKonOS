@@ -605,12 +605,16 @@ class FakeGateway : RelaxKonGateway {
     var onDeploymentRuntime: (suspend (String, String) -> ApiResult<DeploymentRuntime>)? = null
     var onDeploymentTemplates: (suspend (String, String) -> ApiResult<List<DeploymentTemplate>>)? = null
     var onDeploymentLogs: (suspend (String, String, String, Int) -> ApiResult<DeploymentLog>)? = null
-    var onRollbackDeployment: (suspend (String, String, String, String, String) -> ApiResult<DeploymentOperation>)? = null
-    var onDeploymentLifecycle: suspend (String, String, String, DeploymentLifecycleAction, String) -> ApiResult<DeploymentOperation> = { _, _, _, _, _ -> ApiResult.Transport(null) }
+    var onReinstallDeployment: (suspend (String, String, String, String, String, String) -> ApiResult<DeploymentOperation>)? = null
+    override suspend fun reinstallCatalogApplication(serverUrl: String, accessToken: String, applicationId: String,
+        revisionId: String, expectedUpdatedAt: String, idempotencyKey: String) =
+        requireNotNull(onReinstallDeployment)(serverUrl, accessToken, applicationId, revisionId, expectedUpdatedAt, idempotencyKey)
+    var onRollbackDeployment: (suspend (String, String, String, String, String, String) -> ApiResult<DeploymentOperation>)? = null
+    var onDeploymentLifecycle: suspend (String, String, String, DeploymentLifecycleAction, String, String) -> ApiResult<DeploymentOperation> = { _, _, _, _, _, _ -> ApiResult.Transport(null) }
     var onDeleteDeployment: suspend (String, String, String, String, String) -> ApiResult<DeploymentOperation> = { _, _, _, _, _ -> ApiResult.Transport(null) }
     var onCancelDeploymentOperation: suspend (String, String, String, String) -> ApiResult<DeploymentOperation> = { _, _, _, _ -> ApiResult.Transport(null) }
-    override suspend fun deploymentLifecycle(serverUrl: String, accessToken: String, applicationId: String, action: DeploymentLifecycleAction, idempotencyKey: String) =
-        onDeploymentLifecycle(serverUrl, accessToken, applicationId, action, idempotencyKey)
+    override suspend fun deploymentLifecycle(serverUrl: String, accessToken: String, applicationId: String, action: DeploymentLifecycleAction, expectedUpdatedAt: String, idempotencyKey: String) =
+        onDeploymentLifecycle(serverUrl, accessToken, applicationId, action, expectedUpdatedAt, idempotencyKey)
     override suspend fun deleteDeployment(serverUrl: String, accessToken: String, applicationId: String, expectedUpdatedAt: String, idempotencyKey: String) =
         onDeleteDeployment(serverUrl, accessToken, applicationId, expectedUpdatedAt, idempotencyKey)
     override suspend fun cancelDeploymentOperation(serverUrl: String, accessToken: String, operationId: String, idempotencyKey: String) =
@@ -628,8 +632,8 @@ class FakeGateway : RelaxKonGateway {
         requireNotNull(onDeploymentTemplates)(serverUrl, accessToken)
     override suspend fun deploymentLogs(serverUrl: String, accessToken: String, applicationId: String, tail: Int) =
         requireNotNull(onDeploymentLogs)(serverUrl, accessToken, applicationId, tail)
-    override suspend fun rollbackDeployment(serverUrl: String, accessToken: String, applicationId: String, revisionId: String, idempotencyKey: String) =
-        requireNotNull(onRollbackDeployment)(serverUrl, accessToken, applicationId, revisionId, idempotencyKey)
+    override suspend fun rollbackDeployment(serverUrl: String, accessToken: String, applicationId: String, revisionId: String, expectedUpdatedAt: String, idempotencyKey: String) =
+        requireNotNull(onRollbackDeployment)(serverUrl, accessToken, applicationId, revisionId, expectedUpdatedAt, idempotencyKey)
 
     var onLogin: (suspend (String, String, CharArray) -> ApiResult<LoginSession>)? = null
     var onHostOperatingSystem: (suspend (String) -> ApiResult<HostOperatingSystemKind>)? = null

@@ -1,0 +1,88 @@
+docker-probe-1116 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --docker-observation-only, --event-alerts-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Windows before and after: & ./Tests/Deployment/WindowsDockerBindings.ps1
+Baseline exit 1 during unattended inventory. Final Windows and Linux regression suites and Desktop live check exit 0.
+Windows host, Docker Desktop Linux Engine. Two temporary sleep containers, one loopback binding and one on an internal network without ports. Local test host ownership, no installed service replacement.
+
+SHA256
+805ad038823c2e785faccba40655719185ef3d76d8bdf3bd4e27291fa9c6b547  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs
+6932be704d5a576193433f063b0cd4a76e85268841b60897969b7d7ca3ea3523  RelaxKonOS.Server/Docker/DockerEngineObservation.cs
+8685d65df8ef34c429e29fa0b0f6c59d45b3043b660d05342199a7730d38caad  RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs
+93aba79a0ffdc8bab648a442126914d333068887d868379aec785b7ee0791973  RelaxKonOS.Server/EventAlerts/DockerApiHealth.cs
+3c4559bde0fd208260c1655e9e61d1141297207f4e653f83c42941b2dedb413d  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryWireChecks.cs
+1140a7acf43450edfca5e7619ee95329f28d899536727e92ec9914bbd6c1af61  Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs
+8c5d63c4a07445903f9becdf0ed1c6180883f051ac980705df10f6fa30bbe41b  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+170fd224d093e18ba086bcb473eef7793f98100ef149ed88ee8a7b6740a5a0d0  Tests/Server/RelaxKonOS.Server.Tests/TunnelAlertChecks.cs
+3575bdc224087735dc97b03a2281735854432ff2fc24c8bdccf3aeef1de858a3  Tests/Deployment/WindowsDockerBindings.ps1
+a66d0ab254ea36841e7a1d2c59a70b14cbf44ab172420f199eb38576f2c4295b  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+676fc64c02374a0a28171ae2986ea046d076751ea24669dc78cb5a6cd053ad91  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+6cc4bc1687e52d330d1006d4263910615b70e49642bd2033e4d5b5fcd3f748f8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+b55df6aa79c990f071dd21e342e58e7c1ae8e0c173bc9c39c38ddb47b749cdf8  artifacts/1116-before-hashes.log
+058b9e7a8738f73721bbbb001c924b5b31c17622813304d3229bbfcab188b1b6  artifacts/1116-before.log
+d3ae07b1621b62e3d2b6c58a3786b0029353e60b35f82f5e78de57003f558d1f  artifacts/1116-final-build-Server.log
+7a6f364ba16bea279dd7b684fba80afe0c21e6b36650e15c7082f1a46b8c6967  artifacts/1116-final-live.log
+94c3852fb4528916c530053083fe32bfc01c49c17b6706316c4e17d753963eea  artifacts/1116-final-win-docker-observation.log
+d930b9314f770661e295165f9bd29aeb71d5e0760f49555642028d98bca4bdb2  artifacts/1116-final-win-event-alerts.log
+11b273d933a292d7e607b3ac7a545e4928b754e7ba64e2d5c856d5d1113434c5  artifacts/1116-final-linux-docker-observation.log
+e5d24d06e83675d854d80d0cbf5a5e37a5ed9870aecfc0d6eaa570b39825c6cd  artifacts/1116-final-linux-event-alerts.log
+
+1116-before-hashes.log 2027-01-02T06:37:48.169607+08:00
+Before: 37AFB8CB612D3EE8CD2648B6A3D9266862DC154ED79052280567A6902B670C65  RelaxKonOS.Server.dll
+Before: D5CAF9AE33B31B1EAF8A149A2D0968E9D1D6037F6711A782F763AC89B8CE72A0  RelaxKonOS.Server.Tests.dll
+
+1116-before.log 2027-01-02T06:37:57.382009+08:00
+PASS isolated running neighbor without published ports.
+Unhandled exception. RelaxKonOS.Server.Docker.DockerReadException: docker.invalid_inventory
+   at RelaxKonOS.Server.Docker.LocalDockerInventoryReader.CheckInventoryAsync(CancellationToken ct, Func`2 stillOwner) in D:\RelaxKon\RelaxKonOS\RelaxKonOS.Server\Docker\LocalDockerInventoryReader.cs:line 235
+PASS no remaining fixture or network rk-port-f8102ed53054456a97fa056ab02f44d7
+
+1116-final-build-Server.log 2027-01-02T06:41:49.142093+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:16.04
+
+1116-final-live.log 2027-01-02T06:42:28.686238+08:00
+PASS isolated running neighbor without published ports.
+PASS native Engine grant, exact loopback port, bridge driver and scope, catalog and background inventory.
+PASS Core acquired host.lock during pending Docker confirmation and fenced the late write.
+PASS Docker Desktop four real lists before and after Core ownership, zero stale generation dispatches.
+PASS Docker Desktop container statistics before and after Core ownership, exactly two reads, one confirmation.
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS no remaining fixture or network rk-port-f697de6f54d748de865a70740ecadfca
+
+1116-final-win-docker-observation.log 2027-01-02T06:43:28.733542+08:00
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.
+PASS Docker attached summary accepted by one and six GET health probes, interactive inventory still requires inspect.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.
+PASS Docker background read requires four complete lists and matching engine identity.
+
+1116-final-win-event-alerts.log 2027-01-02T06:43:38.045623+08:00
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1116-final-linux-docker-observation.log 2027-01-02T06:43:34.341509+08:00
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.
+PASS Linux inventory source lease replacement stopped each of five follow-up GETs.
+PASS Docker attached summary accepted by one and six GET health probes, interactive inventory still requires inspect.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.
+PASS Docker background read requires four complete lists and matching engine identity.
+
+1116-final-linux-event-alerts.log 2027-01-02T06:43:40.959644+08:00
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Linux Docker source lock replaced during Engine read and Helper confirmation, no stale event.
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.

@@ -1,0 +1,162 @@
+deployment-recovery-1094 | selected assertions, see report for scope and prior failed attempts.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1094-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1094-build.log -Tail 6;if($c){exit $c};if(Get-ChildItem Env:RK_TEST_DEPLOYMENTS_*){throw 'Deployment overrides present'};$image=docker image inspect busybox:1.37 --format '{{.Id}}';if($image -ne 'sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec'){throw 'image changed'};foreach ($mode in "user","system"){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --deployment-compensation-live $image $mode *> "artifacts/1094-$mode.log";$c=$LASTEXITCODE;Get-Content "artifacts/1094-$mode.log" -Tail 8;if($c){exit $c}};foreach($case in 'catalog-update-only','deployment-definition-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1094-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1094-$case.log" -Tail 8;if($c){exit $c}};foreach ($case in 'catalog-update-only','deployment-definition-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1094-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1094-linux-$case.log" -Tail 4;if($c){exit $c}}
+
+SHA256
+becd6a4f722b2eaa44ea64462092a74f3d857f8925fbf431e9a236a1bfadf7fd  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentCoordinator.cs
+c410347aac5d3e820cf6ee3def2475d785558abce538157f32ec318158318d8c  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+7073d2957e2b47982f94bddcefa2feb65a1d463b46d58bc7d9bffc5a1db35714  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentRuntime.cs
+52b38fd6cff8fc39add2bf83743399294cc7b3f4189c823e76efddede2fb8b7a  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+1dfc31d2ce1045fa486d9126d70bbae8166410d7f3c69399ef299af2aa901def  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+ce31a330d1126b1f53fca41be9d406bcc744bbaa13bfb7b43013cac389c0b840  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentOperationStore.cs
+3b605e4184a55dbe047a5cb45a8335b0b09c658bcb5e75ab7350c7557ce6bd94  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+6c7291b3c1728a82ad1f7043345cd826d91a0713611ad9da59419c5cb386fce8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+9cdb487b7150661f7d5b223afa1956383553e2d79d20c9a160ad8d5090544f9b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+27dab3bc7fe19122dcd20876493afe7845af8e89b5ed5a055ed81231c4173239  artifacts/1094-build.log
+c35f695635b16cb04ec15b50068ae43bf629948a57754a0cf8293593c2b20b22  artifacts/1094-catalog-update-only.log
+101bb153a05924b7a5ff95aff1c7308b465b3747ef1fc20124ed251489bb2265  artifacts/1094-deployment-definition-only.log
+98aebadbc1f0e815ba63b38bce5deffb0a702961171ff873d49e517044eda1bb  artifacts/1094-linux-catalog-update-only.log
+0ea145a47671574b049dbfd65fbade679eebe92652c7c8066c19193632866ec9  artifacts/1094-linux-deployment-definition-only.log
+c4cf9b0ddb069c6c35797d761cfcb34b0fcedad3ab6a2b0e9e30d67da22c6756  artifacts/1094-system.log
+4cca9ccbaf1fb4960fbb7d9bf06a723ecde4e85c540c3a8762e4cd737a4d4320  artifacts/1094-user.log
+
+1094-build.log 2027-01-02T03:58:36.322980+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.12
+
+1094-catalog-update-only.log 2027-01-02T03:59:32.525162+08:00
+PASS Desktop drive binds require the Linux VM boundary and stable sources, malformed or remote paths refused.
+PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused
+PASS failed compensation preserves initial cause, blocks ordinary and retained writes, verified restoration releases admission.
+PASS ordinary deletion retires the definition snapshot and fences its key within the removal transaction.
+PASS topology suppressed before serialization on principal replacement; lease released.
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+PASS independent HTTP edit fences start, stop and restart before queueing. Old body, default version, one-tick drift and unconfirmed force rejected.
+PASS same-name volume replacement withheld, original removed once with verified Engine readback.
+PASS independent HTTP edit invalidates ordinary delete, fresh delete succeeds once, exact replay survives removal.
+PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.
+PASS failed stop and stale running state both blocked candidate removal.
+PASS native candidate inspection required exact read-only bind and rejected missing, changed and extra mounts.
+PASS retention rejected changed mount mode and destination before stop.
+PASS missing original or daemon switch before stop refused, zero container writes.
+PASS failed stop prevented forced removal and preserved the original definition and secret.
+PASS rollback and reinstall refused old request, empty revision and stale version before allocation.
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS first review, uninstall authorization review and confirmation all rejected a replacement retention engine.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1094-deployment-definition-only.log 2027-01-02T03:59:34.046013+08:00
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+PASS deployment empty inventory on replaced engine withheld without missing-container drift.
+PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.
+PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.
+PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.
+PASS deployment and timeline read the owned sanitized tail without the Docker management module.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+PASS deployment rebind during list returned the new definition without stale runtime evidence.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1094-linux-catalog-update-only.log 2027-01-02T03:59:41.933390+08:00
+PASS Desktop drive binds require the Linux VM boundary and stable sources, malformed or remote paths refused.
+PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused
+PASS failed compensation preserves initial cause, blocks ordinary and retained writes, verified restoration releases admission.
+PASS ordinary deletion retires the definition snapshot and fences its key within the removal transaction.
+PASS topology suppressed before serialization on principal replacement; lease released.
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+PASS independent HTTP edit fences start, stop and restart before queueing. Old body, default version, one-tick drift and unconfirmed force rejected.
+PASS same-name volume replacement withheld, original removed once with verified Engine readback.
+PASS independent HTTP edit invalidates ordinary delete, fresh delete succeeds once, exact replay survives removal.
+PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.
+PASS failed stop and stale running state both blocked candidate removal.
+PASS native candidate inspection required exact read-only bind and rejected missing, changed and extra mounts.
+PASS retention rejected changed mount mode and destination before stop.
+PASS missing original or daemon switch before stop refused, zero container writes.
+PASS failed stop prevented forced removal and preserved the original definition and secret.
+PASS rollback and reinstall refused old request, empty revision and stale version before allocation.
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS first review, uninstall authorization review and confirmation all rejected a replacement retention engine.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1094-linux-deployment-definition-only.log 2027-01-02T03:59:43.354784+08:00
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+PASS deployment empty inventory on replaced engine withheld without missing-container drift.
+PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.
+PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.
+PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.
+PASS deployment and timeline read the owned sanitized tail without the Docker management module.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+PASS deployment rebind during list returned the new definition without stale runtime evidence.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1094-system.log 2027-01-02T03:59:21.290493+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved System mode, native log engine: False.
+PASS original random proof read directly from volume over HTTP.
+PASS injected start failure removed candidate, restored original binding and served original volume.
+PASS injected stop failure preserved both containers, interrupted receipt and HTTP 409 without allocation.
+Resolved System mode, native log engine: True.
+PASS original random proof read directly from volume over HTTP.
+PASS reopened host reconciled original receipt, removed only candidate and served original revision and volume.
+
+1094-user.log 2027-01-02T03:58:58.585822+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved User mode, native log engine: False.
+PASS original random proof read directly from volume over HTTP.
+PASS injected start failure removed candidate, restored original binding and served original volume.
+PASS injected stop failure preserved both containers, interrupted receipt and HTTP 409 without allocation.
+Resolved User mode, native log engine: True.
+PASS original random proof read directly from volume over HTTP.
+PASS reopened host reconciled original receipt, removed only candidate and served original revision and volume.

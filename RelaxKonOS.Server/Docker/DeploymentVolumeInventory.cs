@@ -289,21 +289,47 @@ internal sealed partial class LocalDockerInventoryReader
             ? RetainedVolumeOutcome.Removed : RetainedVolumeOutcome.Unverified;
     }
 
-    internal async Task<DeploymentVolumeBinding[]> CaptureVolumesAsync(ApplicationRecord app,
-        RevisionRecord revision, CancellationToken ct)
+    internal async Task CheckReinstallVolumesAsync(Guid id, string expectedEngine,
+        DeploymentVolumeBinding[] claims, CancellationToken ct)
     {
-        if (app.ContainerId is not { Length: 64 } cid || !cid.All(char.IsAsciiHexDigitLower) ||
+        var engine = await CheckDetachedVolumesAsync(id, claims, managedCompose: false, complete: false, ct);
+        if (Validation.Reference(engine) != expectedEngine) throw Invalid();
+    }
+
+    internal sealed record ReinstallCandidate(Guid Operation, string? SecretSource);
+
+    internal async Task<DeploymentVolumeBinding[]> ReadMountedVolumesAsync(ApplicationRecord app,
+        RevisionRecord revision, string? containerId, ReinstallCandidate? candidate, CancellationToken ct)
+    {
+        if (containerId is not { Length: 64 } cid || !cid.All(char.IsAsciiHexDigitLower) ||
             app.CurrentRevisionId != revision.Id || revision.ApplicationId != app.Id) throw Invalid();
         var engine = await ReadIdAsync(endpoint, ct);
         using var container = await GetAsync(endpoint, $"containers/{cid}/json", ct);
         var row = container.RootElement;
         var labels = Field(Field(row, "Config"), "Labels");
-        if (Text(row, "Id") != cid || Text(row, "Name") != "/" + Validation.ContainerName(app.Id)
+        var expectedName = candidate != null ? Validation.CandidateContainerName(app.Id) : Validation.ContainerName(app.Id);
+        if (Text(row, "Id") != cid || Text(row, "Name") != "/" + expectedName
+            || (candidate is { Operation: var operation } && Text(labels, Validation.OperationLabel) != operation.ToString("D"))
+            || Text(labels, Validation.RoleLabel) != Validation.RoleCandidate
             || Text(labels, Validation.ApplicationIdLabel) != app.Id.ToString("D")
             || Text(labels, Validation.RevisionIdLabel) != revision.Id.ToString("D")
             || Text(labels, Validation.OwnerLabel) != Validation.OwnerValue || Text(labels, Validation.ManagedLabel) != "true")
             throw Invalid();
-        var mounts = Array(Field(row, "Mounts")).Where(m => Text(m, "Type") == "volume").ToArray();
+        var all = Array(Field(row, "Mounts")).ToArray();
+        var mounts = all.Where(m => Text(m, "Type") == "volume").ToArray();
+        if (candidate != null)
+        {
+            var source = candidate.SecretSource;
+            if (revision.Configuration.Any(e => e.IsSecret) != (source != null) ||
+                all.Length != mounts.Length + (source == null ? 0 : 1)) throw Invalid();
+            if (source != null)
+            {
+                var bind = all.Single(m => Text(m, "Type") != "volume");
+                if (Text(bind, "Type") != "bind" || Text(bind, "Source") != source ||
+                    Text(bind, "Destination") != ApplicationDeploymentService.SecretsMountPath ||
+                    Field(bind, "RW").ValueKind != JsonValueKind.False) throw Invalid();
+            }
+        }
         if (mounts.Length != revision.Volumes.Length) throw Invalid();
         var result = new List<DeploymentVolumeBinding>();
         var latest = DateTimeOffset.MinValue;

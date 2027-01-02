@@ -59,18 +59,25 @@ class BackupRecoveryRepository(
     }
 
     suspend fun manifests(owner: SessionState.Active, applicationId: String): ApiResult<List<BackupManifest>> =
-        call(owner) { url, token -> gateway.backupManifests(url, token, applicationId) }.also { result ->
+        call(owner) { url, token -> gateway.backupManifests(url, token, applicationId) }.checked { items ->
+            items.all { it.belongsTo(applicationId) } && items.distinctBy { it.backupId }.size == items.size &&
+                items.distinctBy { it.operationId }.size == items.size
+        }.also { result ->
             if (result is ApiResult.Success) result.value.forEach { manifest ->
                 runCatching { operationIndex.record(owner, OperationDomain.Backup, applicationId, manifest.backupId) }
             }
         }
     suspend fun manifest(owner: SessionState.Active, backupId: String) = call(owner) { url, token -> gateway.backupManifest(url, token, backupId) }
-    suspend fun preflight(owner: SessionState.Active, backupId: String) = call(owner) { url, token -> gateway.backupPreflight(url, token, backupId) }
+        .checked { it.backupId == backupId && it.applicationId.isNotBlank() && it.operationId.isNotBlank() }
+    suspend fun preflight(owner: SessionState.Active, applicationId: String, backupId: String) =
+        call(owner) { url, token -> gateway.backupPreflight(url, token, backupId) }
+            .checked { it.backupId == backupId && it.sourceApplicationId == applicationId }
 
     /** Starts a new backup or repeats the exact persisted key after an inconclusive HTTP result. */
     suspend fun createDefinitionBackup(owner: SessionState.Active, applicationId: String): ApiResult<BackupManifest> {
         val pending = requestsJournal.begin(owner, applicationId)
         return call(owner) { url, token -> gateway.createDefinitionBackup(url, token, applicationId, pending.idempotencyKey) }
+            .checked { it.belongsTo(applicationId) }
             .also { result -> complete(owner, applicationId, pending.idempotencyKey, result) }
     }
 
@@ -78,6 +85,7 @@ class BackupRecoveryRepository(
     suspend fun reconcileDefinitionBackup(owner: SessionState.Active, applicationId: String): ApiResult<BackupManifest?> {
         val pending = requestsJournal.pending(owner, applicationId) ?: return ApiResult.Success(null)
         return call(owner) { url, token -> gateway.definitionBackupRequest(url, token, applicationId, pending.idempotencyKey) }
+            .checked { it == null || it.belongsTo(applicationId) }
             .also { result -> if (result is ApiResult.Success && result.value != null) {
                 complete(owner, applicationId, pending.idempotencyKey, ApiResult.Success(result.value))
             } }
@@ -85,6 +93,12 @@ class BackupRecoveryRepository(
 
     fun hasPendingDefinitionBackup(owner: SessionState.Active, applicationId: String): Boolean =
         requestsJournal.pending(owner, applicationId) != null
+
+    private fun BackupManifest.belongsTo(expected: String) = expected.isNotBlank() && applicationId == expected &&
+        backupId.isNotBlank() && operationId.isNotBlank()
+
+    private fun <T> ApiResult<T>.checked(matches: (T) -> Boolean): ApiResult<T> =
+        if (this is ApiResult.Success && !matches(value)) ApiResult.Transport(null) else this
 
     private fun complete(owner: SessionState.Active, applicationId: String, key: String, result: ApiResult<BackupManifest>) {
         if (result !is ApiResult.Success) return

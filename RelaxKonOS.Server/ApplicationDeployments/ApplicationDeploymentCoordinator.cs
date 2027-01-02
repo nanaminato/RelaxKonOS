@@ -75,8 +75,7 @@ internal sealed class ApplicationDeploymentCoordinator(
                 var transferred = false;
                 try
                 {
-                    var entry = operations.Create(application.Id, application.Name, request.Kind, actor, key, fingerprint,
-                        ApplicationDeploymentService.Resources(application.Id), out var created);
+                    var entry = operations.Create(application.Id, application.Name, request.Kind, actor, key, fingerprint, out var created);
                     if (created)
                     {
                         var retainedLifecycle = request.Kind == DeploymentOperationKind.Reinstall
@@ -183,7 +182,8 @@ internal sealed class ApplicationDeploymentCoordinator(
         catch (DeploymentFailure failure)
         {
             if (CompleteUnresolvedCompose(id)) return;
-            Complete(id, DeploymentOperationState.Failed, failure.ProblemCode, failure.RecoveryProblemCode,
+            var outcome = failure.Outcome(retainedLifecycle);
+            Complete(id, outcome.State, outcome.ProblemCode, outcome.RecoveryProblemCode,
                 failure.Diagnostics, failure.DiagnosticsTruncated);
         }
         catch (ApplicationDeploymentException exception)

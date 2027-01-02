@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Server.ApplicationDeployments;
 
@@ -13,6 +15,10 @@ using RelaxKonOS.Server.ApplicationDeployments;
 internal static class ApplicationDeploymentDiagnosticsVerification
 {
     private static readonly ApplicationDeploymentOptions Options = new();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool CreateHardLinkW(string link, string existing, nint security);
+    [DllImport("libc", EntryPoint = "link")]
+    private static extern int Link(string existing, string link);
 
     public static void Run(string root)
     {
@@ -92,9 +98,101 @@ internal static class ApplicationDeploymentDiagnosticsVerification
         Check(none.Diagnostics is null && !none.DiagnosticsTruncated,
             "An operation with no output must record nothing rather than an empty log.");
 
+        var path = Path.Combine(ApplicationDeploymentSecretStore.CatalogRoot(environment, Options), "operations.json");
+        var original = File.ReadAllBytes(path);
+        var other = ApplicationDeploymentValidation.Reference("another-owner");
+        foreach (Action<JsonNode> change in new Action<JsonNode>[]
+        {
+            ledger => ledger["entries"]![0]!["idempotencyReference"] = ledger["entries"]![1]!["idempotencyReference"]!.DeepClone(),
+            ledger => ledger["entries"]![0]!["actorReference"] = other,
+            ledger => ledger["entries"]![0]!["requestReference"] = new string('Z', 64),
+            ledger => ledger["audit"]![0]!["actorReference"] = other,
+            ledger => ledger["audit"]![0]!["applicationId"] = Guid.NewGuid(),
+            ledger => ledger["audit"]![0]!["resources"]![0] = other,
+            ledger =>
+            {
+                var first = ledger["entries"]![0]!;
+                first["resources"]![0] = other;
+                foreach (var audit in ledger["audit"]!.AsArray())
+                    if (audit!["operationId"]!.GetValue<Guid>() == first["operation"]!["operationId"]!.GetValue<Guid>())
+                        audit["resources"]![0] = other;
+            }
+        })
+        {
+            var changed = JsonNode.Parse(original)!;
+            change(changed);
+            var damaged = changed.ToJsonString();
+            File.WriteAllText(path, damaged);
+            var rejected = new ApplicationDeploymentOperationStore(environment, Options);
+            try
+            {
+                _ = rejected.Read();
+                throw new InvalidOperationException("Inconsistent deployment ledger accepted.");
+            }
+            catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.StoreUnavailable) { }
+            Check(File.ReadAllText(path) == damaged, "Opening the damaged ledger rewrote evidence.");
+        }
+        File.WriteAllBytes(path, original);
+        Check(new ApplicationDeploymentOperationStore(environment, Options).Read().Length == 4, "Original ledger no longer readable.");
+        Console.WriteLine("PASS duplicate deployment keys, mismatched owners, malformed references, detached audit records and wrong application locks refused on reopen.");
+
+        VerifyPublication(environment, path, silent);
+
         Console.WriteLine("Application deployment failure diagnostics passed: step output survives the ledger, "
             + "credentials are redacted before write, a long log is bounded to its tail with truncation recorded, "
             + "and the reopened ledger still validates. No Docker engine and no real deployment were involved.");
+    }
+
+    private static void VerifyPublication(TestHostEnvironment environment, string path, Guid operationId)
+    {
+        static void Refused(Action attempt)
+        {
+            try { attempt(); }
+            catch (ApplicationDeploymentException e) when (e.ProblemCode == ApplicationDeploymentProblemCodes.StoreUnavailable
+                && e.StatusCode == 503) { return; }
+            throw new InvalidOperationException("Untrusted deployment ledger remained available.");
+        }
+
+        ApplicationDeploymentOperationStore Load() => new(environment, Options);
+        var prior = Load();
+        var current = Load();
+        var sentinel = path + ".tmp";
+        File.WriteAllText(sentinel, "unrelated");
+        var active = Open(current, "active");
+        Check(File.ReadAllText(sentinel) == "unrelated" && Load().GetActive(current.Get(active)!.Operation.ApplicationId) != null,
+            "Deployment publication used a fixed staging path or lost the active job.");
+        var expected = File.ReadAllBytes(path);
+        Refused(() => Open(prior, "stale"));
+        Check(File.ReadAllBytes(path).SequenceEqual(expected), "Stale writer replaced the new ledger.");
+
+        var original = path + ".original";
+        File.Move(path, original);
+        Refused(() => current.Read());
+        File.Move(original, path);
+        var replaced = Load();
+        var record = replaced.Get(operationId)!;
+        File.Move(path, original);
+        File.Copy(original, path);
+        Refused(() => replaced.FindIdempotent(record.Operation.ApplicationId, record.Operation.Kind, "test-actor",
+            "test-key-" + record.Operation.ApplicationName, record.RequestReference));
+        Refused(() => replaced.RequireSnapshot(Path.GetDirectoryName(path)!));
+        File.Move(original, path, true);
+        var alias = path + ".alias";
+        Check(OperatingSystem.IsWindows() ? CreateHardLinkW(alias, path, 0) : Link(path, alias) == 0, "Hard link fixture failed.");
+        try { Refused(() => Load().Read()); }
+        finally { File.Delete(alias); }
+
+        var late = Load();
+        Refused(() => late.Update(active, operation =>
+        {
+            File.AppendAllText(path, " ");
+            return Fail(operation);
+        }, "failed"));
+        Check(File.ReadAllBytes(path).SequenceEqual(expected.Append((byte)' ')), "Late edit was overwritten.");
+        File.WriteAllBytes(path, expected);
+        Check(Load().Get(active)?.Operation.State == DeploymentOperationState.Queued, "Pending operation lost after restoration.");
+        Console.WriteLine("PASS deployment journal refused stale writer, missing file, identical replacement, hard link and in-place edit before commit.");
+        Console.WriteLine("PASS fixed temporary file untouched and original queued deployment recovered after reopening.");
     }
 
     private static DeploymentOperationDto Fail(DeploymentOperationDto operation) => operation with
@@ -110,8 +208,7 @@ internal static class ApplicationDeploymentDiagnosticsVerification
     {
         var applicationId = Guid.NewGuid();
         var entry = store.Create(applicationId, name, DeploymentOperationKind.Deploy, "test-actor",
-            "test-key-" + name, ApplicationDeploymentValidation.Reference("request-" + name),
-            ApplicationDeploymentService.Resources(applicationId), out _);
+            "test-key-" + name, ApplicationDeploymentValidation.Reference("request-" + name), out _);
         return entry.Operation.OperationId;
     }
 

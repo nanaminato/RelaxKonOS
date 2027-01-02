@@ -164,16 +164,16 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         Task<DockerReadGrant?> Authorize(Observations.ObservationScope scope, CancellationToken ct) =>
             LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(),
                 scope, endpoints.ServiceProvider.GetService<DockerApiHealth>(), ct);
-        Task<DockerInventorySnapshot> Observe(DockerReadGrant grant, CancellationToken ct) =>
-            LocalDockerInventoryReader.ObserveAsync(grant, endpoints.ServiceProvider.GetService<DockerApiHealth>(), ct);
+        Task<DockerInventorySnapshot> Observe(DockerReadGrant grant, Func<CancellationToken, Task<bool>> current, CancellationToken ct) =>
+            LocalDockerInventoryReader.ObserveAsync(grant, endpoints.ServiceProvider.GetService<DockerApiHealth>(), current, ct);
         native.MapDockerChanges(Authorize);
         native.MapDockerProxyChanges();
         native.MapDockerEngineChanges((scope, ct) => LocalDockerInventoryReader.AuthorizeServiceAsync(
             endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct));
         native.MapDockerImageExport(Authorize);
         native.MapDockerInventory(Authorize, Observe);
-        native.MapDockerCatalog(Authorize, (grant, ct) => LocalDockerInventoryReader.CatalogAsync(grant,
-            endpoints.ServiceProvider.GetService<DockerApiHealth>(), ct));
+        native.MapDockerCatalog(Authorize, (grant, current, ct) => LocalDockerInventoryReader.CatalogAsync(grant,
+            endpoints.ServiceProvider.GetService<DockerApiHealth>(), current, ct));
         native.MapDockerSourceReview(Authorize, Observe);
         native.MapReviewedCompose(Authorize, Observe);
     }

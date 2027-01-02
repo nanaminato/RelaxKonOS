@@ -1,0 +1,90 @@
+docker-info-1112 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --docker-observation-only, --event-alerts-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Get-Service docker, RelaxKonOS* (SID redacted); docker context show; docker version --format "{{.Server.Os}} {{.Server.Version}}"; Test-Path local acceptance file
+Windows independent live test build adds -o artifacts/1112-live-bin; server assembly hash identical. Live test method extended after suite build.
+dotnet artifacts/1112-live-bin/RelaxKonOS.Server.Tests.dll --docker-inventory-live 'C:/Program Files/Docker/cli-plugins/docker-compose.exe' 15E40BC3EBA1DE5B0C823A8D4C0CAE3022DA5DB9AC5E74ACBF6F1B63602E1A85
+Four final suites and live check exit 0. Loopback timeout and process identity simulated; Desktop live healthy read only.
+
+SHA256
+4401b1b4cd493020850451067cecad9876cdb58f0f7c69a2730f0d004a05f58c  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs
+3f27e7a1800d98486527de30a08dfb8202edb61b17bbcb8d19fd20e550c3c57f  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.Catalog.cs
+929d71a61bb28f37e3a090373709191fd3c1614797ebefde54fd76a7d3edf3fa  RelaxKonOS.Server/Docker/DockerEngineObservation.cs
+368758cf57b69f84fcfd3bf029bebbfe63b4b467e9beec8a066f7c4e54e13642  RelaxKonOS.Server/Startup/Modules/DockerModule.cs
+93aba79a0ffdc8bab648a442126914d333068887d868379aec785b7ee0791973  RelaxKonOS.Server/EventAlerts/DockerApiHealth.cs
+147f31ffea93a8efcf8ec1ff4369e551c1c3730dafaf7d6449f95235eeb38e56  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryWireChecks.cs
+955faef5d7c3de0007487c640d49f988fe4338dfa7f29ee79e81a5d64ee27c44  Tests/Server/RelaxKonOS.Server.Tests/DockerAlertHandoffChecks.cs
+7038dddbbc4b1593d8865c248753a2e3ba596580c4d09d44d38b6db6f532cde3  Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs
+5e14231a2243a8d07165cecfa535caa583bf404a431a534cfe2b9fc1cf565dc9  artifacts/1112-live-bin/RelaxKonOS.Server.dll
+864e9be27de3534107f4406d50a4c36a7fd702e96f277c65e4e3533912c2fa62  artifacts/1112-live-bin/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  artifacts/1112-live-bin/RelaxKonOS.Protocol.dll
+5fe0eb74b2b045bc86c838102c5cfb7dbe7afc7598a99618db38dee2c9b685ce  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+5e14231a2243a8d07165cecfa535caa583bf404a431a534cfe2b9fc1cf565dc9  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+438810ac980a047debb7540dc6d8db97bbce54332c004c50dd79654325a0a83e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+a46e53599d0f6757a578b179f530dfaa54449bef98baf17e925989587f7305c0  artifacts/1112-initial.log
+00cb2e9d1d5e4d63cd160ba61305e771c92f7fcda8702fa89df6cc17e3685362  artifacts/1112-build-Server.log
+c3792d0ac1a96f6ac3725667a13a56c6fbbdc1fd3fc019605bb651f5555aaaa2  artifacts/1112-host.log
+8a75032f515d88cf6df267a3288e5d59e9913cb6f80d05031050ec9ebd66756d  artifacts/1112-build-live.log
+f20dd0303e93bfe9261f156ea8d7c30eedab819b0baea2d7bff971c04df6e539  artifacts/1112-live.log
+dc38e959e1ae2c3f5fce97b0ed28846ed270adc08885d4a44b2388f80d943ff0  artifacts/1112-win-docker-observation.log
+89627c317d5c698aab21b4cf4572fe3bb73fe643c837d9149d92d4ecb17f26db  artifacts/1112-win-event-alerts.log
+dc38e959e1ae2c3f5fce97b0ed28846ed270adc08885d4a44b2388f80d943ff0  artifacts/1112-linux-docker-observation.log
+48ea3259e488a7c0846156d7e64d321e47e08d2c020a92861fbf6441ea63ec30  artifacts/1112-linux-event-alerts.log
+
+1112-initial.log 2027-01-02T06:09:32.407309+08:00
+Initial Windows failure after assertions: IOException deleting pooled docker-handoff.db.
+
+1112-build-Server.log 2027-01-02T06:10:00.410321+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.24
+
+1112-host.log 2027-01-02T06:10:44.255769+08:00
+SCM docker service count: 0
+RelaxKonOSPersonalHelper-[redacted] Running
+desktop-linux
+linux 29.8.0
+Ubuntu acceptance file present: False
+
+1112-build-live.log 2027-01-02T06:12:03.098979+08:00
+    37 个警告
+    0 个错误
+
+已用时间 00:00:19.00
+
+1112-live.log 2027-01-02T06:12:05.803997+08:00
+docker.container Succeeded
+docker.image Succeeded
+docker.network Succeeded
+docker.volume Succeeded
+Container count=10
+Image count=56
+Network count=5
+Volume count=4
+PASS live native Docker catalog with health enabled, no spurious alert.
+PASS native Docker inventory and isolated Compose config
+
+1112-win-docker-observation.log 2027-01-02T06:11:38.462792+08:00
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker catalog list timeout isolated from identity health.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1112-win-event-alerts.log 2027-01-02T06:11:49.231506+08:00
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1112-linux-docker-observation.log 2027-01-02T06:11:44.860403+08:00
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker catalog list timeout isolated from identity health.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1112-linux-event-alerts.log 2027-01-02T06:11:52.600106+08:00
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.

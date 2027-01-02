@@ -1,0 +1,123 @@
+compose-dispatch-1114 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --observations-only, --docker-reviewed-recovery-only, --docker-observation-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+& Tests/Server/RelaxKonOS.Server.Tests/ReviewedComposeLive.ps1 -Runner Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+Windows Desktop real Compose replacement after simulated request cancellation. Temporary SQLite journal and authority, no service replacement.
+Three initial failed live runs. One diagnostic success. Two failed loopback suites before test casing fix. Six final suites and final Desktop check exit 0.
+
+SHA256
+bef62a5fbe25c958a701b4e20c550387b6f9fe097899917e6c840451ff479510  RelaxKonOS.Server/Endpoints/ReviewedComposeEndpoints.cs
+e104d44254a75f5d85f4000f56807705272b7a4a4204bfb01bfcf4df73128a62  RelaxKonOS.Server/Endpoints/DockerInventoryEndpoints.cs
+a7d52b93bc2422c5342a848a41c36f4ba19159c34c5d5eac98724a74c876e622  RelaxKonOS.Server/Docker/ReviewedComposeDeployment.cs
+45e10c279712a3a43d3f9e5aef5ea7bb98e35036e4c23ddf9b797a13e0733c24  RelaxKonOS.Server/Docker/LocalReviewedComposeHost.cs
+eec0d0490b5ea66b0534d2d00b116570d65726d4f44dcf0a8b96fc903d598097  RelaxKonOS.Server/Docker/ComposeReadback.cs
+25cc1747fbc3367fa7465ffdc8000a551a06111fd66c6a8c202a8ae4d1f0d8fc  RelaxKonOS.Server/Docker/DockerEngineObservation.cs
+6d9b7b955007b064ccb83992c0e8d289b036f30ab771fe736de54bb5ed458880  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs
+b7e4bfe098ee6896cf589a603a555d752360b222fcc35106251dcfb3c96a068b  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.Catalog.cs
+08d0859a32f123c9da5597ee6138aceda6f0195019e68f5d31e69023ca4e3277  RelaxKonOS.Server/Docker/IsolatedComposeRenderer.cs
+ce08e2e743a69c69e9d6b957acb4322da8fedbda0613d4429c94893da5bc2328  Tests/Server/RelaxKonOS.Server.Tests/DockerComposeSourceChecks.cs
+5b29ea5bf701163dc03e7f32e9e018214b2cf21967c0aeab77d369713126c377  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryWireChecks.cs
+1140a7acf43450edfca5e7619ee95329f28d899536727e92ec9914bbd6c1af61  Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs
+5e3d3fae3529a2094288e8ed28a0af3e1a925acb07036a86bdc55d5deb542b05  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryHttpChecks.cs
+4b51b706ea2031670f2cd73169ed2c54c76409fd768f431232d6e20fa5b87e03  Tests/Server/RelaxKonOS.Server.Tests/ReviewedComposeDeploymentChecks.cs
+197c18a95f6f35006b5dceb0200f227c51ae634631d9bc334c39c862b543e423  Tests/Server/RelaxKonOS.Server.Tests/ComposeCrashChecks.cs
+3dc66a31d7dba3986547dc8bb091ec34d0860bf538f98ae7478a36d3f203bc31  Tests/Server/RelaxKonOS.Server.Tests/ComposeReadbackFixture.cs
+35b7ae2df0db29fb2033ccaef6f44da0a67bee310948d32a89c5c9be090dee90  Tests/Server/RelaxKonOS.Server.Tests/ReviewedComposeLiveChecks.cs
+49a389d7470944f6abceede46e6776ee04b73f7c2d2d29063df3196fa0b547fb  Tests/Server/RelaxKonOS.Server.Tests/ReviewedComposeLive.ps1
+a66d0ab254ea36841e7a1d2c59a70b14cbf44ab172420f199eb38576f2c4295b  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+5c691244062601e0402f01930d4743d8d9d0efe44e62bd62bb9b3767feba7b9d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+2540f6dc2162b254ef1a4c5ed638317bca3d97ff88742ee0234af1ac1327c226  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+70b0ad255e456d8a07353b8c4ab18bb02062a9b1573fcf4c00b5cad6c5d49a44  artifacts/1114-live-attempt1.log
+82a955bc9e7a855518c2be72d110ff13f1fc7af7acd372b428e7cb235e636205  artifacts/1114-live-attempt2.log
+6dce143f8cdbe9bceb5c70dd4044d7118b411553f29eb41751e389e560328def  artifacts/1114-live-attempt3.log
+35cbe4e94c4ad4df334ec2bdc689d1e514c0c4f66a7672d2373948202be2cbb4  artifacts/1114-live.log
+eda72a77b665ba2791db7eef11888530477a2ca2910f79c2aa092d94c1f208c0  artifacts/1114-casing-win.log
+eda72a77b665ba2791db7eef11888530477a2ca2910f79c2aa092d94c1f208c0  artifacts/1114-casing-linux.log
+7d86a810a7131d271b0f2472920d30054d15567deb11fa91d41fe10d12ee01eb  artifacts/1114-final-build-Server.log
+a49b8d698ef205bb2d3a804bac74dd67d9ade7112dd85a1dc483298755db2060  artifacts/1114-final-live.log
+aeb998f0b45d5449b4d502a11e874e4aa1adc2de5950204c24cb2e0abad24284  artifacts/1114-final-win-observations.log
+946655e01add6a1f6bf08441634851538cdb95ebd95ba8e503c0e45704acfc5e  artifacts/1114-final-win-docker-reviewed-recovery.log
+040a4ff936efaf69c88c133eb9c5b1ba75c3a69ab61eb7505c04d961d7b5863e  artifacts/1114-final-win-docker-observation.log
+aeb998f0b45d5449b4d502a11e874e4aa1adc2de5950204c24cb2e0abad24284  artifacts/1114-final-linux-observations.log
+946655e01add6a1f6bf08441634851538cdb95ebd95ba8e503c0e45704acfc5e  artifacts/1114-final-linux-docker-reviewed-recovery.log
+cdadcaeebad0f0b96f0c6c8ba374476fe5d3bc1b79c1d61cbbb7051c088f8755  artifacts/1114-final-linux-docker-observation.log
+
+1114-live-attempt1.log 2027-01-02T06:24:28.986256+08:00
+Unhandled exception. System.InvalidOperationException: Fixture identity mismatch.
+PASS temporary project, network, seed and image removed.
+
+1114-live-attempt2.log 2027-01-02T06:25:01.367781+08:00
+Unhandled exception. System.InvalidOperationException: Fixture identity mismatch.
+PASS temporary project, network, seed and image removed.
+
+1114-live-attempt3.log 2027-01-02T06:25:27.178270+08:00
+Expected name: True, image: True, null ports: True, null mounts: False, network: True
+Unhandled exception. System.InvalidOperationException: Fixture identity mismatch.
+PASS temporary project, network, seed and image removed.
+
+1114-live.log 2027-01-02T06:27:12.216053+08:00
+Expected name: True, image: True, null ports: True, null mounts: False, network: True
+PASS live Compose cancelled request after durable dispatch and before up.
+PASS live Compose selection, review, cancellation after Dispatching, up, ps, Verified, journal reopen and replay with one launch.
+PASS CLI observed replacement running the test image with reviewed environment.
+PASS temporary project, network, seed and image removed.
+
+1114-casing-win.log 2027-01-02T06:28:19.839882+08:00
+First loopback failure: detail-empty; web JSON casing corrected in the fixture.
+
+1114-casing-linux.log 2027-01-02T06:28:24.493606+08:00
+First loopback failure: detail-empty; web JSON casing corrected in the fixture.
+
+1114-final-build-Server.log 2027-01-02T06:28:54.181886+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.32
+
+1114-final-live.log 2027-01-02T06:29:37.467772+08:00
+PASS live Compose cancelled request after durable dispatch and before up.
+PASS live Compose selection, review, cancellation after Dispatching, up, ps, Verified, journal reopen and replay with one launch.
+PASS CLI observed replacement running the test image with reviewed environment.
+PASS temporary project, network, seed and image removed.
+
+1114-final-win-observations.log 2027-01-02T06:28:59.960918+08:00
+PASS Compose source session and apply elevation revoked mid-inventory, no file read, render, reservation or dispatch.
+PASS Compose receipt HTTP stopped at each of three reads, empty 403, no redispatch.
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+Observation authorization and revocation checks passed.
+
+1114-final-win-docker-reviewed-recovery.log 2027-01-02T06:29:02.445823+08:00
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.
+
+1114-final-win-docker-observation.log 2027-01-02T06:30:39.877264+08:00
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS Compose staged baseline refused seven authorization cutoffs before dispatch.
+PASS Compose dispatched worker recorded completion and attempted readback after request cancellation and revocation.
+PASS Compose volume receipt stopped at each of four reads and preserved unconfirmed state.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1114-final-linux-observations.log 2027-01-02T06:29:06.286009+08:00
+PASS Compose source session and apply elevation revoked mid-inventory, no file read, render, reservation or dispatch.
+PASS Compose receipt HTTP stopped at each of three reads, empty 403, no redispatch.
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+Observation authorization and revocation checks passed.
+
+1114-final-linux-docker-reviewed-recovery.log 2027-01-02T06:29:08.839180+08:00
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.
+
+1114-final-linux-docker-observation.log 2027-01-02T06:30:46.227648+08:00
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS Compose staged baseline refused seven authorization cutoffs before dispatch.
+PASS Compose dispatched worker recorded completion and attempted readback after request cancellation and revocation.
+PASS Compose volume receipt stopped at each of four reads and preserved unconfirmed state.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.

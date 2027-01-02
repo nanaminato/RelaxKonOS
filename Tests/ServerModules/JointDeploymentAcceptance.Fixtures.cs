@@ -358,6 +358,7 @@ internal static partial class JointDeploymentAcceptance
     {
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
         {
+            nameof(IGitRepositoryHost.RequireCurrentAsync) => Task.CompletedTask,
             "get_UsesHelper" => false,
             "get_CurrentUserId" or "get_ConsoleScope" => null,
             "IsPathWithin" when args is [string root, string candidate] => RelaxKonOS.Server.PathSafety.IsWithin(root, candidate),

@@ -181,6 +181,17 @@ internal static class BackupRecoveryKeyProviderChecks
             await StartAsync(new BackupRecoveryManifestStore(environment, options));
             TestAssert.Assert(File.Exists(failedPath), "An acknowledged cleanup was replayed.");
             var text = await File.ReadAllTextAsync(ledgerFile);
+            var cached = new BackupRecoveryManifestStore(environment, options);
+            var altered = System.Text.Json.Nodes.JsonNode.Parse(text)!;
+            var entries = altered["entries"]!.AsArray();
+            entries[1]!["idempotencyReference"] = entries[0]!["idempotencyReference"]!.DeepClone();
+            await File.WriteAllTextAsync(ledgerFile, altered.ToJsonString());
+            foreach (var candidate in new[] { cached, new BackupRecoveryManifestStore(environment, options) })
+            {
+                try { candidate.Get(second.Manifest.BackupId); throw new Exception("Stale or duplicate backup reference accepted."); }
+                catch (BackupRecoveryException error) { TestAssert.Assert(error.ProblemCode == BackupRecoveryProblemCodes.StoreUnavailable, "Unexpected ledger failure."); }
+            }
+            Console.WriteLine("PASS changed ledger blocks cached lookup and duplicate request references fail on reopen.");
             await File.WriteAllTextAsync(ledgerFile, "{\"retirements\":[]," + text[1..]);
             try { await StartAsync(new BackupRecoveryManifestStore(environment, options)); throw new Exception("Duplicate ledger fields accepted."); }
             catch (BackupRecoveryException error) { TestAssert.Assert(error.ProblemCode == BackupRecoveryProblemCodes.StoreUnavailable, "Ambiguous ledger was not rejected."); }

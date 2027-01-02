@@ -123,8 +123,9 @@ internal sealed record DeploymentUninstallSelection(string PlanId, Guid Applicat
         try
         {
             if (!MatchesRoots(roots)) return false;
-            var claims = ApplicationDeploymentCatalogStore.ReadUninstallClaims(roots.Catalog, ApplicationId);
-            return Docker.LocalDockerInventoryReader.DetachedDeploymentAsync(ApplicationId, ct, claims)
+            var claims = ApplicationDeploymentCatalogStore.ReadUninstallClaims(roots.Catalog, ApplicationId, Engine);
+            using var reader = Docker.LocalDockerInventoryReader.OpenUninstallEngine();
+            return reader.DetachedDeploymentAsync(ApplicationId, ct, claims)
                 .GetAwaiter().GetResult() == Engine && MatchesRoots(roots);
         }
         catch (Exception) { return false; }
@@ -151,6 +152,8 @@ internal sealed partial class ApplicationDeploymentCatalogStore
     {
         if (!Monitor.IsEntered(_gate)) throw new InvalidOperationException();
         var id = review.ApplicationId;
+        if (Find(id) is not { DesiredState: ApplicationDesiredState.Retained } retained ||
+            !retained.ManagedCompose && retained.RetainedEngine != engine) throw new InvalidDataException();
         var root = Path.GetDirectoryName(_path)!;
         var roots = new DeploymentUninstallRoots(root, secrets.RetirementRoot);
         var snapshot = roots.Fingerprint(id);
@@ -164,7 +167,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
 
     // The sealed pre-stop snapshot includes the complete ledger, including all claim
     // proofs. Offline execution never needs to unlock secrets or accept names from the caller.
-    internal static DeploymentVolumeBinding[]? ReadUninstallClaims(string root, Guid id)
+    internal static DeploymentVolumeBinding[]? ReadUninstallClaims(string root, Guid id, string engine)
     {
         var path = Path.Combine(root, "catalog.json");
         var current = PinnedJsonLedger.Read<Ledger>(path, Json, out var stamp);
@@ -172,7 +175,12 @@ internal sealed partial class ApplicationDeploymentCatalogStore
             new PinnedDirectoryReader([root]).Digest(path, stamp) != Stamp(current) ||
             current.Applications.SingleOrDefault(a => a.Id == id) is not
                 { DesiredState: ApplicationDesiredState.Retained, CatalogTemplateId: not null } app) throw new InvalidDataException();
-        if (!app.ManagedCompose) return null;
+        if (!app.ManagedCompose)
+        {
+            if (app.RetainedEngine != engine || !ApplicationDeploymentValidation.IsValidReference(engine, 64))
+                throw new InvalidDataException();
+            return null;
+        }
         if (app.ManagedComposeProof is not { Length: > 0 }) throw new InvalidDataException();
         var claims = (current.Volumes ?? []).Where(v => v.Binding.ApplicationId == id).ToArray();
         if (claims.Any(v => !v.Binding.ManagedCompose || !v.Binding.Valid || v.Attempts.Length != 0 ||

@@ -167,45 +167,6 @@ internal sealed class ApplicationDeploymentRuntime(
         return owned;
     }
 
-    // A renamed container can still belong to this application. Never infer detachment
-    // from the canonical name alone when retiring the last record of ownership.
-    internal async Task<string> UninstallEngineAsync(Guid id, CancellationToken ct)
-    {
-        try
-        {
-            if (engine is not DockerCliEngineService cli || await cli.SelectedLocalEndpointAsync(ct) == null)
-                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.EngineUnavailable);
-            return await LocalDockerInventoryReader.DetachedDeploymentAsync(id, ct);
-        }
-        catch (Exception e) when (!ct.IsCancellationRequested && e is DockerReadException or IOException or
-            UnauthorizedAccessException or TimeoutException or System.Text.Json.JsonException or OperationCanceledException)
-        {
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.EngineUnavailable);
-        }
-    }
-
-    internal async Task RequireDetachedAsync(Guid id, CancellationToken ct)
-    {
-        try
-        {
-            await PreflightEngineAsync(ct);
-            var stem = ApplicationDeploymentValidation.ContainerName(id);
-            foreach (var row in await ApplicationContainerObservation.ListAsync(engine, ct))
-            {
-                var details = await engine.GetContainerAsync(row.Id, ct);
-                if (details is null || !ApplicationContainerObservation.MatchesInspection(row, details, row.Names)
-                    || details.Name == stem || details.Name.StartsWith(stem + "-", StringComparison.Ordinal)
-                    || Guid.TryParse(ApplicationDeploymentValidation.Label(details.Labels,
-                        ApplicationDeploymentValidation.ApplicationIdLabel), out var owner) && owner == id)
-                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
-            }
-        }
-        catch (Exception error) when (error is DockerReadException or IOException or InvalidOperationException)
-        {
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.EngineUnavailable);
-        }
-    }
-
     public async Task<DockerOperationResult> PullAsync(string imageReference, string? resolvedImageReference, CancellationToken cancellationToken, Action<string> onOutput)
         => await engine.PullImageAsync(new DockerImageOperationRequest(imageReference), resolvedImageReference, cancellationToken, onOutput);
 
@@ -269,14 +230,53 @@ internal sealed class ApplicationDeploymentRuntime(
     internal ApplicationDeploymentRuntime PinObservation(DeploymentObservationEngine source, string endpoint) =>
         new(source.Pin(endpoint), options, httpClients, logger);
 
-    internal async Task<ApplicationDeploymentRuntime> PinDeletionAsync(string? containerId, CancellationToken ct)
+    internal static List<string> DeploymentMounts(Guid applicationId, RevisionRecord revision, string? secretsDirectory)
+    {
+        var mounts = revision.Volumes
+            .Select(volume => $"{ApplicationDeploymentValidation.VolumeName(applicationId, volume.Name)}:{volume.ContainerPath}{(volume.ReadOnly ? ":ro" : string.Empty)}")
+            .ToList();
+        // Secret bodies are delivered as files, never as environment values, so they stay out of the
+        // create request, the process list, and an inspect result. One directory per revision keeps a
+        // rollback target readable until its revision is retired.
+        if (!string.IsNullOrWhiteSpace(secretsDirectory) && revision.Configuration.Any(entry => entry.IsSecret))
+            mounts.Add($"{secretsDirectory}:{ApplicationDeploymentService.SecretsMountPath}:ro");
+
+        return mounts;
+    }
+
+    internal async Task<ApplicationDeploymentRuntime> PinLifecycleAsync(ApplicationRecord application,
+        DeploymentOperationKind kind, bool force, CancellationToken ct)
+    {
+        if (engine is not DockerCliEngineService cli)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        return new(await cli.PinLifecycleAsync(application, kind, force, ct), options, httpClients, logger);
+    }
+
+    internal Task VerifyLifecycleAsync(CancellationToken ct) =>
+        ((DockerCliEngineService)engine).VerifyLifecycleAsync(ct);
+
+    internal async Task<ApplicationDeploymentRuntime> PinReinstallAsync(ApplicationRecord app,
+        RevisionRecord revision, Guid operation, DeploymentVolumeBinding[] claims, ApplicationDeploymentSecretStore secrets, CancellationToken ct)
+    {
+        if (engine is not DockerCliEngineService cli || await cli.SelectedLocalEndpointAsync(ct) is not { } endpoint)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        try { return new(cli.PinReinstall(endpoint, app, revision, operation, claims, secrets), options, httpClients, logger); }
+        catch (DockerReadException)
+        {
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        }
+    }
+
+    internal string? LifecycleEngine => (engine as DockerCliEngineService)?.LifecycleEngine;
+
+    internal async Task<ApplicationDeploymentRuntime> PinDeletionAsync(ApplicationRecord application, CancellationToken ct)
     {
         if (engine is not DockerCliEngineService cli) return this;
+        if (application.ContainerId != null)
+            return await PinLifecycleAsync(application, DeploymentOperationKind.Delete, true, ct);
         if (await cli.SelectedLocalEndpointAsync(ct) is not { } endpoint)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
-        if (containerId != null && !DockerResourceCatalog.IsFullId(containerId))
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
-        return new(cli.PinDeploymentDeletion(endpoint, containerId), options, httpClients, logger);
+        return new(cli.PinRead(endpoint), options, httpClients, logger);
     }
 
     internal async Task<bool> CheckVolumeRemovalAsync(Guid applicationId, string volumeName,
@@ -299,7 +299,7 @@ internal sealed class ApplicationDeploymentRuntime(
     }
 
     internal Task<IReadOnlyList<DockerDeploymentMount>> InspectDeploymentMountsAsync(
-        string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort? port, CancellationToken ct) =>
+        string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort port, CancellationToken ct) =>
         engine.InspectDeploymentMountsAsync(containerId, secrets, port, ct);
 
     internal async Task<LocalDockerInventoryReader> OpenRetainedVolumeEngineAsync(CancellationToken ct)
@@ -307,24 +307,6 @@ internal sealed class ApplicationDeploymentRuntime(
         if (engine is not DockerCliEngineService cli || await cli.SelectedLocalEndpointAsync(ct) is not { } selected)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
         return LocalDockerInventoryReader.Open(selected);
-    }
-
-    internal async Task<DeploymentVolumeBinding[]> CaptureVolumesAsync(ApplicationRecord app, RevisionRecord revision,
-        CancellationToken ct)
-    {
-        if (revision.Volumes.Length == 0 || engine is not DockerCliEngineService cli) return [];
-        try
-        {
-            var selected = await cli.SelectedLocalEndpointAsync(ct);
-            if (selected is null) return []; // No authority for a later local deletion.
-            using var reader = LocalDockerInventoryReader.Open(selected);
-            return await reader.CaptureVolumesAsync(app, revision, ct);
-        }
-        catch (Exception error) when (error is DockerReadException or IOException or InvalidOperationException
-            or UnauthorizedAccessException or TimeoutException or FormatException or System.Text.Json.JsonException)
-        {
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
-        }
     }
 
     internal async Task RequireRetainedVolumesAsync(Guid applicationId, IReadOnlyList<ApplicationVolumeRecord> volumes,
@@ -358,14 +340,7 @@ internal sealed class ApplicationDeploymentRuntime(
         var ports = new List<string>();
         if (application.HostPort is { } hostPort)
             ports.Add($"{application.BindAddress}:{hostPort}:{application.ContainerPort}");
-        var mounts = revision.Volumes
-            .Select(volume => $"{ApplicationDeploymentValidation.VolumeName(application.Id, volume.Name)}:{volume.ContainerPath}{(volume.ReadOnly ? ":ro" : string.Empty)}")
-            .ToList();
-        // Secret bodies are delivered as files, never as environment values, so they stay out of the
-        // create request, the process list, and an inspect result. One directory per revision keeps a
-        // rollback target readable until its revision is retired.
-        if (!string.IsNullOrWhiteSpace(secretsDirectory) && revision.Configuration.Any(entry => entry.IsSecret))
-            mounts.Add($"{secretsDirectory}:{ApplicationDeploymentService.SecretsMountPath}:ro");
+        var mounts = DeploymentMounts(application.Id, revision, secretsDirectory);
 
         var request = new DockerContainerCreateRequest(
             containerName,
@@ -390,6 +365,30 @@ internal sealed class ApplicationDeploymentRuntime(
     public async Task<DockerOperationResult> StartAsync(string containerId, CancellationToken cancellationToken)
         => await engine.ApplyContainerActionAsync(containerId, "start", new DockerContainerActionRequest(), cancellationToken);
 
+    internal async Task<bool> CleanCandidateAsync(RevisionRecord revision, Guid operation, string id,
+        bool canonical, CancellationToken ct)
+    {
+        if (!DockerResourceCatalog.IsFullId(id) || revision.ImageId is not { Length: > 0 } image ||
+            operation == Guid.Empty || revision.ApplicationId == Guid.Empty || revision.Id == Guid.Empty) return false;
+        var app = revision.ApplicationId;
+        var name = canonical ? ApplicationDeploymentValidation.ContainerName(app)
+            : ApplicationDeploymentValidation.CandidateContainerName(app);
+        async Task<bool> MatchesAsync(bool stopped)
+        {
+            var row = await InspectAsync(id, ct);
+            if (row == null || row.Id != id || row.Name != name || row.ImageId != image ||
+                stopped && row.State is not ("created" or "exited")) return false;
+            string? Label(string key) => ApplicationDeploymentValidation.Label(row.Labels, key);
+            return ApplicationDeploymentValidation.IsOwnedBy(row.Labels, app)
+                && Label(ApplicationDeploymentValidation.RoleLabel) == ApplicationDeploymentValidation.RoleCandidate
+                && Label(ApplicationDeploymentValidation.OperationLabel) == operation.ToString("D")
+                && Label(ApplicationDeploymentValidation.RevisionIdLabel) == revision.Id.ToString("D")
+                && Label(ApplicationDeploymentValidation.RevisionLabel) == revision.Number.ToString(CultureInfo.InvariantCulture);
+        }
+        return await MatchesAsync(false) && (await StopAsync(id, force: true, ct)).Success
+            && await MatchesAsync(true) && (await RemoveStoppedAsync(id, ct)).Success;
+    }
+
     public async Task<DockerOperationResult> StopAsync(string containerId, bool force, CancellationToken cancellationToken)
         => await engine.ApplyContainerActionAsync(containerId, "stop", new DockerContainerActionRequest(Force: force, Confirmed: true), cancellationToken);
 
@@ -397,8 +396,8 @@ internal sealed class ApplicationDeploymentRuntime(
     /// Removes a container this application owns. Confirmation is already established by the
     /// protocol request that authorized the operation; the server does not ask itself again.
     /// </summary>
-    public async Task<DockerOperationResult> RemoveAsync(string containerId, CancellationToken cancellationToken)
-        => await engine.ApplyContainerActionAsync(containerId, "delete", new DockerContainerActionRequest(Force: true, Confirmed: true), cancellationToken);
+    public async Task<DockerOperationResult> RemoveStoppedAsync(string containerId, CancellationToken cancellationToken)
+        => await engine.ApplyContainerActionAsync(containerId, "delete", new DockerContainerActionRequest(Force: false, Confirmed: true), cancellationToken);
 
     public async Task<DockerOperationResult> RenameAsync(string containerId, string newName, CancellationToken cancellationToken)
         => await engine.UpdateContainerAsync(containerId, new DockerContainerUpdateRequest(newName), cancellationToken);

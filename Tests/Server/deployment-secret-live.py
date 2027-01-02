@@ -178,7 +178,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
 
     def run(revision=None):
         if revision:
-            action, body = 'rollback', dict(revisionId=revision, confirmed=True)
+            action, body = 'rollback', dict(revisionId=revision, expectedUpdatedAt=api(path)['application']['updatedAt'], confirmed=True)
         else:
             action = 'deploy'
             body = dict(confirmed=True, source=dict(imageReference=repository+':stable'),

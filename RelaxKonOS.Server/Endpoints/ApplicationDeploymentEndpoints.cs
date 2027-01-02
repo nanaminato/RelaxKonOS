@@ -1,5 +1,3 @@
-using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
@@ -71,12 +69,12 @@ public static class ApplicationDeploymentEndpoints
                 HandleAsync(async () =>
                 {
                     if (!request.Confirmed) return Problem(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
-                    var actor = Actor(http.User);
+                    var actor = Actor(http);
                     Guid? waitingForReceipt = null;
                     CatalogApplicationInstallDto installed;
                     try
                     {
-                        installed = await mutations.InstallAsync(actor, Key(http), RequestReference(request),
+                        installed = await mutations.InstallAsync(actor, Key(http), RequestReference(http, request),
                             () => RequireControlAsync(http), async write =>
                         {
                             var template = ApplicationCatalog.Require(request.TemplateId, request.TemplateVersion);
@@ -93,7 +91,8 @@ public static class ApplicationDeploymentEndpoints
                             using var admission = ApplicationDeploymentCoordinator.RequireEngine();
                             var application = await manager.CreateAsync(bound.Definition, actor, ct, template, write);
                             var operation = coordinator.Start(new DeploymentRequest(application.Id, DeploymentOperationKind.Deploy,
-                                bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService), actor, Key(http), awaitInstallReceipt: true);
+                                bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService,
+                                RequestOwner: ObservationRequestAccess.For(http).Actor), actor, Key(http), awaitInstallReceipt: true);
                             waitingForReceipt = operation.OperationId;
                             return new CatalogApplicationInstallDto(application, operation, template.Id, template.Version);
                         }, application =>
@@ -103,7 +102,8 @@ public static class ApplicationDeploymentEndpoints
                             var template = ApplicationCatalog.Require(request.TemplateId, request.TemplateVersion);
                             var bound = template.Bind(request, options.EnableManagedComposePreview && dispatch.Available);
                             return coordinator.FindCatalogInstall(new DeploymentRequest(application.Id, DeploymentOperationKind.Deploy,
-                                bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService), actor, Key(http));
+                                bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService,
+                                RequestOwner: ObservationRequestAccess.For(http).Actor), actor, Key(http));
                         }, ct);
                     }
                     catch
@@ -126,7 +126,7 @@ public static class ApplicationDeploymentEndpoints
             (HttpContext http, ApplicationDeploymentManager manager, CancellationToken ct) =>
                 HandleAsync(async () =>
                 {
-                    var applications = await manager.ListAsync(ct);
+                    var applications = await manager.ListAsync(() => RequireObservationAsync(http), ct);
                     return Results.Ok(await CanManageAsync(http) ? applications.Select(manager.ReadReceipt).ToArray() : applications);
                 }))
             .RequireAuthorization(ReadPolicy);
@@ -136,8 +136,8 @@ public static class ApplicationDeploymentEndpoints
                 ApplicationDeploymentDefinitionMutationStore mutations, CancellationToken ct) =>
                 HandleAsync(async () =>
                 {
-                    var receipt = await mutations.ExecuteAsync(Actor(http.User), Key(http), "create", RequestReference(request),
-                        () => RequireControlAsync(http), write => manager.CreateAsync(request, Actor(http.User), ct, write: write), ct);
+                    var receipt = await mutations.ExecuteAsync(Actor(http), Key(http), "create", RequestReference(http, request),
+                        () => RequireControlAsync(http), write => manager.CreateAsync(request, Actor(http), ct, write: write), ct);
                     await RequireControlAsync(http);
                     return Results.Ok(manager.ReadReceipt(receipt));
                 }))
@@ -147,7 +147,7 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, HttpContext http, ApplicationDeploymentManager manager, CancellationToken ct) =>
                 HandleAsync(async () =>
                 {
-                    var snapshot = await manager.SnapshotAsync(applicationId, ct);
+                    var snapshot = await manager.SnapshotAsync(applicationId, () => RequireObservationAsync(http), ct);
                     return Results.Ok(await CanManageAsync(http) ? snapshot with
                     {
                         Application = manager.ReadReceipt(snapshot.Application),
@@ -161,8 +161,8 @@ public static class ApplicationDeploymentEndpoints
                 ApplicationDeploymentDefinitionMutationStore mutations, CancellationToken ct) =>
                 HandleAsync(async () =>
                 {
-                    var receipt = await mutations.ExecuteAsync(Actor(http.User), Key(http), "update",
-                        RequestReference(new { applicationId, request }), () => RequireControlAsync(http),
+                    var receipt = await mutations.ExecuteAsync(Actor(http), Key(http), "update",
+                        RequestReference(http, new { applicationId, request }), () => RequireControlAsync(http),
                         write => manager.UpdateAsync(applicationId, request, ct, write), ct);
                     await RequireControlAsync(http);
                     return Results.Ok(manager.ReadReceipt(receipt));
@@ -187,15 +187,9 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, int? tail, HttpContext http, ApplicationDeploymentManager manager, CancellationToken ct) =>
                 HandleAsync(async () =>
                 {
-                    var access = ObservationRequestAccess.For(http);
-                    async Task RequireCurrent()
-                    {
-                        if (!await access.CurrentAsync())
-                            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
-                    }
                     var reader = http.RequestServices.GetRequiredService<DeploymentObservationEngine>();
-                    var logs = await reader.ReadAsync(manager, applicationId, tail ?? 200, RequireCurrent, ct);
-                    await RequireCurrent();
+                    var logs = await reader.ReadAsync(manager, applicationId, tail ?? 200, () => RequireObservationAsync(http), ct);
+                    await RequireObservationAsync(http);
                     return Results.Ok(logs);
                 }))
             .RequireAuthorization(ReadPolicy);
@@ -209,8 +203,8 @@ public static class ApplicationDeploymentEndpoints
                 _ = manager.Require(applicationId);
                 var operation = coordinator.Start(
                     new DeploymentRequest(applicationId, DeploymentOperationKind.Deploy, request.Source, ExpectedUpdatedAt: request.ExpectedUpdatedAt,
-                        ArchiveOwner: request.Source?.ArchiveReferenceId == null ? null : ObservationRequestAccess.For(http).Actor),
-                    Actor(http.User), Key(http));
+                        RequestOwner: ObservationRequestAccess.For(http).Actor),
+                    Actor(http), Key(http));
                 return Accepted(operation);
             }))
             .RequireAuthorization(ManagePolicy);
@@ -223,18 +217,23 @@ public static class ApplicationDeploymentEndpoints
         group.MapPost(ApplicationDeploymentApiRoutes.CatalogUpdatePattern,
             (Guid applicationId, UpdateCatalogApplicationRequest request, HttpContext http,
                 ApplicationDeploymentCoordinator coordinator) => Handle(() => Accepted(coordinator.Start(
-                    new DeploymentRequest(applicationId, DeploymentOperationKind.Deploy, CatalogUpdate: request), Actor(http.User), Key(http)))))
+                    new DeploymentRequest(applicationId, DeploymentOperationKind.Deploy, CatalogUpdate: request,
+                        RequestOwner: ObservationRequestAccess.For(http).Actor), Actor(http), Key(http)))))
             .RequireAuthorization(ManagePolicy);
 
         group.MapPost(ApplicationDeploymentApiRoutes.RollbackPattern,
             (Guid applicationId, RollbackApplicationRequest request, HttpContext http,
                 ApplicationDeploymentCoordinator coordinator, ApplicationDeploymentManager manager) => Handle(() =>
             {
+                if (request.RevisionId == Guid.Empty || request.ExpectedUpdatedAt == default)
+                    return Problem(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
                 if (!request.Confirmed) return Problem(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
                 _ = manager.Require(applicationId);
                 var operation = coordinator.Start(
-                    new DeploymentRequest(applicationId, DeploymentOperationKind.Rollback, RevisionId: request.RevisionId),
-                    Actor(http.User), Key(http));
+                    new DeploymentRequest(applicationId, DeploymentOperationKind.Rollback, RequestOwner: ObservationRequestAccess.For(http).Actor,
+                        RevisionId: request.RevisionId,
+                        ExpectedUpdatedAt: request.ExpectedUpdatedAt),
+                    Actor(http), Key(http));
                 return Accepted(operation);
             }))
             .RequireAuthorization(ManagePolicy);
@@ -414,9 +413,11 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, ReinstallCatalogApplicationRequest request, HttpContext http,
                 ApplicationDeploymentCoordinator coordinator) => Handle(() =>
             {
+                if (request.RevisionId == Guid.Empty || request.ExpectedUpdatedAt == default)
+                    return Problem(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
                 if (!request.Confirmed) return Problem(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
                 return Accepted(coordinator.Start(new DeploymentRequest(applicationId, DeploymentOperationKind.Reinstall,
-                    RevisionId: request.RevisionId), Actor(http.User), Key(http)));
+                    RequestOwner: ObservationRequestAccess.For(http).Actor, RevisionId: request.RevisionId, ExpectedUpdatedAt: request.ExpectedUpdatedAt), Actor(http), Key(http)));
             }))
             .RequireAuthorization(ManagePolicy);
 
@@ -426,11 +427,12 @@ public static class ApplicationDeploymentEndpoints
                 ApplicationDeploymentCoordinator coordinator) => Handle(() =>
             {
                 if (BusinessRemovalScope.From(http.User) is not { } scope ||
-                    !Guid.TryParse(Actor(http.User), out var actor) || actor != scope.UserId) return Results.Forbid();
+                    ObservationRequestAccess.For(http).SubjectId != scope.UserId) return Results.Forbid();
                 var operation = coordinator.Start(
                     new DeploymentRequest(applicationId, DeploymentOperationKind.Delete, DeletionScope: scope,
+                        RequestOwner: ObservationRequestAccess.For(http).Actor,
                         DeleteVolumes: request.DeleteVolumes, ExpectedUpdatedAt: request.ExpectedUpdatedAt, DeleteConfirmed: request.Confirmed),
-                    Actor(http.User), Key(http));
+                    Actor(http), Key(http));
                 return Accepted(operation);
             }))
             .RequireAuthorization(ManagePolicy);
@@ -528,34 +530,38 @@ public static class ApplicationDeploymentEndpoints
     private static Task<IResult> Lifecycle(Guid applicationId, DeploymentOperationKind kind, ApplicationLifecycleRequest request,
         HttpContext http, ApplicationDeploymentCoordinator coordinator, ApplicationDeploymentManager manager) => HandleAsync(() =>
     {
+        if (request.ExpectedUpdatedAt == default) return Task.FromResult(Problem(ApplicationDeploymentProblemCodes.InvalidRequest, 400));
         if (request.Force && !request.Confirmed) return Task.FromResult(Problem(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400));
         _ = manager.Require(applicationId);
-        var operation = coordinator.Start(new DeploymentRequest(applicationId, kind, Force: request.Force),
-            Actor(http.User), Key(http));
+        var operation = coordinator.Start(new DeploymentRequest(applicationId, kind, Force: request.Force,
+            RequestOwner: ObservationRequestAccess.For(http).Actor,
+            ExpectedUpdatedAt: request.ExpectedUpdatedAt),
+            Actor(http), Key(http));
         return Task.FromResult(Accepted(operation));
     });
 
     /// <summary>An idempotency key is mandatory for every action that can create a resource.</summary>
     private static string Key(HttpContext http) => http.Request.Headers["Idempotency-Key"].ToString();
 
-    private static string RequestReference<T>(T request) => ApplicationDeploymentValidation.Reference(
-        System.Text.Json.JsonSerializer.Serialize(request, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default));
+    // Keep the account identity for build ownership and audit. A key reused outside
+    // the original workspace must conflict, never allocate a second mutation.
+    private static string RequestReference<T>(HttpContext http, T request) =>
+        ApplicationDeploymentValidation.Reference(System.Text.Json.JsonSerializer.Serialize(
+            new { Owner = ObservationRequestAccess.For(http).Actor, Request = request },
+            RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default));
 
-    /// <summary>The actor is a stable identifier, never a display name, and is only ever stored hashed.</summary>
-    private static string Actor(ClaimsPrincipal user) =>
-        user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
+    private static string Actor(HttpContext http) => ObservationRequestAccess.For(http).SubjectId.ToString("D");
+
+    private static async Task RequireObservationAsync(HttpContext http)
+    {
+        if (!await ObservationRequestAccess.For(http).CurrentAsync())
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
+    }
 
     // Check current control after any slow Engine inspection. A stale controller token can
     // retain read access, but must not cause a secret to be unprotected.
-    private static async Task<bool> CanManageAsync(HttpContext http)
-    {
-        http.Response.Headers.CacheControl = "no-store";
-        if (http.Features.Get<ObservationRequestAccess>() is { } access)
-            return await access.DiscloseConfigurationAsync();
-        // Backup recovery has its own scope and also calls RequireControlAsync.
-        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
-        return (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
-    }
+    private static Task<bool> CanManageAsync(HttpContext http) =>
+        ObservationRequestAccess.For(http).DiscloseConfigurationAsync();
 
     private static async Task RequireRemovalScopeAsync(HttpContext http, BusinessRemovalScope scope)
     {

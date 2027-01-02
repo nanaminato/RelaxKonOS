@@ -8,6 +8,17 @@ import org.junit.Test
 class BackupRecoveryWireTest {
     private val manifest = """{"backupId":"b-1","operationId":"o-1","applicationId":"a-1","state":"verified","keyId":"operator-v1","objects":[{"kind":"applicationDefinition","reference":"a-1","consistencyMethod":"catalog-transaction","length":42,"sha256":"${"a".repeat(64)}"}],"problemCode":null}"""
 
+    @Test fun `eligible preflight requires proof without keeping it in display state`() {
+        val ready = """{"backupId":"b","sourceApplicationId":"a","createsNewInstance":true,"canRestore":true,"blockers":[]}"""
+        val verified = ready.dropLast(1) + ""","restoreProof":"ephemeral-proof"}"""
+        val result = BackupRecoveryWire.preflight(verified)
+        assertTrue(result.canRestore)
+        assertFalse(result.toString().contains("ephemeral-proof"))
+        assertTrue(runCatching { BackupRecoveryWire.preflight(ready) }.isFailure)
+        assertTrue(runCatching { BackupRecoveryWire.preflight(verified.replace("[]", """["blocked"]""")) }.isFailure)
+        assertTrue(runCatching { BackupRecoveryWire.preflight(verified.replace(":true", ":false")) }.isFailure)
+    }
+
     @Test fun `parses manifest list and preflight blockers`() {
         val parsed = BackupRecoveryWire.manifests("[$manifest]").single()
         assertEquals("b-1", parsed.backupId)

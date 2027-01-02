@@ -1,0 +1,42 @@
+1066 | 2027-01-02 +08:00 | Windows x64 Docker Desktop, temporary test catalogs, cached BusyBox 1.37.
+PowerShell from repository root. Linux runs as UID 1656 without a host Docker socket.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1066-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1066-build.log | Select-Object -First 6; Get-Content artifacts/1066-build.log -Tail 4;if($c){exit $c};foreach ($case in 'catalog-update-only','catalog-removal-live'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1066-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1066-$case.log" -Tail 5; if($c){exit $c}}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --catalog-update-only *> artifacts/1066-linux.log;$c=$LASTEXITCODE;Get-Content artifacts/1066-linux.log -Tail 4;exit $c
+Build exit 0 (17 warnings). Three runs exited 0.
+SHA256
+a527adf3a3fc8f082b24d4a3928cf35f09be7f30182f194f87fce66121e1e59f  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentCatalogStore.Volumes.cs
+dbc8bb7296c0a53016a21f4bbd67fe7d68a896d3235fca0d90cc707550a95c3f  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+7a0061af447ea92c020a250d7ccee9eb3d609abe8260fe7d1eb82a8c52eb6f78  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentRuntime.cs
+eaba23d0a01f7f5d3e19012d87992ceaf5caef8488143fd945d8a359635e5101  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentSecretStore.Mounts.cs
+660fb8ad485875dbdce568ed0be70031fc117765e1a0e4b3623a7d587027e823  RelaxKonOS.Server/Docker/DockerCliEngineService.cs
+497aeae8df4000e10039f269de7d1eca4f7bb0ec414cc74c9c2d17cdafd7cd14  RelaxKonOS.Server/Docker/DockerCliEngineService.Reinstall.cs
+4842394d3b98f8e26c5bc03d8ba6e1f382767f4dfeb5315520f806098a93000c  RelaxKonOS.Server/Docker/DeploymentVolumeInventory.cs
+c743635cb1d3442c4e618408a2aa222fb49d2bdbb7a886471d40ea2b5e6c3ec9  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+d797a908a5aef367e27a1c73391611a378ab0155780d3010d510fc32e87b246c  Tests/Server/RelaxKonOS.Server.Tests/CatalogComposeInventory.cs
+c2a9a19cd261ac8d6fe0a05cefe9232e8a74955c2e9d83dd19e595b361944ce8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+f63341bc8cff288274bba7df6a754f08b5303ffc6b2e9c800d6efdb12861d41d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+362e25fdfbc6ea55cf927c34689e30df9c50999dd73a2a88d7868fe418084836  artifacts/1066-build.log
+606c11591e4cad72561d31cc3073cdf5b8d44320351bccec6934a33348c307dd  artifacts/1066-catalog-removal-live.log
+e79f4fb7dce8beadbbbffeaa8011ad485c12b73555f2c2dadcb3e0dfa4069c76  artifacts/1066-catalog-update-only.log
+ffa72d53115e6db32d26f39091c3ac1369171b89156fa6e6ae052e7fb827d176  artifacts/1066-linux.log
+
+1066-catalog-removal-live.log
+PASS retention rejected changed mount mode and destination before stop.
+PASS secret mount validator required original revision path and read-only mode.
+PASS pinned reinstall ignored ambient context change, rejected foreign daemon, name, labels, image and replay, started, renamed and compensated one full receipt.
+PASS marker survived pinned reinstall, same-name same-label replacement refused before create.
+PASS real Docker isolated workload started, stopped and removed, reopened retention preserved daemon digest and secret, separate retirement committed.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1066-catalog-update-only.log
+PASS retention rejected changed mount mode and destination before stop.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1066-linux.log
+PASS retention rejected changed mount mode and destination before stop.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+Host inventory recheck 2027-01-02 +08:00, no service writes, identifiers omitted
+Get-Service -Name '*RelaxKon*'    1 match, personal Helper running, no system service matched
+adb devices                      0 authorized devices
+Test-Path .codex-scratch/remote-acceptance/connections.local.md    False

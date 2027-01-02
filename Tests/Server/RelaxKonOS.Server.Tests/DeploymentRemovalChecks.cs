@@ -112,7 +112,7 @@ internal static class DeploymentRemovalChecks
         var request = new DeploymentRequest(app.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: app.UpdatedAt,
             DeleteConfirmed: true, DeletionScope: deletionScope);
         var digest = ApplicationDeploymentService.Fingerprint(request);
-        var op = operations.Create(app.Id, app.Name, request.Kind, "actor", "delete-key", digest, ApplicationDeploymentService.Resources(app.Id), out _).Operation;
+        var op = operations.Create(app.Id, app.Name, request.Kind, "actor", "delete-key", digest, out _).Operation;
         void Delete() => secrets.RemoveApplication(app, op.OperationId, digest, deletionScope, purge: false);
         Reject(Delete);
         Check(File.ReadAllText(unknown) == value && File.ReadAllText(input) == value);
@@ -193,10 +193,11 @@ internal static class DeploymentRemovalChecks
 
     public static async Task RetainedAsync(ApplicationDeploymentManager manager, ApplicationDeploymentCatalogStore catalog,
         ApplicationDeploymentSecretStore secrets, ApplicationRecord sample, RevisionRecord revision,
-        IHostEnvironment environment, ApplicationDeploymentOptions options)
+        IHostEnvironment environment, ApplicationDeploymentOptions options, CatalogComposeInventory inventory,
+        CatalogUpdateEngine engine, ApplicationDeploymentManager? live)
     {
         var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var app = sample with { Id = Guid.NewGuid(), Name = "delete-retained", CurrentRevisionId = null,
+        var app = sample with { Id = Guid.NewGuid(), Name = "delete-retained", CurrentRevisionId = null, RetainedEngine = null,
             ContainerId = null, ContainerName = null, DesiredState = ApplicationDesiredState.Stopped };
         var id = app.Id;
         var write = new DefinitionWrite(new string('A', 64), new string('B', 64), "install", new string('C', 64));
@@ -216,12 +217,86 @@ internal static class DeploymentRemovalChecks
         await Refuse(Review);
         RetainedVolumeChecks.Capture(catalog, secrets, app, published);
         Check(catalog.RetainedVolumes(scope).Length == 0);
-        catalog.MarkRetained(id);
+        var fixtureId = inventory.EngineId;
+        if (live != null)
+        {
+            var selected = new RelaxKonOS.Server.Docker.DockerCliEngineService(new(), new DisabledDockerProxyResolver(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<RelaxKonOS.Server.Docker.DockerCliEngineService>.Instance);
+            inventory.EngineId = (await DeploymentObservationEngine.ForEngine(selected, null).Identify(default)).EngineId;
+            await Refuse(() => live.ReviewRemovalAsync(sample.Id, scope, default));
+        }
+        catalog.MarkRetained(catalog.Find(id)!, ApplicationDeploymentValidation.Reference(inventory.EngineId));
         var review = await Review();
         Check(review.RevisionId == published.Id && review.RevisionCount == 1 && review.PreservedVolumeCount == 1
             && review.SecretVersionCount == 1);
         var request = new CatalogRemovalRequest(review, id, app.Name);
         Task<CatalogRemovalReceipt> Apply(CatalogRemovalRequest body) => manager.ApplyRemovalAsync(id, scope, body, () => true, default);
+        inventory.Platform = "windows";
+        await Refuse(Review);
+        inventory.Platform = "linux";
+        var originalEngine = inventory.EngineId;
+        var offlineReview = await manager.ReviewRemovalAsync(id, scope, default, uninstall: true);
+        inventory.SystemEngineId = "different-system";
+        await Refuse(() => manager.ConfirmUninstallAsync(id, scope, request with { Review = offlineReview }, default));
+        Check(inventory.EngineId == inventory.SystemEngineId);
+        inventory.SystemEngineId = null;
+        inventory.EngineId = originalEngine;
+        Console.WriteLine("PASS retained removal refused uninstall ticket for different system daemon.");
+        inventory.EngineId = "replacement-daemon";
+        await Refuse(Review);
+        await Refuse(() => manager.ReviewRemovalAsync(id, scope, default, uninstall: true));
+        await Refuse(() => Apply(request));
+        Console.WriteLine("PASS first review, uninstall authorization review and confirmation all rejected a replacement retention engine.");
+        inventory.EngineId = originalEngine;
+        var reads = 0;
+        inventory.BeforeContainerList = () =>
+        {
+            if (++reads == 2) inventory.EngineId = "switched-during-list";
+        };
+        await Refuse(Review);
+        Check(reads == 2);
+        inventory.EngineId = originalEngine;
+        const string renamed = "renamed-after-review";
+        reads = 0;
+        inventory.BeforeContainerList = () =>
+        {
+            if (++reads == 2)
+                engine.Containers.Add(renamed, new(new string('f', 64), renamed, "image", "", "exited", "", "", "", "",
+                    [], [], [], [], new Dictionary<string, string> { [ApplicationDeploymentValidation.ApplicationIdLabel] = id.ToString("D") }));
+        };
+        await Refuse(() => Apply(request));
+        inventory.BeforeContainerList = null;
+        Check(reads == 2 && engine.Containers.Remove(renamed) && catalog.Find(id) != null &&
+            secrets.Reveal(id, "TOKEN", 1) == value && catalog.RemovalReceipt(id, review.PlanId, scope) == null);
+        Console.WriteLine("PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.");
+        if (live != null)
+        {
+            var real = await live.ReviewRemovalAsync(id, scope, default);
+            var cli = new RelaxKonOS.Server.Docker.DockerCliEngineService(new(),
+                new DisabledDockerProxyResolver(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<RelaxKonOS.Server.Docker.DockerCliEngineService>.Instance);
+            Check(await cli.SelectedLocalEndpointAsync(default) != null);
+            var image = (await cli.ListImagesAsync()).Single(row => row.Repository == "busybox" && row.Tag == "1.37");
+            var created = await cli.CreateContainerAsync(new("retirement-check-" + id.ToString("N"),
+                image.Id, ["true"], Network: "none", Labels: [$"{ApplicationDeploymentValidation.ApplicationIdLabel}={id:D}"]));
+            Check(created.Success);
+            try
+            {
+                await Refuse(() => live.ApplyRemovalAsync(id, scope, request with { Review = real }, () => true, default));
+                Check((await cli.GetContainerAsync(created.ContainerId!))?.State == "created" &&
+                    catalog.RemovalReceipt(id, real.PlanId, scope) == null && secrets.Reveal(id, "TOKEN", 1) == value);
+                Console.WriteLine("PASS real noncanonical never-started Docker container blocked removal, preserved container, secret and definition.");
+            }
+            finally
+            {
+                Check((await cli.ApplyContainerActionAsync(created.ContainerId!, "delete", new(Force: false, Confirmed: true))).Success);
+            }
+            inventory.EngineId = fixtureId;
+            await Refuse(() => Apply(request with { Review = real }));
+            inventory.EngineId = originalEngine;
+            Check(catalog.Find(id) != null && secrets.Reveal(id, "TOKEN", 1) == value);
+            Console.WriteLine("PASS real local Docker and fixture daemon rejected foreign retention identity and signed review without removing definition or secret.");
+        }
         await Refuse(() => Apply(request with { ConfirmedApplicationId = sample.Id }));
         await Refuse(() => Apply(request with { ConfirmedName = sample.Name }));
         await Refuse(() => Apply(request with { Review = review with { SecretVersionCount = 0 } }));
@@ -238,11 +313,14 @@ internal static class DeploymentRemovalChecks
         await Refuse(() => Apply(request));
         Check(catalog.Find(id) != null && secrets.Has(id, "TOKEN", 2));
 
+        inventory.EngineId = fixtureId;
+        if (live != null) manager = live;
         var current = request with { Review = await Review() };
         Check(current.Review.SecretVersionCount == 2);
         OfflineDecision(environment, options, scope, current.Review, sample.Id);
         var receipt = await Apply(current);
         Check(receipt == await Apply(current) && receipt.PlanId == current.Review.PlanId);
+        if (live != null) Console.WriteLine("PASS same real Docker engine accepted temporary catalog removal, original receipt replayed.");
         var reopened = new ApplicationDeploymentCatalogStore(environment, options);
         var reloaded = new ApplicationDeploymentSecretStore(environment, options,
             DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(environment.ContentRootPath, "keys"))), reopened);
@@ -299,11 +377,18 @@ internal static class DeploymentRemovalChecks
             DeploymentUninstallSelection? captured = null;
             secrets.WithDefinition(() => catalog.WithApplication(id, app =>
             {
-                captured = catalog.PrepareUninstall(review, scope, secrets, history, new string('D', 64));
+                captured = catalog.PrepareUninstall(review, scope, secrets, history, app.RetainedEngine!);
                 return app;
             }));
             var selection = captured!;
-            Check(selection.MatchesRoots(roots) && selection.Ticket != null);
+            Check(selection.MatchesRoots(roots) && selection.Ticket != null &&
+                ApplicationDeploymentCatalogStore.ReadUninstallClaims(root, id, selection.Engine) == null);
+            try
+            {
+                ApplicationDeploymentCatalogStore.ReadUninstallClaims(root, id, new string('D', 64));
+                throw new InvalidOperationException("Offline reader accepted another engine.");
+            }
+            catch (InvalidDataException) { }
             using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                 .UseSqlite("Data Source=:memory:").Options);
             db.Database.OpenConnection();

@@ -85,7 +85,7 @@ internal static class DockerProcessRecoveryChecks
         using var coordinator = DockerChecks.NewStackCoordinator(root, compose, new TestApplicationLifetime(), 4, leases: leases);
         await coordinator.StartAsync(default);
         var restored = coordinator.GetByRequest(Actor, Key);
-        var receipt = await coordinator.DeployAsync(Request, Actor, Key);
+        var receipt = await coordinator.DeployAsync(static () => Task.FromResult(true), Request, Actor, Key);
         if (phase == "execute")
         {
             await effect.Task.WaitAsync(Budget);

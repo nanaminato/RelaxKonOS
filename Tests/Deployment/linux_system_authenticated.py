@@ -616,7 +616,9 @@ if sys.argv[3:] == ["--backup-removal"]:
     print("PASS LinuxSystem encrypted backup creation and automatic retention, limit", 1 + len(interim))
     draft_key = None
     route = "backup-recovery/backups/" + selected
-    assert api(route + "/restore-preflight")["canRestore"]
+    preflight = api(route + "/restore-preflight")
+    assert preflight["canRestore"] and preflight["createsNewInstance"] and not preflight["blockers"]
+    assert isinstance(preflight["restoreProof"], str) and 0 < len(preflight["restoreProof"]) <= 4096
     review = api(route + "/removal/review", method="POST")
     assert review["backupId"] == selected and review["applicationId"] == app_id
     request = dict(confirmedBackupId=selected, review=review)

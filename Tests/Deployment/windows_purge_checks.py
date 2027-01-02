@@ -686,8 +686,13 @@ exit 0
         verify(True, 66, 'retained=proxy.subscriptions')
         db.execute("DELETE FROM proxy_subscriptions")
         print('PASS scheduled subscription purge verifies writer, slot, operation and draft outcome')
-        db.execute("CREATE TABLE db_backup_claims(State, ManifestDigest)")
-        db.execute("INSERT INTO db_backup_claims VALUES ('Pending',NULL)")
+        schedule, instance, operation = (str(uuid.uuid4()).upper() for _ in range(3))
+        db.execute("CREATE TABLE db_backup_claims(ScheduleId TEXT,InstanceId TEXT,DueAtUtc INTEGER,"
+                   "OperationId TEXT,State TEXT,ManifestDigest TEXT)")
+        db.execute("INSERT INTO db_backup_claims VALUES (?,?,1,?,'Pending',NULL)", (schedule, instance, operation))
+        db.execute("CREATE TABLE db_backup_executors(InstanceId TEXT,OperationId TEXT,ExecutorId TEXT,DueAtUtcTicks INTEGER)")
+        db.execute("INSERT INTO db_backup_executors VALUES (?,?,'postgresql.offline',621355968010000001)",
+                   (instance, operation))
         db.commit()
         verify(True, 66)
         db.execute("UPDATE db_backup_claims SET State='Completed'")
@@ -703,8 +708,31 @@ exit 0
         db.commit()
         verify(True, 0)
         print('PASS scheduler claims and missing backup proof blocked purge until settled')
+        for mutation in ("UPDATE db_backup_executors SET DueAtUtcTicks=NULL",
+                         "UPDATE db_backup_executors SET DueAtUtcTicks=621355968020000001",
+                         "UPDATE db_backup_executors SET ExecutorId='unknown'",
+                         "UPDATE db_backup_executors SET OperationId='other'",
+                         "INSERT INTO db_backup_executors SELECT * FROM db_backup_executors",
+                         "DELETE FROM db_backup_executors"):
+            db.execute(mutation)
+            db.commit()
+            verify(True, 66, 'unresolved=platform.database')
+            db.execute("DELETE FROM db_backup_executors")
+            db.execute("INSERT INTO db_backup_executors VALUES (?,?,'postgresql.offline',621355968010000001)",
+                       (instance, operation))
+            db.commit()
+        db.execute("DROP TABLE db_backup_claims")
+        db.commit()
+        verify(False, 0)
+        verify(True, 66, 'unresolved=platform.database')
+        db.execute("DROP TABLE db_backup_executors")
+        db.commit()
+        verify(True, 0)
+        print('PASS Windows purge refused orphan, duplicate, missing, invalid and mismatched PostgreSQL executor evidence')
         operation = uuid.uuid4().hex
-        db.execute("INSERT INTO smb_windows_ownership_ledger VALUES ('fixture','fixture',?,?,0,'now',?,?,NULL,'FIXTURE')",
+        db.execute("INSERT INTO smb_windows_ownership_ledger(share_id,share_name,path_hash,snapshot_hash,"
+                   "reconciliation_required,updated_at,creation_operation,creation_snapshot,pending_operation,normalized_name) "
+                   "VALUES ('fixture','fixture',?,?,0,'now',?,?,NULL,'FIXTURE')",
                    ('A'*64, 'B'*64, operation, 'C'*64))
         db.commit()
         verify(True, 0)

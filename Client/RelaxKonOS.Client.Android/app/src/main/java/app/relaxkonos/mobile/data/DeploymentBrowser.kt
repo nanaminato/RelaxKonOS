@@ -440,23 +440,26 @@ class DeploymentBrowser(
 
     fun dismissRemovalOutcome() { mutableState.update { it.copy(removalOutcome = null) } }
 
-    fun reinstallCatalog(owner: SessionState.Active, applicationId: String, revisionId: String) {
+    fun reinstallCatalog(owner: SessionState.Active, reviewed: DeploymentApplication, revisionId: String) {
+        val applicationId = reviewed.id
         val state = mutableState.value
         if (ServerCapabilities.APPLICATION_DEPLOYMENTS !in owner.capabilities) return
         val snapshot = (state.detail as? ApiResult.Success)?.value ?: return
         if (!current(owner) || state.submitting || state.controlBlocked || state.selectedId != applicationId ||
-            snapshot.application.id != applicationId || snapshot.application.desiredState != "retained" ||
+            snapshot.application != reviewed || snapshot.application.desiredState != "retained" ||
             snapshot.application.catalogTemplateId == null || snapshot.activeOperation != null ||
             snapshot.revisions.none { it.id == revisionId && it.isCurrent }) return
-        submitControl(owner) { repository.reinstallCatalog(owner, applicationId, revisionId, UUID.randomUUID().toString()) }
+        submitControl(owner) { repository.reinstallCatalog(owner, applicationId, revisionId, reviewed.updatedAt, UUID.randomUUID().toString()) }
     }
 
-    fun lifecycle(action: DeploymentLifecycleAction) {
-        if (mutableState.value.submitting || mutableState.value.controlBlocked) return
-        val owner = mutableState.value.owner ?: return
-        val applicationId = mutableState.value.selectedId ?: return
+    fun lifecycle(reviewed: DeploymentApplication, action: DeploymentLifecycleAction) {
+        val state = mutableState.value
+        if (state.submitting || state.controlBlocked) return
+        val owner = state.owner ?: return
+        val snapshot = (state.detail as? ApiResult.Success)?.value ?: return
+        if (snapshot.application != reviewed || reviewed.id != state.selectedId || snapshot.activeOperation != null) return
         if (ServerCapabilities.APPLICATION_DEPLOYMENTS !in owner.capabilities) return
-        submitControl(owner) { repository.lifecycle(owner, applicationId, action, UUID.randomUUID().toString()) }
+        submitControl(owner) { repository.lifecycle(owner, reviewed.id, action, reviewed.updatedAt, UUID.randomUUID().toString()) }
     }
 
     private fun submitControl(owner: SessionState.Active, send: suspend () -> ApiResult<DeploymentOperation>) {
@@ -481,19 +484,19 @@ class DeploymentBrowser(
     }
 
     /** Reuses a server-recorded immutable revision; the server retains volume data independently. */
-    fun rollback(revision: DeploymentRevision) {
+    fun rollback(reviewed: DeploymentApplication, revision: DeploymentRevision) {
         if (mutableState.value.submitting || mutableState.value.controlBlocked) return
         val owner = mutableState.value.owner ?: return
         val applicationId = mutableState.value.selectedId ?: return
         if (revision.isCurrent || ServerCapabilities.APPLICATION_DEPLOYMENTS !in owner.capabilities) return
         val snapshot = (mutableState.value.detail as? ApiResult.Success)?.value ?: return
-        if (snapshot.application.id != applicationId || snapshot.activeOperation != null || revision !in snapshot.revisions) return
+        if (snapshot.application != reviewed || reviewed.id != applicationId || snapshot.activeOperation != null || revision !in snapshot.revisions) return
         listJob?.cancel()
         val generation = ++listGeneration
         beginControl()
         listJob = scope.launch {
             try {
-                val result = repository.rollback(owner, applicationId, revision.id, UUID.randomUUID().toString())
+                val result = repository.rollback(owner, applicationId, revision.id, reviewed.updatedAt, UUID.randomUUID().toString())
                 if (current(owner)) syncControlPending(owner)
                 if (current(owner) && generation == listGeneration) {
                     mutableState.update { it.copy(submitting = false, submission = result) }

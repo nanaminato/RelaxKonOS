@@ -154,7 +154,7 @@ internal static class ApplicationDeploymentProgressVerification
 
         var operations = app.Services.GetRequiredService<ApplicationDeploymentOperationStore>();
         var operation = operations.Create(Guid.NewGuid(), "progress-app", DeploymentOperationKind.Deploy,
-            "progress-test", "key", ApplicationDeploymentValidation.Reference("request"), [], out _).Operation;
+            "progress-test", "key", ApplicationDeploymentValidation.Reference("request"), out _).Operation;
         var logs = app.Services.GetRequiredService<ApplicationDeploymentLiveLogs>();
         logs.Append(operation.OperationId, "password=do-not-send", DeploymentStage.Building);
         var ended = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -25,6 +25,7 @@ internal fun DeploymentControlRecovery(state: DeploymentBrowserState, onRetry: (
         else state.pendingControl?.let {
             Text(controlActionLabel(it.kind))
             if (it.argument.isNotEmpty()) Text(it.argument)
+            if (it.expectedUpdatedAt.isNotEmpty()) Text(it.expectedUpdatedAt)
             Text(stringResource(R.string.deployments_control_unknown, it.applicationId))
             TextButton(onClick = onRetry, enabled = !state.submitting) { Text(stringResource(R.string.deployments_control_retry)) }
         }

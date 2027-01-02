@@ -1,0 +1,112 @@
+1067 | Windows x64 Docker Desktop 2027-01-02 +08:00. Cached busybox:1.37. No installed service changes.
+PowerShell from repo root. Run commands separately. Retain original logs before repeating.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1067-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1067-build.log | Select-Object -First 6; Get-Content artifacts/1067-build.log -Tail 4;if($c){exit $c};foreach ($case in 'catalog-update-only','catalog-removal-live'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1067-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1067-$case.log" -Tail 5; if($c){exit $c}}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --catalog-update-only *> artifacts/1067-linux.log;$c=$LASTEXITCODE;Get-Content artifacts/1067-linux.log -Tail 4;exit $c
+$image=docker image inspect busybox:1.37 --format '{{.Id}}';if($LASTEXITCODE){throw 'BusyBox missing'};foreach ($mode in 'user','system'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --deployment-mounted-live $image $mode *> "artifacts/1067-mounted-$mode.log"; $c=$LASTEXITCODE;Write-Output "$mode $c";Get-Content "artifacts/1067-mounted-$mode.log" -Tail 6;if($c){exit $c}}
+$image=docker image inspect busybox:1.37 --format '{{.Id}}';if($LASTEXITCODE){throw 'BusyBox missing'};foreach ($mode in 'user','system'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --deployment-retain-live $image $mode *> "artifacts/1067-retain-$mode.log"; $c=$LASTEXITCODE;Write-Output "$mode $c";Get-Content "artifacts/1067-retain-$mode.log" -Tail 6;if($c){exit $c}}
+$image=docker image inspect busybox:1.37 --format '{{.Id}}';if($LASTEXITCODE){throw 'BusyBox missing'};foreach ($mode in 'system'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --deployment-mounted-live $image $mode *> "artifacts/1067-recheck-$mode.log"; $c=$LASTEXITCODE;Write-Output "$mode $c";Get-Content "artifacts/1067-recheck-$mode.log" -Tail 6;if($c){exit $c}}
+Incremental build 7 warnings, 0 errors. Final catalog tests exit 0. First test-only revision without declared secret failed cleanup, corrected and rerun.
+Mounted user exit 0. Mounted system exit -532462766. Cleanup failure masked earlier error. Separate system recheck exit 0. Retain user and system exit 0.
+After failure: checked full container ID and operation d25e54be-ee38-40d1-89f9-dde02b969acb, sole consumer of relaxkonos-ad-60c2986f4084-state, volume operation 670ad1f2-574e-4a77-a1e3-c34d252f7790. Non-force stop, rm, volume rm, volume ls returned no match.
+Temporary HTTP hosts warned of XML key storage without encryptor. Logs below are excerpts. SHA256 of full local files:
+1b39241245e52369a126a165baa2238505ffa21adb56959f3b0e00cd39f1703a  RelaxKonOS.Server/Docker/DockerCliEngineService.Reinstall.cs
+0faeb2cc5d6f0e4d554c4c07577ec19b3120fdd459701dc822e6ec345153077f  RelaxKonOS.Server/Docker/DeploymentVolumeInventory.cs
+4e9347e8f2691ac2ec0d5e9f569d1125f09449fd75e52dc901de70166ab1af79  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentSecretStore.Recovery.cs
+dbc8bb7296c0a53016a21f4bbd67fe7d68a896d3235fca0d90cc707550a95c3f  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+98042c54a43910a758d2935bf4b475be167ccf516f46104fbe6bd056125d02f5  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+bcce2fa62afc1886d24f0f78f82d0b2ce26c6849d6c9289cf69431a1630d11dd  Tests/Server/RelaxKonOS.Server.Tests/CatalogComposeInventory.cs
+15589a9ae24e483035da70bc2ea9a4ae250d1327253671d3bbca3c4ceffd09eb  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+2ae9001751941ffa3ec294b47cda562eb77ca7fc6d0536208dc15177fdb66552  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+de0104da683086decf861d43aa4cd4501f068bbb1c4ec6b179baece10e569946  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+5e75b85cc8b0f762bdd4363c3d4649ad4af906e2a6919e87fb2e04e92a3c7195  artifacts/1067-build.log
+146a48450f8c1a6770a4fc9d9f068833ea68ee15c951a220080ac2c36add67ec  artifacts/1067-catalog-removal-live.log
+23f4349bb5cf15b48a1b19577a949a5acbc29a8f55395ac61af178b50f622206  artifacts/1067-catalog-update-only.log
+477331f62b6943f61a29e9dff38285b60228500130eedb82c70292a0c773e0a3  artifacts/1067-linux.log
+e2055e98a5bdeb6c0ac90ad3e36ad01dfcf6d08ea359b8abc2032c7bacc1e6f6  artifacts/1067-mounted-system.log
+5ffc9114d3fcacd30655b7970b25a404dda9762fe1d9bd0b3fb84ecca9c88140  artifacts/1067-mounted-user.log
+d060332257c7a38eac9504b794c5dbb6db9168271de626bd8bb45d281db6f593  artifacts/1067-recheck-system.log
+f8e78e887c5c7648edc996220679a54b99f50e7d40f642c5f5448d15acb827a6  artifacts/1067-retain-system.log
+9e08f3a4f0c291263c8d840eb04100916e8593c5a1ca34f682e8d1584325ae68  artifacts/1067-retain-user.log
+
+1067-catalog-removal-live.log
+PASS native candidate inspection required exact read-only bind and rejected missing, changed and extra mounts.
+PASS secret mount validator required original revision path and read-only mode.
+PASS changed materialized secret rejected before Docker create.
+PASS pinned reinstall ignored ambient context change, rejected foreign daemon, name, labels, image and replay, started, renamed and compensated one full receipt.
+PASS marker survived pinned reinstall, same-name same-label replacement refused before create.
+PASS real Docker isolated workload started, stopped and removed, reopened retention preserved daemon digest and secret, separate retirement committed.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1067-catalog-update-only.log
+PASS native candidate inspection required exact read-only bind and rejected missing, changed and extra mounts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1067-linux.log
+PASS native candidate inspection required exact read-only bind and rejected missing, changed and extra mounts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1067-mounted-system.log
+Resolved System mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+Unhandled exception. System.InvalidOperationException: Failed to remove fixture container 08888534812c8cce9ab8d72381cffefbcc86a2d1fe306b60fc9567f606de948c.
+
+1067-mounted-user.log
+Resolved User mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1067-recheck-system.log
+Resolved System mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1067-retain-system.log
+Resolved System mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved System mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1067-retain-user.log
+Resolved User mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved User mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.

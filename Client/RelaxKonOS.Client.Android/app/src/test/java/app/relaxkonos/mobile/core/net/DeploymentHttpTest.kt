@@ -104,7 +104,7 @@ class DeploymentHttpTest {
             "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionId":null,"containerId":null,"currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
             "healthCheckPath":null,"limits":{"cpuCores":null,"memoryBytes":null,"pidsLimit":null},"volumes":[],"configuration":[],"updatedAt":"2026-10-01T00:00:00Z"}"""
         val bundle = "11111111-2222-3333-4444-555555555555"
-        val file = """{"Manifest":{"Domain":"application-deployments.descriptor.$applicationId","BundleId":"$bundle","SchemaVersion":1}}"""
+        val file = descriptorFixture(applicationId, bundle)
         val encoded = java.util.Base64.getEncoder().encodeToString(file.toByteArray())
         val requests = mutableListOf<List<String?>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -138,6 +138,13 @@ class DeploymentHttpTest {
             assertTrue(runCatching { DeploymentDescriptor.response("""{"data":"$encoded"}""", bundle) }.isFailure)
             assertTrue(runCatching { DeploymentDescriptor.read(file.replace("descriptor.", "other.").toByteArray()) }.isFailure)
             assertTrue(runCatching { DeploymentDescriptor.read(ByteArray(DescriptorLimit + 1)) }.isFailure)
+            for (bad in listOf(file + "{}", file.replace("Watermark\":0", "Watermark\":1"),
+                file.replace("Watermark\":0", "Watermark\":\"0\""), file.replace("Nonce", "Unexpected"),
+                file.replace("AQ==", ""), file.replace("AQ==", "AQ"), file.replace("AAAAAA==", "AAAA"),
+                file.replace(""""SchemaVersion":1""", """"SchemaVersion":1,"SchemaVersion":1"""))) {
+                assertTrue(bad != file && runCatching { DeploymentDescriptor.read(bad.toByteArray()) }.isFailure)
+            }
+            assertTrue(runCatching { DeploymentDescriptor.response("""{"data":"$encoded","data":"$encoded"}""", applicationId) }.isFailure)
         } finally { server.stop(0) }
     }
 
@@ -332,10 +339,11 @@ class DeploymentHttpTest {
         server.start()
         try {
             val result = RelaxKonApi("test", "test").deploymentLifecycle("http://127.0.0.1:${server.address.port}", "token",
-                applicationId, DeploymentLifecycleAction.Stop, "stop-key")
+                applicationId, DeploymentLifecycleAction.Stop, "2026-10-01T00:00:00.1234567Z", "stop-key")
             assertEquals("stop", (result as ApiResult.Success).value.kind)
             assertEquals("/api/v1.0/application-deployments/applications/$applicationId/stop", requests.single().first)
             assertEquals("stop-key", requests.single().second)
+            assertEquals("2026-10-01T00:00:00.1234567Z", org.json.JSONObject(requests.single().third).getString("expectedUpdatedAt"))
             assertTrue(requests.single().third.contains("\"force\":false"))
             assertTrue(requests.single().third.contains("\"confirmed\":true"))
         } finally {
@@ -360,8 +368,9 @@ class DeploymentHttpTest {
         server.start()
         try {
             val result = RelaxKonApi("test", "test").rollbackDeployment("http://127.0.0.1:${server.address.port}", "token",
-                applicationId, revisionId, "rollback-key")
+                applicationId, revisionId, "2026-10-01T00:00:00.1234567Z", "rollback-key")
             assertEquals("rollback", (result as ApiResult.Success).value.kind)
+            assertEquals("2026-10-01T00:00:00.1234567Z", org.json.JSONObject(requests.single().third).getString("expectedUpdatedAt"))
             assertEquals("/api/v1.0/application-deployments/applications/$applicationId/rollback", requests.single().first)
             assertEquals("rollback-key", requests.single().second)
             assertTrue(requests.single().third.contains("\"revisionId\":\"$revisionId\""))

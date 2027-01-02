@@ -13,6 +13,7 @@ internal static class ApplicationDeploymentRegistration
             ?? new ApplicationDeploymentOptions());
         services.AddSingleton<ApplicationDeploymentOperationStore>();
         services.AddSingleton<ApplicationDeploymentCatalogStore>();
+        services.AddSingleton(DeploymentObservationEngine.Local);
         services.AddSingleton<ApplicationContainerObservation>();
     }
 
@@ -24,7 +25,6 @@ internal static class ApplicationDeploymentRegistration
         services.AddSingleton<ApplicationDeploymentSecretStore>();
         services.AddSingleton<ApplicationDeploymentImageTagCatalog>();
         services.AddSingleton<ApplicationDeploymentManager>();
-        services.AddSingleton(DeploymentObservationEngine.Local);
         services.AddSingleton<ApplicationDeploymentStagingStore>();
         services.AddSingleton<ApplicationManagedComposeDispatch>();
         services.AddSingleton<ApplicationManagedComposeInstall>();

@@ -10,6 +10,9 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 
 internal sealed partial class ApplicationDeploymentSecretStore
 {
+    internal string MountDirectory(Guid applicationId, Guid revisionId) =>
+        Path.Combine(_root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
+
     // An interrupted activation may already have produced the complete, correct input set.
     // Never repair a partial or conflicting set by writing through its existing paths.
     public string Materialize(Guid applicationId, Guid revisionId, IReadOnlyList<ApplicationConfigRecord> configuration)
@@ -30,7 +33,7 @@ internal sealed partial class ApplicationDeploymentSecretStore
                     throw new InvalidDataException();
                 foreach (var entry in entries) _ = Reveal(applicationId, entry.Name, entry.SecretVersion);
 
-                var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
+                var directory = MountDirectory(applicationId, revisionId);
                 if (!Exists(directory))
                 {
                     var stamp = files.CreateRevision(directory);

@@ -214,7 +214,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
                         key=key, expected=202), expected)
 
     def reinstall(expected='succeeded'):
-        return wait(api(path+'/catalog-reinstall', dict(revisionId=revision, confirmed=True),
+        return wait(api(path+'/catalog-reinstall', dict(revisionId=revision, expectedUpdatedAt=api(path)['application']['updatedAt'], confirmed=True),
                         expected=202, key=uuid.uuid4().hex), expected)
 
     network, = docker('network', 'ls', '-q', '--no-trunc', '--filter',

@@ -317,6 +317,47 @@ internal static class DockerComposeExecutionChecks
             File.Move(source, Path.Combine(root, "old"));
             File.WriteAllText(source, "draft");
             await Refuse(review.Revision);
+            foreach (var scenario in new[] { "extra", "resolved", "receipt", "cancel", "expired", "unsafe", "late-cancel" })
+            {
+                using var limit = new CancellationTokenSource();
+                var started = false;
+                var extra = Path.Combine(folder, ".env");
+                var current = await Run();
+                bool Safe()
+                {
+                    if (scenario == "extra") File.WriteAllText(extra, "unexpected");
+                    if (scenario == "resolved") File.AppendAllText(resolved, "changed");
+                    if (scenario == "receipt") File.AppendAllText(receipt, "changed");
+                    if (scenario == "cancel") limit.Cancel();
+                    return scenario != "unsafe";
+                }
+                bool Approved()
+                {
+                    if (scenario == "late-cancel") limit.Cancel();
+                    return scenario != "expired";
+                }
+                try
+                {
+                    await ComposeSourceRemoval.ReviewAsync(root, name, _ => Task.FromResult(impact), limit.Token,
+                        current.Revision, new(Safe, Approved, () => started = true));
+                    throw new Exception("Accepted unsafe final preflight: " + scenario);
+                }
+                catch (DockerStackException e) when (e.ProblemCode == DockerStackProblem.DefinitionChanged && !limit.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (limit.IsCancellationRequested) { }
+                TestAssert.Assert(!started && File.ReadAllText(source) == "draft" &&
+                    File.ReadAllText(resolved) == (scenario == "resolved" ? "configchanged" : "config") &&
+                    File.ReadAllText(receipt) == DockerStackValidation.SourceReceipt(name, "draft", "config") +
+                        (scenario == "receipt" ? "changed" : "") && File.ReadAllText(ledger) == "preserved",
+                    "Preflight removed or changed source files: " + scenario);
+                if (scenario == "extra")
+                {
+                    TestAssert.Assert(File.ReadAllText(extra) == "unexpected", "Extra entry was removed.");
+                    File.Delete(extra);
+                }
+                if (scenario == "resolved") File.WriteAllText(resolved, "config");
+                if (scenario == "receipt") File.WriteAllText(receipt, DockerStackValidation.SourceReceipt(name, "draft", "config"));
+                Console.WriteLine("PASS Compose final preflight preserved all files before unlink: " + scenario);
+            }
             review = await Run();
             await Run(review.Revision);
             TestAssert.Assert(!Directory.Exists(folder) && File.ReadAllText(ledger) == "preserved"

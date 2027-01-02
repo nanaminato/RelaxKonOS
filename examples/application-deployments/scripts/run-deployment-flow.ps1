@@ -364,25 +364,29 @@ if ($result.state -ne 'Succeeded') {
 
     if ($Rollback) {
         Write-Step "8/9 rollback to the previous revision"
-        $revisions = Invoke-Api -Method GET -Path "$base/revisions"
+        $rollbackReview = Invoke-Api -Method GET -Path $base
+        $revisions = $rollbackReview.revisions
         $previous = $revisions | Where-Object { -not $_.isCurrent } | Sort-Object number -Descending | Select-Object -First 1
         if (-not $previous) {
             Write-Note "no earlier revision exists; deploy a changed input first, then rerun with -Rollback"
         } else {
             $rollback = Invoke-Api -Method POST -Path "$base/rollback" -IdempotencyKey (New-Key 'rollback') `
-                -Body @{ revisionId = $previous.id; confirmed = $true }
+                -Body @{ revisionId = $previous.id; expectedUpdatedAt = $rollbackReview.application.updatedAt; confirmed = $true }
             Show-OperationResult (Wait-Operation $rollback.operationId)
         }
     }
 
     if ($Lifecycle) {
         Write-Step "8b/9 stop then start"
-        $stop = Invoke-Api -Method POST -Path "$base/stop" -IdempotencyKey (New-Key 'stop') -Body @{ force = $false; confirmed = $false }
+        $beforeStop = (Invoke-Api -Method GET -Path $base).application
+        $stop = Invoke-Api -Method POST -Path "$base/stop" -IdempotencyKey (New-Key 'stop') `
+            -Body @{ expectedUpdatedAt = $beforeStop.updatedAt; force = $false; confirmed = $true }
         Show-OperationResult (Wait-Operation $stop.operationId)
         $afterStop = Invoke-Api -Method GET -Path $base
         Write-Ok "after stop: desiredState=$($afterStop.application.desiredState) actualState=$($afterStop.application.actualState) drift=$($afterStop.application.driftProblemCode)"
 
-        $start = Invoke-Api -Method POST -Path "$base/start" -IdempotencyKey (New-Key 'start') -Body @{ force = $false; confirmed = $false }
+        $start = Invoke-Api -Method POST -Path "$base/start" -IdempotencyKey (New-Key 'start') `
+            -Body @{ expectedUpdatedAt = $afterStop.application.updatedAt; force = $false; confirmed = $false }
         Show-OperationResult (Wait-Operation $start.operationId)
         $afterStart = Invoke-Api -Method GET -Path $base
         Write-Ok "after start: desiredState=$($afterStart.application.desiredState) actualState=$($afterStart.application.actualState)"

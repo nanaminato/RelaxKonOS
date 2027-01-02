@@ -69,6 +69,31 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         }
     }
 
+    internal DeploymentVolumeBinding[] ReinstallClaims(ApplicationRecord expected, RevisionRecord revision,
+        ApplicationDeploymentSecretStore secrets)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            if (expected.ManagedCompose || expected.DesiredState != ApplicationDesiredState.Retained ||
+                Find(expected.Id) != expected || expected.CurrentRevisionId != revision.Id ||
+                revision.ApplicationId != expected.Id || FindRevision(revision.Id) != revision)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+            // Older revisions may declare other keys. Only the current immutable revision is mounted.
+            var result = new List<DeploymentVolumeBinding>();
+            foreach (var volume in revision.Volumes)
+            {
+                var claim = (_ledger.Volumes ?? []).SingleOrDefault(row =>
+                    row.Binding.ApplicationId == expected.Id && row.Binding.Key == volume.Name);
+                if (claim == null || claim.Binding.ManagedCompose || claim.Attempts.Length != 0 ||
+                    !secrets.AuthenticVolume(claim.Binding, claim.Proof))
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+                result.Add(claim.Binding);
+            }
+            return [.. result];
+        }
+    }
+
     // A volume name or a matching label on an unattached volume cannot create a claim.
     // Record evidence while the original, fully identified container still holds the volume.
     internal void RememberVolumes(ApplicationRecord expected, IReadOnlyList<DeploymentVolumeBinding> bindings,

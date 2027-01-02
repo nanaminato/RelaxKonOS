@@ -1,0 +1,202 @@
+Windows + Linux x64 Docker, isolated tests. Kestrel test authentication, test ledger and simulated Compose. No installed services modified.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1086-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1086-build.log -Tail 6;if($c){exit $c};foreach ($case in 'docker-compose-code-only','stack-operations-only','docker-resources-only','observations-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1086-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1086-$case.log" -Tail 8;if($c){exit $c}}
+foreach ($case in 'docker-compose-code-only','stack-operations-only','docker-resources-only','observations-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$hostPath=(Resolve-Path .codex-scratch/guardian-agent-live-linux/runner/RelaxKonOS.Server.Tests).Path;$stage=if($case -like 'frpc-*'){'mkdir /tmp/runner; cp -R /test/. /tmp/runner/; cp /apphost /tmp/runner/RelaxKonOS.Server.Tests; chmod 700 /tmp/runner/RelaxKonOS.Server.Tests; exec dotnet /tmp/runner/RelaxKonOS.Server.Tests.dll "$1"'}else{'exec dotnet /test/RelaxKonOS.Server.Tests.dll "$1"'};docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" -v "${hostPath}:/apphost:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec $stage sh "--$case" *> "artifacts/1086-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1086-linux-$case.log" -Tail 4;if($c){exit $c}}
+dotnet build Tests/ServerModules --no-restore -v quiet *> artifacts/1086-module-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1086-module-build.log -Tail 6;if($c){exit $c};dotnet Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll --docker-deactivation-checks *> artifacts/1086-module.log;$c=$LASTEXITCODE;Get-Content artifacts/1086-module.log -Tail 6;if($c){exit $c};dotnet Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll --webserver-deactivation-checks *> artifacts/1086-web.log;$c=$LASTEXITCODE;Get-Content artifacts/1086-web.log -Tail 6;exit $c
+$env:ANDROID_USER_HOME='D:\environments\Android\.android'; & {Get-Date -Format o;docker image inspect rk-stateless-local:1012-agent --format '{{.Id}}';Get-Service -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {($_.Name -replace 'S-1-5-[0-9-]+','[SID]')+' '+$_.Status};Get-Process -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {$_.ProcessName};"Remote configuration present: $(Test-Path .codex-scratch/remote-acceptance/connections.local.md)";adb devices | ForEach-Object {$_ -replace '^\S+\s+(device|offline|unauthorized)$','[redacted] $1'}} |Tee-Object artifacts/1086-probe.log
+foreach ($case in 'docker-deactivation-checks','webserver-deactivation-checks'){$runner=(Resolve-Path Tests/ServerModules/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.ServerModules.Tests.dll "--$case" *> "artifacts/1086-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1086-linux-$case.log" -Tail 4;if($c){exit $c}}
+
+SHA256
+bacfa0befac18687eeb9c9a50d25e7cfa7e7cf21a7fcadcbe2660b577d15af6a  RelaxKonOS.Server/Endpoints/DockerEndpoints.cs
+a2e02e0c6fdd12967c9f427e9a9f9d0e1f465570a563648744bf5df64a35733a  RelaxKonOS.Server/Endpoints/ComposeUninstallEndpoints.cs
+9f5b55f0eb078f92a227b0a472dfd604a7290b56245cde715ff3cbec8ac575a6  RelaxKonOS.Server/Docker/DockerStackOperationCoordinator.cs
+e855461f7a8790a0c83aef8f789d7660a43a7461d32362d1f86d8c63097a6a80  RelaxKonOS.Server/Endpoints/ObservationRequestAccess.cs
+e225aa6f4d269aaac2b97a7054295e7eff06a1f77a78699ce21d0d91f20e2cb6  RelaxKonOS.Server/Endpoints/ResidentScopedResponse.cs
+2a1fbff1447db70e6cfe43f3424803840ff0ea965da3d4511104f74dd6f15e50  RelaxKonOS.Server/Docker/DockerStackOperationStore.cs
+a37d5585ff7088c8252e5e567a41023db0c189ff4579cbbfbadd6c62dbefdae3  Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs
+4625110ec12251d25a34226c39979ef3f701dc38b08b841befb0586714e56490  Tests/Server/RelaxKonOS.Server.Tests/DockerChecks.StackOperations.cs
+a53337bc6eb6e946cd34e4a3057c174a27193a0dccbb059bd5cb95161f2d70bc  Tests/Server/RelaxKonOS.Server.Tests/DockerChecks.LiveStacks.cs
+1ee9d79b9b5d31ed5d6a9233feb7002c59e0eb57da634832b3e32b37e257bec5  Tests/Server/RelaxKonOS.Server.Tests/DockerProcessRecoveryChecks.cs
+c95dd5efdc44904816908283a491c635cdbdc464e08416abe4b5e97c9e8a07e1  Tests/Server/RelaxKonOS.Server.Tests/ModuleBackgroundOwnershipChecks.cs
+dde03f5145c014f777931577f9f12a5677cbc39378cc46942316755bf1a66eba  Tests/ServerModules/ModulePackageHttpChecks.cs
+ea60b7e5c63292bf761bf79212d9ddcc8a17445981ed40d0cad21ef653fd23bc  Tests/ServerModules/Program.cs
+a5faf7c56e07788e180dec7c6b5844d04731708585c2c2f23f11cf9fd54e2a12  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+f27aedd79e6e378af1b7941fd56d1975e2435f5cc320b63634f65b9335477bf4  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+1f6be7f4fdf0e0d49c22f2de6d158600e736ca699ef8ba51bf88f6947bca868e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+2b8de8806460420f7f6ddd31ba923f981da22375183619109985145455b58de0  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll
+ffd9f11902e935933e398248317cbaa285ae5a35ea85cee6fb2c050b0fda8a18  artifacts/1086-build.log
+7959da9dc9945bd1b876c137bbeedef9b78cf505a63ae967eaa219397b89d529  artifacts/1086-docker-compose-code-only.log
+d8f1c999c21599286e0afca3c52ca603717ff4143b15a39abfb36bcfbfe9247e  artifacts/1086-docker-resources-only.log
+da76bb915b8bf790eeca6f94ddffe5efb6ccabef76592aa62472303ff7409d57  artifacts/1086-linux-docker-compose-code-only.log
+a627d490141c29b4c29eda79fc2db111199804d5f1328459ac76d38930b6ab60  artifacts/1086-linux-docker-deactivation-checks.log
+2c6df18be4c5124b5cb8e551482ec37541ddeeb5efb29a97d190bd0e2e4b4ceb  artifacts/1086-linux-docker-resources-only.log
+ccd29598f77842e07128b9dd69e18cf6c186b769c799f4de6a8f68fb1bbd3815  artifacts/1086-linux-observations-only.log
+ee6666231ced3965ffe7826808f044f948bd26b50740edae17d9b69f38e22656  artifacts/1086-linux-stack-operations-only.log
+b3f3042472bda3de12dff14fee36a37c6737700fba365bb1b302bc958389fe8c  artifacts/1086-linux-webserver-deactivation-checks.log
+a39b3bd42fa57ac8b5c525ea58378e6d59518ee32cc7cc9aeabd42fe98bdd754  artifacts/1086-module-build.log
+a627d490141c29b4c29eda79fc2db111199804d5f1328459ac76d38930b6ab60  artifacts/1086-module.log
+ce1accd90210726950f12b1d51163abd95bf2cac20fab7cd492f8942d4bf3f3b  artifacts/1086-observations-only.log
+4cc6198ea7ef9a215b0579b9fcec056ff567ce336ab250ac38d10cf6d8e21144  artifacts/1086-probe.log
+ee6666231ced3965ffe7826808f044f948bd26b50740edae17d9b69f38e22656  artifacts/1086-stack-operations-only.log
+b3f3042472bda3de12dff14fee36a37c6737700fba365bb1b302bc958389fe8c  artifacts/1086-web.log
+
+1086-build.log 2027-01-02T03:26:41.436285+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.56
+
+1086-docker-compose-code-only.log 2027-01-02T03:26:44.439265+08:00
+Resolved Compose checks passed for resource names, owner labels, host binds, and volume driver options.
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS Docker HTTP rejects aliases, late Engine changes and revocation, hides managed environment and blocks logs.
+PASS Compose incomplete login refused before lease, late control loss and equivalent principal replacement suppressed definitions.
+PASS DOCKER COMPOSE HTTP DRAIN: authorization, task, response, scope and unconfirmed native cleanup
+PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and Linux personal mode.
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose discard locked second file reports partial failure and refuses a new review.
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS Windows Compose private pipe fixture, repeated read-only inventory, 12 refusals and verified unlink.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1086-docker-resources-only.log 2027-01-02T03:27:00.892248+08:00
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1086-linux-docker-compose-code-only.log 2027-01-02T03:27:08.188992+08:00
+Resolved Compose checks passed for resource names, owner labels, host binds, and volume driver options.
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS Docker HTTP rejects aliases, late Engine changes and revocation, hides managed environment and blocks logs.
+PASS Compose incomplete login refused before lease, late control loss and equivalent principal replacement suppressed definitions.
+PASS DOCKER COMPOSE HTTP DRAIN: authorization, task, response, scope and unconfirmed native cleanup
+PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and Linux personal mode.
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1086-linux-docker-deactivation-checks.log 2027-01-02T03:27:37.691930+08:00
+PASS a first boot must not create a database during inspection
+PASS a detached WAL cannot be mistaken for a clean first boot
+PASS pending docker_container_operations must block module deactivation
+PASS completed docker_container_operations receipts must not pin the module
+PASS pending docker_network_operations must block module deactivation
+PASS completed docker_network_operations receipts must not pin the module
+PASS pending docker_network_creation_operations must block module deactivation
+PASS completed docker_network_creation_operations receipts must not pin the module
+PASS pending docker_volume_operations must block module deactivation
+PASS completed docker_volume_operations receipts must not pin the module
+PASS pending docker_image_operations must block module deactivation
+PASS completed docker_image_operations receipts must not pin the module
+PASS pending docker_image_pull_operations must block module deactivation
+PASS completed docker_image_pull_operations receipts must not pin the module
+PASS pending docker_container_creation_operations must block module deactivation
+PASS completed docker_container_creation_operations receipts must not pin the module
+PASS pending docker_image_import_operations must block module deactivation
+PASS completed docker_image_import_operations receipts must not pin the module
+PASS pending docker_image_build_operations must block module deactivation
+PASS completed docker_image_build_operations receipts must not pin the module
+PASS pending docker_proxy_operations must block module deactivation
+PASS completed docker_proxy_operations receipts must not pin the module
+PASS pending docker_engine_operations must block module deactivation
+PASS completed docker_engine_operations receipts must not pin the module
+PASS pending docker_compose_operations must block module deactivation
+PASS completed docker_compose_operations receipts must not pin the module
+PASS the docker guard reports the queued or running compose stack operation
+PASS the module inventory publishes the same unresolved work the gate would refuse
+
+1086-linux-docker-resources-only.log 2027-01-02T03:27:25.244346+08:00
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1086-linux-observations-only.log 2027-01-02T03:27:29.572186+08:00
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+PASS Compose file authorization, closed pinned input protocol, bounded reads, reply validation and revocation.
+
+1086-linux-stack-operations-only.log 2027-01-02T03:27:24.184846+08:00
+PASS Compose deploy and project stop denied after work admission without durable receipt.
+PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build
+PASS DOCKER STACK: durable ledger, idempotent replay, per-project exclusion, partial-failure classification, cancellation, and restart reconciliation verified.
+
+1086-linux-webserver-deactivation-checks.log 2027-01-02T03:27:38.428308+08:00
+PASS the web server guard reports the queued operation without disclosing the domain
+PASS missing publication key blocks module deactivation without disclosing the domain
+PASS inspecting the publication ledger never interrupts the operation
+
+1086-module-build.log 2027-01-02T03:27:18.753171+08:00
+    60 个警告
+    0 个错误
+
+已用时间 00:00:06.21
+
+1086-module.log 2027-01-02T03:27:19.325348+08:00
+PASS a first boot must not create a database during inspection
+PASS a detached WAL cannot be mistaken for a clean first boot
+PASS pending docker_container_operations must block module deactivation
+PASS completed docker_container_operations receipts must not pin the module
+PASS pending docker_network_operations must block module deactivation
+PASS completed docker_network_operations receipts must not pin the module
+PASS pending docker_network_creation_operations must block module deactivation
+PASS completed docker_network_creation_operations receipts must not pin the module
+PASS pending docker_volume_operations must block module deactivation
+PASS completed docker_volume_operations receipts must not pin the module
+PASS pending docker_image_operations must block module deactivation
+PASS completed docker_image_operations receipts must not pin the module
+PASS pending docker_image_pull_operations must block module deactivation
+PASS completed docker_image_pull_operations receipts must not pin the module
+PASS pending docker_container_creation_operations must block module deactivation
+PASS completed docker_container_creation_operations receipts must not pin the module
+PASS pending docker_image_import_operations must block module deactivation
+PASS completed docker_image_import_operations receipts must not pin the module
+PASS pending docker_image_build_operations must block module deactivation
+PASS completed docker_image_build_operations receipts must not pin the module
+PASS pending docker_proxy_operations must block module deactivation
+PASS completed docker_proxy_operations receipts must not pin the module
+PASS pending docker_engine_operations must block module deactivation
+PASS completed docker_engine_operations receipts must not pin the module
+PASS pending docker_compose_operations must block module deactivation
+PASS completed docker_compose_operations receipts must not pin the module
+PASS the docker guard reports the queued or running compose stack operation
+PASS the module inventory publishes the same unresolved work the gate would refuse
+
+1086-observations-only.log 2027-01-02T03:27:05.646013+08:00
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+PASS Compose file authorization, closed pinned input protocol, bounded reads, reply validation and revocation.
+
+1086-probe.log 2027-01-02T03:27:36.851717+08:00
+2027-01-02T03:27:36.6635950+08:00
+sha256:b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f
+RelaxKonOSPersonalHelper-[SID] Running
+RelaxKonOS.PrivilegedHelper
+RelaxKonOS.Server
+Remote configuration present: False
+List of devices attached
+
+
+1086-stack-operations-only.log 2027-01-02T03:27:00.188698+08:00
+PASS Compose deploy and project stop denied after work admission without durable receipt.
+PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build
+PASS DOCKER STACK: durable ledger, idempotent replay, per-project exclusion, partial-failure classification, cancellation, and restart reconciliation verified.
+
+1086-web.log 2027-01-02T03:27:19.613147+08:00
+PASS the web server guard reports the queued operation without disclosing the domain
+PASS missing publication key blocks module deactivation without disclosing the domain
+PASS inspecting the publication ledger never interrupts the operation

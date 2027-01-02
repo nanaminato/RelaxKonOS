@@ -6,6 +6,50 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 internal static class WindowsComposeUninstallChecks
 {
+    internal static async Task RunLocalEngineAsync()
+    {
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = budget.Token;
+        var root = Directory.CreateTempSubdirectory("rk-compose-live-");
+        try
+        {
+            var project = "probe-" + Guid.NewGuid().ToString("N");
+            var folder = root.CreateSubdirectory(project).FullName;
+            var source = Path.Combine(folder, "compose.source.yaml");
+            var resolved = Path.Combine(folder, "compose.resolved.yaml");
+            var receipt = Path.Combine(folder, "compose.receipt");
+            var ledger = Path.Combine(root.FullName, DockerComposePaths.LedgerName);
+            const string yaml = "services: {}";
+            const string empty = """{"entries":[],"audit":[]}""";
+            File.WriteAllText(source, yaml);
+            File.WriteAllText(resolved, yaml);
+            File.WriteAllText(receipt, DockerStackValidation.SourceReceipt(project, yaml, yaml));
+            File.WriteAllText(ledger, empty);
+            var review = await ComposeUninstallSelection.InspectWindowsAsync(root.FullName, project, ct);
+            var selected = ComposeUninstallSelection.Capture(root.FullName, project, "uplan-" + Guid.NewGuid().ToString("N"),
+                DateTimeOffset.UtcNow.AddMinutes(5), review.Revision);
+            TestAssert.Assert(selected.VerifyEngine(folder, ct), "Local engine did not confirm the initial review.");
+            Console.WriteLine("PASS Windows local Docker pipe reviewed temporary Compose source and confirmed engine identity.");
+            var started = false;
+            var extra = Path.Combine(folder, ".env");
+            bool Insert()
+            {
+                File.WriteAllText(extra, "drift");
+                return true;
+            }
+            TestAssert.Assert(!selected.VerifyEngine(folder, ct, new(Insert, () => true, () => started = true)) &&
+                !started && File.ReadAllText(extra) == "drift" && File.ReadAllText(source) == yaml &&
+                File.ReadAllText(resolved) == yaml && File.ReadAllText(receipt) == DockerStackValidation.SourceReceipt(project, yaml, yaml),
+                "Late change escaped final source verification.");
+            Console.WriteLine("PASS Windows local Docker pipe late extra file blocked unlink and preserved the entire set.");
+            File.Delete(extra);
+            TestAssert.Assert(selected.VerifyEngine(folder, ct, new(() => true, () => true, () => started = true)) &&
+                started && !Directory.Exists(folder) && File.ReadAllText(ledger) == empty, "Clean source removal failed.");
+            Console.WriteLine("PASS Windows local Docker pipe removed only the temporary Compose project and preserved the ledger.");
+        }
+        finally { root.Delete(true); }
+    }
+
     internal static async Task RunAsync()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -47,6 +91,7 @@ internal static class WindowsComposeUninstallChecks
                         if (scenario == "config") other[label + ".config_files"] = source.ToUpperInvariant();
                         if (scenario == "working") other[label + ".working_dir"] = root.FullName;
                         var changing = requests.Count > 4;
+                        if (scenario == "relabel" && changing) other[label] = "different";
                         object row = line.Split(' ')[1] switch
                         {
                             "/v1.47/info" => new { ID = scenario == "engine" && changing ? "new" : "before" },
@@ -60,6 +105,7 @@ internal static class WindowsComposeUninstallChecks
                             "/v1.47/volumes" => new {
                                 Warnings = scenario == "warning" ? new[] { "partial" } : null,
                                 Volumes = new[] { new {
+                                    CreatedAt = scenario == "recreated" && changing ? "2026-02-01T00:00:00Z" : "2026-01-01T00:00:00Z",
                                     Name = "volume", Driver = scenario == "plugin" ? "remote" : "local",
                                     Labels = scenario == "volume" && changing ? owned : other,
                                     Options = scenario == "device" ? new { device = source } : null
@@ -88,21 +134,21 @@ internal static class WindowsComposeUninstallChecks
             var proof = await ComposeSourceRemoval.ReviewAsync(root.FullName, project, t => Inspect("ok", t), ct);
             var approved = false;
             foreach (var scenario in new[] { "container", "network", "volume", "engine", "id", "mount",
-                         "working", "config", "guest", "device", "plugin", "warning" })
+                         "working", "config", "guest", "device", "plugin", "warning", "recreated", "relabel" })
             {
                 try
                 {
                     await ComposeSourceRemoval.ReviewAsync(root.FullName, project, t => Inspect(scenario, t),
-                        ct, proof.Revision, () => approved = true);
+                        ct, proof.Revision, new(() => true, () => true, () => approved = true));
                     throw new Exception("Accepted " + scenario);
                 }
                 catch (DockerReadException) { }
                 TestAssert.Assert(!approved && Directory.GetFiles(folder).Length == 3, "Premature source deletion.");
             }
             await ComposeSourceRemoval.ReviewAsync(root.FullName, project, t => Inspect("ok", t), ct,
-                proof.Revision, () => approved = true);
+                proof.Revision, new(() => true, () => true, () => approved = true));
             TestAssert.Assert(approved && !Directory.Exists(folder), "Approved source was not removed.");
-            Console.WriteLine("PASS Windows Compose private pipe fixture, repeated read-only inventory, 12 refusals and verified unlink.");
+            Console.WriteLine("PASS Windows Compose private pipe fixture, repeated read-only inventory, 14 refusals including reused volume name and changed labels and verified unlink.");
         }
         finally { root.Delete(true); }
     }

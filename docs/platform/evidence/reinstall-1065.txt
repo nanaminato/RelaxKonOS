@@ -1,0 +1,44 @@
+1065 | 2027-01-02 +08:00 | Windows x64, local Docker Desktop, Linux isolated regression.
+PowerShell from repo root. Local cached busybox:1.37 and rk-stateless-local:1012-agent. No installed service changes.
+Temporary test catalogs. Command-level live test of the pinned reinstall client. No Linux template installation on Windows.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1065-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1065-build.log | Select-Object -First 6; Get-Content artifacts/1065-build.log -Tail 4;if($c){exit $c};foreach ($case in 'catalog-removal-live','deployment-definition-only','module-background-ownership-only'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1065-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1065-$case.log" -Tail 5; if($c){exit $c}}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --catalog-update-only *> artifacts/1065-linux.log;$c=$LASTEXITCODE;Get-Content artifacts/1065-linux.log -Tail 4;exit $c
+$image=docker image inspect busybox:1.37 --format '{{.Id}}';if($LASTEXITCODE){throw 'BusyBox missing'}; & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --deployment-runtime-live $image *> artifacts/1065-runtime.log;$c=$LASTEXITCODE;Get-Content artifacts/1065-runtime.log -Tail 7;exit $c
+Build exit 0, 17 warnings. Five tests exit 0. Temporary ASP.NET Data Protection XML key warning in runtime test.
+SHA256
+a74aaad4035031006cb3cb3da50283ab9d65bc618a033f8da0b4ab8606485a77  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+0e7f60fe019e49b101941a3341c3c309f9ddd39563e11d2a1205f554d2ba61f4  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentRuntime.cs
+6bf4bc455407d364ded1e2018d010e42b7207e4f2d1478276bfb99e342513003  RelaxKonOS.Server/Docker/DockerCliEngineService.cs
+365f3ca1f3fd0ae8cd1d40c3ed860695cd111ef182da79f734a4a42f57b9d11c  RelaxKonOS.Server/Docker/DockerCliEngineService.Reinstall.cs
+3ae6a6621228044c8717c2846dedcf2da7b5623e82fce0b37b89daad2aa4cc31  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+d99d9f527234f338a441ddf4b06ce341509ff0ba24bb83634fbc42c29b90ae51  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+89214be1cbe0c6e3ea4dbbd39c0ddfa65ed9a0aa924ea67909439022d2c62636  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+d04528167cc8fe38daf2f946e270c47ac375e13daca6e61fd8520344ceafb2f6  artifacts/1065-catalog-removal-live.log
+101bb153a05924b7a5ff95aff1c7308b465b3747ef1fc20124ed251489bb2265  artifacts/1065-deployment-definition-only.log
+598d23fee400ff760f031e1d282abde435f35af8f1e79cf9880b00c289eca55f  artifacts/1065-module-background-ownership-only.log
+222ff40b4473c5f14d81b64b5953db13c71f86364b00cd4b7995f42ca4c38207  artifacts/1065-linux.log
+2230890de5ee332b274fade793032d7bf3114b57a034c8eb04be15dfe627549b  artifacts/1065-runtime.log
+
+1065-catalog-removal-live.log selected results
+PASS pinned reinstall ignored ambient context change, rejected foreign daemon, name, labels, image and replay, started, renamed and compensated one full receipt.
+PASS real Docker isolated workload started, stopped and removed, reopened retention preserved daemon digest and secret, separate retirement committed.
+PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1065-deployment-definition-only.log selected results
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1065-module-background-ownership-only.log selected results
+Module background ownership checks passed: 59
+
+1065-linux.log selected results
+PASS persisted engine digest survived reopen, replacement rejected before reinstall dispatch.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1065-runtime.log selected results
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+PASS duplicate and replacement refused before stop, active health and exact deletion verified.
+Live deployment HTTP submission, terminal receipt, replay and activated workload passed (registry pull: False).

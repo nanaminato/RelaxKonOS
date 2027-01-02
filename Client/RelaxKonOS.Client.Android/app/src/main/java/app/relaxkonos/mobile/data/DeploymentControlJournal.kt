@@ -10,7 +10,7 @@ import java.nio.file.StandardCopyOption
 
 enum class DeploymentControlKind { Rollback, Delete, Start, Stop, Restart, Cancel, Reinstall }
 data class PendingDeploymentControl(val serviceId: String, val userId: String, val workspaceId: String, val applicationId: String,
-    val kind: DeploymentControlKind, val argument: String, val key: String)
+    val kind: DeploymentControlKind, val argument: String, val expectedUpdatedAt: String, val key: String)
 
 interface DeploymentControlStorage {
     fun read(): ByteArray?
@@ -57,13 +57,13 @@ class DeploymentControlJournal(private val storage: DeploymentControlStorage) {
         val bytes = storage.read() ?: return emptyList()
         require(bytes.size <= 262_144)
         val root = JSONObject(Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString())
-        require(root.getInt("version") == 2)
+        require(root.getInt("version") == 3)
         val array = root.getJSONArray("requests")
         require(array.length() <= 100)
         val result = (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
             PendingDeploymentControl(item.getString("serviceId"), item.getString("userId"), item.getString("workspaceId"), item.getString("applicationId"),
-                DeploymentControlKind.valueOf(item.getString("kind")), item.getString("argument"), item.getString("key")).also(::validate)
+                DeploymentControlKind.valueOf(item.getString("kind")), item.getString("argument"), item.getString("expectedUpdatedAt"), item.getString("key")).also(::validate)
         }
         require(result.distinctBy { listOf(it.serviceId, it.userId, it.workspaceId, it.applicationId) }.size == result.size)
         return result
@@ -72,17 +72,21 @@ class DeploymentControlJournal(private val storage: DeploymentControlStorage) {
         require(request.serviceId.length in 1..128 && request.userId.isNotBlank() && request.userId.length <= 128 &&
             request.workspaceId.isNotBlank() && request.workspaceId.length <= 128 && request.applicationId.length in 1..128 &&
             request.argument.length <= 128 && request.key.length in 1..128 && request.key.all { it.code in 33..126 })
+        if (request.kind == DeploymentControlKind.Cancel) require(request.expectedUpdatedAt.isEmpty())
+        else require(request.expectedUpdatedAt.length in 1..128 &&
+            runCatching { java.time.OffsetDateTime.parse(request.expectedUpdatedAt) }.isSuccess)
         require(when (request.kind) {
             DeploymentControlKind.Rollback, DeploymentControlKind.Cancel, DeploymentControlKind.Reinstall -> request.argument.isNotBlank()
-            DeploymentControlKind.Delete -> runCatching { java.time.OffsetDateTime.parse(request.argument) }.isSuccess
-            else -> request.argument.isEmpty()
+            DeploymentControlKind.Delete, DeploymentControlKind.Start, DeploymentControlKind.Stop,
+            DeploymentControlKind.Restart -> request.argument.isEmpty()
         })
     }
     private fun write(entries: List<PendingDeploymentControl>) {
         val array = JSONArray()
         entries.forEach { array.put(JSONObject().put("serviceId", it.serviceId).put("userId", it.userId).put("workspaceId", it.workspaceId)
-            .put("applicationId", it.applicationId).put("kind", it.kind.name).put("argument", it.argument).put("key", it.key)) }
-        val bytes = JSONObject().put("version", 2).put("requests", array).toString().toByteArray(Charsets.UTF_8)
+            .put("applicationId", it.applicationId).put("kind", it.kind.name).put("argument", it.argument)
+            .put("expectedUpdatedAt", it.expectedUpdatedAt).put("key", it.key)) }
+        val bytes = JSONObject().put("version", 3).put("requests", array).toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= 262_144)
         storage.write(bytes)
     }

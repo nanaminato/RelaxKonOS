@@ -1,0 +1,46 @@
+1063 | 2027-01-02 +08:00 | Windows x64 / Docker Desktop / isolated Linux
+Run from repository root. Requires local busybox:1.37 and rk-stateless-local:1012-agent.
+--catalog-removal-live creates one uniquely named never-started container with network none, then removes that exact ID.
+Only synthetic deployment records, secrets, scopes and volume bindings. No installed services changed.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1063-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1063-build.log | Select-Object -First 6; Get-Content artifacts/1063-build.log -Tail 4;if($c){exit $c};foreach ($case in 'catalog-update-only','catalog-removal-live'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1063-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1063-$case.log" -Tail 5; if($c){exit $c}}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --catalog-update-only *> artifacts/1063-linux.log;$c=$LASTEXITCODE;Get-Content artifacts/1063-linux.log -Tail 4;exit $c
+Build exit 0, 17 warnings, zero errors. All three test runs exited 0.
+First Windows regression failed in managed Compose because the fixture lacked the system-socket inventory. Added the second connection and a mismatch test.
+SHA256
+1987343364929e1a43f41cc0b4b690b75e3882a1abbea407ddf52ded99b37c43  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentManager.Removal.cs
+ac7ea044517da60aceb8f22faa7fad5315b176b95e121f8e4dbee7f8a89d2fe9  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentRuntime.cs
+9130e72f38415e70619ba904b8379cc981c8080b51b5eebc3fe8a22826e69fcf  RelaxKonOS.Server/ApplicationDeployments/DeploymentUninstallSelection.cs
+b22783c7e61e7e1358bfbfbcd9f2fd56dc913630b69508fbd7c6c54550f7b0c7  RelaxKonOS.Server/Docker/DeploymentUninstallInventory.cs
+0d52627181d6942dfbcfc4412328ae3814416ae871dfd3e1f42d9e1b68635f92  Tests/Server/RelaxKonOS.Server.Tests/CatalogComposeInventory.cs
+69490016f9c2430d02efb17d0338d75781ef31b88229da53966efc34fdedf64a  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+b8b504ad29e0f90a38557652af19bb5e0c451a91220e74fee17b415c34502692  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRemovalChecks.cs
+854b95efa40d783adcaf45cf2bc8931a2446cfe0f0c25c0a005ed15c2ee60ee4  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+7b47870ce4d6c68f1676b23e3001fed4059221dd8d697d5ead55dee74f302ffa  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+da9648f39f0d5a822aaf300db8bdf1c5ce99770b32c62bf168909c81ef588985  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+33901c54d1497be4b4bcf5f0129c75b0ff45b6d4ded943662b60058470f1bb2d  artifacts/1063-catalog-update-only.log
+22dbad7db059cd99712ae66d52fa3c79521bc0d1fe6204ae885742dbcfa4fcb9  artifacts/1063-catalog-removal-live.log
+ef9aace1d397cbac0cdb1bf170af984cdbabb5caf135894d6ad68d9f4207efde  artifacts/1063-linux.log
+
+1063-catalog-update-only.log selected results
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1063-catalog-removal-live.log selected results
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+PASS real noncanonical never-started Docker container blocked removal, preserved container, secret and definition.
+PASS real local Docker and fixture daemon rejected each other's signed review without removing definition or secret.
+PASS same real Docker engine accepted temporary catalog removal, original receipt replayed.
+Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1063-linux.log selected results
+PASS retained removal refused uninstall ticket for different system daemon.
+PASS retained removal refused changed daemon at confirmation, mid-list switch and late renamed stopped container.
+Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.

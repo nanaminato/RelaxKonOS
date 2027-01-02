@@ -297,17 +297,19 @@ class DeploymentBrowserTest {
         val older = DeploymentRevision("revision-older", 1, "image@sha256:older", false, null, null)
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, listOf(current, older), emptyList(), null)) }
         val calls = mutableListOf<List<String>>()
-        gateway.onRollbackDeployment = { _, _, applicationId, revisionId, key ->
+        gateway.onRollbackDeployment = { _, _, applicationId, revisionId, version, key ->
+            assertEquals(app.updatedAt, version)
             calls += listOf(applicationId, revisionId, key)
             ApiResult.Success(DeploymentOperation("operation-1", applicationId, "rollback", "queued", "queued", null, null, null, null, true))
         }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
 
-        browser.rollback(current); runCurrent()
+        browser.rollback(app.copy(updatedAt = "2026-09-30T23:59:59.9999999Z"), older); runCurrent()
+        browser.rollback(app, current); runCurrent()
         assertTrue(calls.isEmpty())
 
-        browser.rollback(older); runCurrent()
+        browser.rollback(app, older); runCurrent()
         assertEquals(app.id, calls.single()[0])
         assertEquals(older.id, calls.single()[1])
         assertTrue(calls.single()[2].isNotBlank())
@@ -320,10 +322,10 @@ class DeploymentBrowserTest {
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, listOf(older), emptyList(), null)) }
         val receipt = CompletableDeferred<ApiResult<DeploymentOperation>>()
         var sends = 0
-        gateway.onRollbackDeployment = { _, _, _, _, _ -> sends++; receipt.await() }
+        gateway.onRollbackDeployment = { _, _, _, _, _, _ -> sends++; receipt.await() }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
-        browser.rollback(older); runCurrent(); browser.rollback(older); runCurrent()
+        browser.rollback(app, older); runCurrent(); browser.rollback(app, older); runCurrent()
         receipt.complete(ApiResult.Transport(null)); runCurrent()
         assertEquals(1, sends)
     }
@@ -334,12 +336,12 @@ class DeploymentBrowserTest {
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, listOf(older), emptyList(), null)) }
         val receipt = CompletableDeferred<ApiResult<DeploymentOperation>>()
         var cancelled = false
-        gateway.onRollbackDeployment = { _, _, _, _, _ ->
+        gateway.onRollbackDeployment = { _, _, _, _, _, _ ->
             try { receipt.await() } catch (failure: CancellationException) { cancelled = true; throw failure }
         }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
-        browser.rollback(older); runCurrent(); browser.refresh(); browser.select("other"); runCurrent()
+        browser.rollback(app, older); runCurrent(); browser.refresh(); browser.select("other"); runCurrent()
         val busy = browser.state.value.submitting
         val selected = browser.state.value.selectedId
         receipt.complete(ApiResult.Transport(null)); runCurrent()
@@ -349,10 +351,10 @@ class DeploymentBrowserTest {
     @Test fun `rollback rejects a revision absent from the current application snapshot`() = runTest {
         signIn(); reads()
         var sends = 0
-        gateway.onRollbackDeployment = { _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onRollbackDeployment = { _, _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
-        browser.rollback(DeploymentRevision("foreign-revision", 1, "image:foreign", false, null, null)); runCurrent()
+        browser.rollback(app, DeploymentRevision("foreign-revision", 1, "image:foreign", false, null, null)); runCurrent()
         assertEquals(0, sends)
     }
 
@@ -363,14 +365,14 @@ class DeploymentBrowserTest {
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, listOf(older), emptyList(), null)) }
         val receipt = CompletableDeferred<ApiResult<DeploymentOperation>>()
         var otherSends = 0
-        gateway.onRollbackDeployment = { _, _, _, _, _ -> receipt.await() }
-        gateway.onDeploymentLifecycle = { _, _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
+        gateway.onRollbackDeployment = { _, _, _, _, _, _ -> receipt.await() }
+        gateway.onDeploymentLifecycle = { _, _, _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
         gateway.onDeleteDeployment = { _, _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
         gateway.onCancelDeploymentOperation = { _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
-        browser.rollback(older); runCurrent()
-        browser.lifecycle(DeploymentLifecycleAction.Restart); browser.delete(app); browser.cancel(operation); runCurrent()
+        browser.rollback(app, older); runCurrent()
+        browser.lifecycle(app, DeploymentLifecycleAction.Restart); browser.delete(app); browser.cancel(operation); runCurrent()
         assertTrue(browser.state.value.submitting)
         receipt.complete(ApiResult.Transport(null)); runCurrent()
         assertEquals(0, otherSends)
@@ -383,13 +385,33 @@ class DeploymentBrowserTest {
         var active: DeploymentOperation? = operation
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, listOf(older), emptyList(), active)) }
         var sends = 0
-        gateway.onRollbackDeployment = { _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onRollbackDeployment = { _, _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
-        browser.rollback(older); runCurrent()
+        browser.rollback(app, older); runCurrent()
         active = null; browser.select(app.id); runCurrent()
-        browser.rollback(older.copy(imageReference = "image:changed")); runCurrent()
+        browser.rollback(app, older.copy(imageReference = "image:changed")); runCurrent()
         assertEquals(0, sends)
+    }
+
+    @Test fun `lifecycle refuses a changed application and sends the reviewed timestamp`() = runTest {
+        signIn(); reads()
+        val sent = mutableListOf<String>()
+        gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, emptyList(), emptyList(), null)) }
+        gateway.onDeploymentLifecycle = { _, _, id, action, stamp, _ ->
+            assertEquals(app.id, id)
+            assertEquals(DeploymentLifecycleAction.Restart, action)
+            sent.add(stamp)
+            ApiResult.Problem(409, "changed", null)
+        }
+        val browser = DeploymentBrowser(repository, session, backgroundScope)
+        runCurrent(); browser.select(app.id); runCurrent()
+        browser.lifecycle(app.copy(updatedAt = "2026-09-30T23:59:59.9999999Z"), DeploymentLifecycleAction.Restart)
+        browser.lifecycle(app.copy(id = "other"), DeploymentLifecycleAction.Stop)
+        runCurrent()
+        assertTrue(sent.isEmpty())
+        browser.lifecycle(app, DeploymentLifecycleAction.Restart); runCurrent()
+        assertEquals(listOf(app.updatedAt), sent)
     }
 
     @Test fun `delete never adopts a newer definition after confirmation`() = runTest {
@@ -409,7 +431,7 @@ class DeploymentBrowserTest {
         signIn(); reads()
         val owner = session.state.value as SessionState.Active
         val journal = DeploymentControlJournal(MemoryDeploymentControlStorage())
-        val pending = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, "removed-app", DeploymentControlKind.Delete, "2026-10-01T00:00:00.1234567Z", "original-key")
+        val pending = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, "removed-app", DeploymentControlKind.Delete, "", "2026-10-01T00:00:00.1234567Z", "original-key")
         journal.begin(pending)
         gateway.onDeploymentApplications = { _, _ -> ApiResult.Success(emptyList()) }
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Problem(404, "missing", null) }

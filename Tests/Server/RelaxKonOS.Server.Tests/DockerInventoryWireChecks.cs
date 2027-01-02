@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Protocol.EventAlerts;
+using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Docker;
@@ -167,10 +170,10 @@ internal static class DockerInventoryWireChecks
                 return;
             }
             if (mode == "disconnect") context.Response.Headers.Connection = "close";
-            if ((mode == "info-error" && path == "/v1.47/info") ||
-                (mode is "list-error" or "partial" or "large" && path == "/v1.47/networks"))
+            if ((path == "/v1.47/info" && (mode is "info-error" or "first-stall" || mode == "last-stall" && calls.Count > 1)) ||
+                (mode is "list-error" or "catalog-list-stall" or "partial" or "large" && path == "/v1.47/networks"))
             {
-                context.Response.StatusCode = mode is "partial" or "large" ? 200 : 503;
+                context.Response.StatusCode = mode is "catalog-list-stall" or "partial" or "large" or "first-stall" or "last-stall" ? 200 : 503;
                 context.Response.ContentLength = mode == "large" ? 16 * 1024 * 1024 + 1 : 2;
                 if (mode == "partial") stalledList.TrySetResult();
                 await context.Response.WriteAsync("[");
@@ -183,8 +186,53 @@ internal static class DockerInventoryWireChecks
                 context.Response.Redirect("/unexpected");
                 return;
             }
+            if (path == $"/v1.47/containers/{container.Id}/json")
+            {
+                var ports = new Dictionary<string, object?>();
+                var configured = new Dictionary<string, object?>();
+                if (mode == "detail-live") ports["80/tcp"] = null;
+                if (mode == "detail-configured") configured["80/tcp"] = null;
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    Id = mode == "detail-replaced" ? targetId : container.Id,
+                    Name = mode == "detail-rename" ? "/other" : "/web",
+                    State = new { Status = mode == "detail-exit" ? "exited" : "running" },
+                    HostConfig = new { NetworkMode = mode == "detail-network" ? "other" : "team_default",
+                        PublishAllPorts = mode == "detail-all", PortBindings = configured },
+                    NetworkSettings = new { Ports = mode == "detail-null" ? null : ports },
+                    Config = new { Env = new[] { "PRIVATE=inspect-secret" } }
+                }, JsonSerializerOptions.Default);
+                return;
+            }
             await context.Response.WriteAsync(path switch
             {
+                "/v1.47/containers/json?all=1" when mode.StartsWith("summary-", StringComparison.Ordinal) =>
+                    JsonSerializer.Serialize(new[] { new
+                    {
+                        container.Id, container.Names, State = mode == "summary-stopped" ? "exited" : "running",
+                        container.ImageID, container.Image, container.Status, container.Labels, container.Mounts,
+                        Ports = (object?)null, HostConfig = new { NetworkMode = mode == "summary-mode" ? "other" : "team_default" },
+                        NetworkSettings = new { Networks = new { team_default = new
+                        {
+                            NetworkID = mode == "summary-network" ? "bad" : new string('b', 64),
+                            EndpointID = mode == "summary-endpoint" ? "" : new string('c', 64)
+                        } } }
+                    } }),
+                "/v1.47/containers/json?all=1" when mode.StartsWith("sql-", StringComparison.Ordinal) =>
+                    JsonSerializer.Serialize(new[] { new
+                    {
+                        Id = mode == "sql-short" ? container.Id[..12] : container.Id,
+                        Names = mode == "sql-ambiguous" ? new[] { "/other", "/web" } : container.Names,
+                        Image = mode == "sql-image" ? "" : container.Image,
+                        ImageID = mode == "sql-digest" ? "sha256:short" : image,
+                        State = mode == "sql-state" ? " " : container.State
+                    } }),
+                "/v1.47/containers/json?all=1" when mode.StartsWith("detail-", StringComparison.Ordinal) =>
+                    JsonSerializer.Serialize(new[] { new
+                    {
+                        container.Id, container.Names, State = "running", container.ImageID, container.Image, container.Status,
+                        container.Labels, container.Mounts, Ports = (object?)null, HostConfig = new { NetworkMode = "team_default" }
+                    } }),
                 "/v1.47/info" when mode == "restart" && calls.Count > 1 => """{"ID":"engine-b"}""",
                 "/v1.47/containers/json?all=1" when mode is "none" or "bridge" => JsonSerializer.Serialize(new[] { new
                 {
@@ -250,10 +298,69 @@ internal static class DockerInventoryWireChecks
             full.Items.Any(i => i.Value.Name == "a:1, b:1") && !JsonSerializer.Serialize(full).Contains("secret"),
             "Engine API request, label projection, volume identity or redaction failed");
         var expectedRequests = calls.ToArray();
+        var sql = grant with { Generation = grant.Scope.SessionId!.Value };
+        string[] validHints = ["ok", "warnings", "empty-driver", "sql-minimal", "bridge", "detail-empty",
+            "duplicate-port", "invalid-address"];
+        foreach (var scenario in validHints.Concat(["restart", "duplicates", "disconnect", "duplicate",
+                     "sql-short", "sql-ambiguous", "sql-image", "sql-digest", "sql-state"]))
+        {
+            mode = scenario;
+            calls.Clear();
+            var sqlConnections = connections;
+            using var reader = new LocalDockerInventoryReader(sql.Endpoint, Connect);
+            IReadOnlyList<DockerContainerCandidate>? rows;
+            try { rows = await reader.ReadContainerCandidatesAsync(sql, _ => Task.FromResult(true), default); }
+            catch (Exception ex) when (ex is IOException or JsonException or DockerReadException) { rows = null; }
+            TestAssert.Assert(connections == sqlConnections + 1, "Database discovery changed connections.");
+            if (validHints.Contains(scenario))
+                TestAssert.Assert(rows is [{ Image: "demo:1", Name: "web" }] && rows[0].ImageId == image &&
+                    !JsonSerializer.Serialize(rows).Contains("secret") && calls.SequenceEqual(
+                    ["GET /v1.47/info", "GET /v1.47/containers/json?all=1", "GET /v1.47/info"]),
+                    "Database discovery depended on other resources.");
+            else TestAssert.Assert(rows == null, "Database discovery accepted " + scenario);
+        }
+        Console.WriteLine("PASS SQL candidates use identity, image and state only, no inspect for null ports, invalid identities refused.");
+        mode = "ok";
+        for (var allowed = 0; allowed <= 3; allowed++)
+        {
+            calls.Clear();
+            using var reader = new LocalDockerInventoryReader(sql.Endpoint, Connect);
+            try
+            {
+                await reader.ReadContainerCandidatesAsync(sql, _ => Task.FromResult(calls.Count < allowed), default);
+                throw new Exception("Database discovery returned after revocation.");
+            }
+            catch (UnauthorizedAccessException) { }
+            TestAssert.Assert(calls.Count == allowed, "Database discovery contacted Engine after revocation.");
+        }
+        Console.WriteLine("PASS Docker SQL discovery reads only containers between identity checks on one connection, rejects malformed lists, disconnect, restart and four revocation points.");
         TestAssert.Assert((await Read("none")).Summary.Outcome == ObservationOutcome.Complete &&
             (await Read("bridge")).Summary.Outcome == ObservationOutcome.Partial,
-            "Only an explicitly disabled network can explain null port bindings");
-        Console.WriteLine("PASS Docker null ports accepted for network none and refused for bridge.");
+            "Disabled network or unresolved port bindings misclassified");
+        Console.WriteLine("PASS Docker null ports accepted for network none and refused for stopped bridge.");
+        foreach (var scenario in new[] { "detail-empty", "detail-replaced", "detail-rename", "detail-exit",
+                     "detail-network", "detail-all", "detail-configured", "detail-live", "detail-null" })
+        {
+            var prior = connections;
+            var result = await Read(scenario);
+            TestAssert.Assert(result.Summary.Outcome == (scenario == "detail-empty"
+                ? ObservationOutcome.Complete : ObservationOutcome.Partial) &&
+                connections == prior + 1 && calls.Count == 7 && calls[2] == $"GET /v1.47/containers/{container.Id}/json" &&
+                !JsonSerializer.Serialize(result).Contains("inspect-secret"), "Unexpected port evidence: " + scenario);
+        }
+        mode = "detail-empty";
+        calls.Clear();
+        using (var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect))
+        {
+            try
+            {
+                await reader.ReadCatalogAsync(grant, null, _ => Task.FromResult(calls.Count != 2), default);
+                throw new Exception("Revoked detail returned.");
+            }
+            catch (UnauthorizedAccessException) { }
+            TestAssert.Assert(calls.SequenceEqual(expectedRequests.Take(2)), "Unauthorized detail or later list requested.");
+        }
+        Console.WriteLine("PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.");
         string[] malformed = ["duplicate-port", "invalid-address", "empty-driver", "empty-scope"];
         foreach (var scenario in malformed)
         {
@@ -267,7 +374,7 @@ internal static class DockerInventoryWireChecks
             var priorConnections = connections;
             calls.Clear();
             using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
-            var display = await reader.ReadCatalogAsync(grant, null, default);
+            var display = await reader.ReadCatalogAsync(grant, null, static _ => Task.FromResult(true), default);
             TestAssert.Assert(connections == priorConnections + 1, "Catalog opened a replacement connection.");
             if (scenario != "ok")
                 TestAssert.Assert(display == null, "Catalog returned rows after " + scenario);
@@ -278,6 +385,133 @@ internal static class DockerInventoryWireChecks
                     !JsonSerializer.Serialize(display).Contains("secret"), "Catalog lost fields or exposed private Engine data.");
         }
         Console.WriteLine("PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.");
+        mode = "ok";
+        for (var allowed = 0; allowed <= expectedRequests.Length; allowed++)
+        {
+            calls.Clear();
+            using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            try
+            {
+                await reader.ReadCatalogAsync(grant, null, _ => Task.FromResult(calls.Count < allowed), default);
+                throw new Exception("Revoked catalog returned.");
+            }
+            catch (UnauthorizedAccessException) { }
+            TestAssert.Assert(calls.SequenceEqual(expectedRequests.Take(allowed)), "Catalog read beyond revocation.");
+        }
+        Console.WriteLine("PASS Docker catalog stopped at all seven authorization boundaries on one Engine connection.");
+        var ledgerRoot = Directory.CreateTempSubdirectory("docker-inventory-");
+        try
+        {
+            var store = DockerAlertHandoffChecks.Ledger(ledgerRoot.FullName);
+            var health = new DockerApiHealth(store, new() { InstanceId = Guid.NewGuid().ToString() },
+                NullLogger<DockerApiHealth>.Instance);
+            async Task Observe(string scenario, bool current = true, CancellationToken token = default)
+            {
+                mode = scenario;
+                calls.Clear();
+                var prior = connections;
+                using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect, currentPeer: () => current);
+                var result = await reader.ReadCatalogAsync(grant, health, static _ => Task.FromResult(true), token);
+                TestAssert.Assert((result != null) == (scenario == "ok") && connections == prior + 1 &&
+                    calls.SequenceEqual(expectedRequests.Take(scenario switch
+                    {
+                        "first-stall" or "info-error" => 1,
+                        "catalog-list-stall" => 4,
+                        _ => 6
+                    })),
+                    "Unexpected monitored catalog requests for " + scenario);
+            }
+            async Task VerifyInfo(int cycle, OperationalAlertStatus status)
+            {
+                var alert = (await store.ListAlertsAsync(20, null, null, null, default)).Items.Single();
+                TestAssert.Assert(alert.Type == "docker.api_timeout" && alert.Status == status &&
+                    alert.OccurrenceCount == cycle, "Inventory identity timeout attributed to wrong source or cycle.");
+            }
+            await Observe("ok");
+            await Observe("first-stall");
+            await VerifyInfo(1, OperationalAlertStatus.Open);
+            await Observe("info-error");
+            await Observe("restart");
+            await Observe("warnings");
+            await Observe("ok", current: false);
+            await VerifyInfo(1, OperationalAlertStatus.Open);
+            await Observe("ok");
+            await VerifyInfo(1, OperationalAlertStatus.Resolved);
+            using var cancelRead = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            try
+            {
+                await Observe("first-stall", token: cancelRead.Token);
+                throw new Exception("Cancelled catalog returned.");
+            }
+            catch (OperationCanceledException) when (cancelRead.IsCancellationRequested) { }
+            await VerifyInfo(1, OperationalAlertStatus.Resolved);
+            await Observe("last-stall");
+            await VerifyInfo(2, OperationalAlertStatus.Open);
+            await Observe("ok");
+            await VerifyInfo(2, OperationalAlertStatus.Resolved);
+            await Observe("catalog-list-stall");
+            var projections = (await store.ListAlertsAsync(20, null, null, null, default)).Items;
+            TestAssert.Assert(projections.Count == 2 &&
+                projections.Single(x => x.Type == "docker.api_timeout") is { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 2 } &&
+                projections.Single(x => x.Type == "docker.inventory_timeout") is { Status: OperationalAlertStatus.Open, OccurrenceCount: 1 },
+                "List timeout changed identity health.");
+            Console.WriteLine("PASS Docker catalog list timeout isolated from identity health.");
+            Console.WriteLine("PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.");
+
+            var management = ledgerRoot.CreateSubdirectory(Path.Combine("data", "module-management"));
+            var settings = new EventAlertsOptions { DockerInventoryProbeEnabled = true };
+            using var monitor = new DockerAvailabilityMonitor(store, settings, new(), null,
+                NullLogger<DockerAvailabilityMonitor>.Instance, health, new TestHostEnvironment(ledgerRoot.FullName));
+            var lease = Path.Combine(management.FullName, monitor.Inventory.File);
+            async Task VerifyProbeAsync(int cutoff, bool replace)
+            {
+                mode = "summary-attached";
+                calls.Clear();
+                settings.DockerInventoryProbeEnabled = true;
+                int confirmations = 0;
+                bool interrupted = false;
+                await monitor.ProbeAsync(monitor.Inventory, async (token, stillOwner) =>
+                {
+                    using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+                    return await reader.CheckInventoryAsync(token, next =>
+                    {
+                        if (calls.Count == cutoff)
+                        {
+                            if (replace)
+                            {
+                                File.Move(lease, lease + "." + cutoff);
+                                File.WriteAllText(lease, "");
+                            }
+                            else settings.DockerInventoryProbeEnabled = false;
+                            interrupted = true;
+                        }
+                        return stillOwner(next);
+                    });
+                }, _ => { confirmations++; return Task.FromResult(true); }, () => true, default,
+                    (action, token) => action(token));
+                var alert = (await store.ListAlertsAsync(20, null, null, null, default)).Items
+                    .Single(x => x.Type == "docker.inventory_timeout");
+                TestAssert.Assert(calls.SequenceEqual(expectedRequests.Take(cutoff)) && interrupted == (cutoff < 6) &&
+                    confirmations == (interrupted ? 0 : 1) &&
+                    alert.Status == (interrupted ? OperationalAlertStatus.Open : OperationalAlertStatus.Resolved),
+                    $"Unexpected inventory probe outcome at {cutoff}, replaced={replace}, calls={calls.Count}.");
+            }
+            for (int cutoff = 1; cutoff <= 5; cutoff++)
+            {
+                await VerifyProbeAsync(cutoff, false);
+                if (OperatingSystem.IsLinux()) await VerifyProbeAsync(cutoff, true);
+            }
+            await VerifyProbeAsync(6, false);
+            Console.WriteLine("PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.");
+            if (OperatingSystem.IsLinux())
+                Console.WriteLine("PASS Linux inventory source lease replacement stopped each of five follow-up GETs.");
+
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            ledgerRoot.Delete(true);
+        }
         var repeated = await Read("ok");
         TestAssert.Assert(repeated.Items.Select(i => (i.ResourceKey, i.Revision))
             .SequenceEqual(full.Items.Select(i => (i.ResourceKey, i.Revision))),
@@ -394,7 +628,10 @@ internal static class DockerInventoryWireChecks
         }
         foreach (var (kind, scenario) in new[]
         {
-            (EngineResourceKind.Container, "duplicates"), (EngineResourceKind.Volume, "warnings")
+            (EngineResourceKind.Container, "duplicates"), (EngineResourceKind.Volume, "warnings"),
+            (EngineResourceKind.Container, "summary-mode"), (EngineResourceKind.Container, "summary-stopped"),
+            (EngineResourceKind.Container, "summary-network"), (EngineResourceKind.Container, "summary-endpoint"),
+            (EngineResourceKind.Container, "detail-empty")
         })
         {
             mode = scenario;
@@ -404,6 +641,17 @@ internal static class DockerInventoryWireChecks
             catch (Exception e) when (e is DockerReadException or IOException or JsonException) { }
             TestAssert.Assert(calls.Count == 1, "Unexpected retry after malformed response.");
         }
+        mode = "summary-attached";
+        calls.Clear();
+        using (var isolated = new LocalDockerInventoryReader(grant.Endpoint, Connect))
+            TestAssert.Assert(await isolated.CheckListAsync(EngineResourceKind.Container, default) == true &&
+                calls.SequenceEqual(["GET /v1.47/containers/json?all=1"]), "List probe inspected a container.");
+        TestAssert.Assert(await Probe("summary-attached") == true && calls.SequenceEqual(expectedRequests),
+            "Background inventory fetched extra data or lost a valid summary.");
+        TestAssert.Assert((await Read("summary-attached")).Summary.Outcome == ObservationOutcome.Complete &&
+            calls.Count == 7 && calls[2] == $"GET /v1.47/containers/{container.Id}/json",
+            "Interactive observation trusted summary port evidence.");
+        Console.WriteLine("PASS Docker attached summary accepted by one and six GET health probes, interactive inventory still requires inspect.");
         Console.WriteLine("PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.");
 
         mode = "partial";
@@ -470,7 +718,8 @@ internal static class DockerInventoryWireChecks
         }
         Console.WriteLine("PASS Docker handoff stopped all five follow-up requests at their individual boundaries.");
         TestAssert.Assert(await Probe("restart") == null, "Changed identity established a healthy baseline.");
-        foreach (var scenario in malformed.Concat(["warnings", "duplicates", "redirect", "disconnect", "duplicate"]))
+        foreach (var scenario in malformed.Concat(["warnings", "duplicates", "redirect", "disconnect", "duplicate",
+                     "summary-mode", "summary-stopped", "summary-network", "summary-endpoint", "detail-empty"]))
         {
             try { await Probe(scenario); throw new Exception("Unverified inventory accepted: " + scenario); }
             catch (Exception error) when (error is DockerReadException or IOException or JsonException) { }

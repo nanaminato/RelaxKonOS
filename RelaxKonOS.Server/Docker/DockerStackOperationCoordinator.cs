@@ -40,7 +40,7 @@ internal sealed class DockerStackOperationCoordinator(
 
     /// <summary>Queues a deployment (or an update, which is the same Compose call), or returns the
     /// operation already bound to this idempotency key.</summary>
-    public async Task<DockerStackOperationDto> DeployAsync(DockerStackDeployRequest request, string actor, string key, CancellationToken ct = default)
+    public async Task<DockerStackOperationDto> DeployAsync(Func<Task<bool>> canQueue, DockerStackDeployRequest request, string actor, string key, CancellationToken ct = default)
     {
         if (request.Definition == null) throw new DockerStackException(DockerStackProblem.InvalidCompose, 400);
         if (string.IsNullOrWhiteSpace(request.DefinitionVersion)) throw new DockerStackException(DockerStackProblem.DefinitionChanged, 428);
@@ -52,7 +52,7 @@ internal sealed class DockerStackOperationCoordinator(
         if (!DockerStackValidation.MatchesDraft(definition.Name, definition.ComposeYaml, request.DefinitionVersion))
             throw new DockerStackException(DockerStackProblem.DefinitionChanged, 409);
 
-        return await StartOperationAsync(DockerStackOperationKind.Deploy, definition.Name, request, actor, key,
+        return await StartOperationAsync(canQueue, DockerStackOperationKind.Deploy, definition.Name, request, actor, key,
             DockerStackValidation.Reference($"{DockerStackOperationKind.Deploy}|{definition.Name}|{request.DefinitionVersion}"), ct);
     }
 
@@ -83,14 +83,14 @@ internal sealed class DockerStackOperationCoordinator(
             StringComparer.Ordinal);
         var definition = plan.RenderDeployment(out _, values);
         var version = DockerStackValidation.DefinitionVersion(definition.Name, definition.ComposeYaml);
-        return StartOperationAsync(DockerStackOperationKind.Deploy, definition.Name, null, ManagedActor(plan.InstanceId),
+        return StartOperationAsync(null, DockerStackOperationKind.Deploy, definition.Name, null, ManagedActor(plan.InstanceId),
             applicationOperationId.ToString("N"), ManagedRequestReference(version, DockerStackValidation.Reference(credentialRevision)),
             ct, new ManagedDeployment(plan, values, Reinstall: retained));
     }
 
     internal Task<DockerStackOperationDto> RetainManagedAsync(ManagedComposeRetention target,
         Guid applicationOperationId, string proofReference, CancellationToken ct) =>
-        StartOperationAsync(DockerStackOperationKind.Delete, target.Plan.Project, null, ManagedActor(target.Plan.InstanceId),
+        StartOperationAsync(null, DockerStackOperationKind.Delete, target.Plan.Project, null, ManagedActor(target.Plan.InstanceId),
             applicationOperationId.ToString("N"), RetentionReference(target.Revision.InputReference, proofReference),
             ct, new ManagedDeployment(target.Plan, null, target));
 
@@ -115,7 +115,7 @@ internal sealed class DockerStackOperationCoordinator(
         ManagedComposeRetention? Reinstall = null);
 
     /// <summary>Queues a whole-project lifecycle action.</summary>
-    public async Task<DockerStackOperationDto> ApplyActionAsync(string name, DockerStackOperationKind kind, string expectedRevision, bool confirmed, string actor, string key, CancellationToken ct = default)
+    public async Task<DockerStackOperationDto> ApplyActionAsync(Func<Task<bool>> canQueue, string name, DockerStackOperationKind kind, string expectedRevision, bool confirmed, string actor, string key, CancellationToken ct = default)
     {
         if (!DockerStackValidation.IsValidProjectName(name))
             throw new DockerStackException(DockerStackProblem.InvalidName, 400);
@@ -127,7 +127,7 @@ internal sealed class DockerStackOperationCoordinator(
         if (kind is not (DockerStackOperationKind.Start or DockerStackOperationKind.Stop or
             DockerStackOperationKind.Restart or DockerStackOperationKind.Delete or DockerStackOperationKind.Discard))
             throw new DockerStackException(DockerStackProblem.ValidationFailed, 400);
-        return await StartOperationAsync(kind, name, null, actor, key,
+        return await StartOperationAsync(canQueue, kind, name, null, actor, key,
             DockerStackValidation.Reference($"{kind}|{name}|{expectedRevision}"), ct, actionRevision: expectedRevision);
     }
 
@@ -198,13 +198,18 @@ internal sealed class DockerStackOperationCoordinator(
         }
     }
 
-    private async Task<DockerStackOperationDto> StartOperationAsync(DockerStackOperationKind kind, string project, DockerStackDeployRequest? draft,
+    private async Task<DockerStackOperationDto> StartOperationAsync(Func<Task<bool>>? canQueue, DockerStackOperationKind kind, string project, DockerStackDeployRequest? draft,
         string actor, string key, string requestReference, CancellationToken ct, ManagedDeployment? managed = null, string? actionRevision = null)
     {
         ValidateKey(key);
         ct.ThrowIfCancellationRequested();
         if (operations.FindIdempotent(kind, actor, key, requestReference) is { } previous) return previous.Operation;
         using var work = await _workOwner.AdmitAsync(ct);
+        // Managed deployments already belong to an admitted application operation.
+        // Never capture the originating HTTP context in the durable worker.
+        if (managed == null && (canQueue == null || !await canQueue()))
+            throw new UnauthorizedAccessException();
+        ct.ThrowIfCancellationRequested();
 
         lock (_gate)
         {

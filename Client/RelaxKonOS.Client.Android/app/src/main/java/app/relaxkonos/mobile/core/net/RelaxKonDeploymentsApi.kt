@@ -61,7 +61,7 @@ interface RelaxKonDeploymentsGateway {
     suspend fun previewCatalogTopology(serverUrl: String, accessToken: String, template: CatalogTemplate, hostPort: Int): ApiResult<CatalogTopology> =
         ApiResult.Transport(null)
     suspend fun reinstallCatalogApplication(serverUrl: String, accessToken: String, applicationId: String, revisionId: String,
-        idempotencyKey: String): ApiResult<DeploymentOperation> = ApiResult.Transport(null)
+        expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> = ApiResult.Transport(null)
 
     suspend fun installCatalogApplication(serverUrl: String, accessToken: String, template: CatalogTemplate, name: String, hostPort: Int,
         fields: List<CatalogFieldValue>, idempotencyKey: String): ApiResult<DeploymentOperation> =
@@ -126,7 +126,7 @@ interface RelaxKonDeploymentsGateway {
         accessToken: String,
         applicationId: String,
         revisionId: String,
-        idempotencyKey: String,
+        expectedUpdatedAt: String, idempotencyKey: String,
     ): ApiResult<DeploymentOperation> = ApiResult.Transport("Application rollback is unavailable.")
 
     /** Removes the application while explicitly retaining managed volumes. */
@@ -143,6 +143,7 @@ interface RelaxKonDeploymentsGateway {
         accessToken: String,
         applicationId: String,
         action: DeploymentLifecycleAction,
+        expectedUpdatedAt: String,
         idempotencyKey: String,
     ): ApiResult<DeploymentOperation> = ApiResult.Transport("Application lifecycle actions are unavailable.")
 
@@ -282,9 +283,9 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
         ApplicationDeploymentWire::topology)
 
     override suspend fun reinstallCatalogApplication(serverUrl: String, accessToken: String, applicationId: String, revisionId: String,
-        idempotencyKey: String): ApiResult<DeploymentOperation> = deploymentMutation("POST", serverUrl,
+        expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> = deploymentMutation("POST", serverUrl,
         ApplicationDeploymentRoutes.catalogReinstall(applicationId), accessToken,
-        JsonBody().string("revisionId", revisionId).bool("confirmed", true), idempotencyKey,
+        JsonBody().string("revisionId", revisionId).string("expectedUpdatedAt", expectedUpdatedAt).bool("confirmed", true), idempotencyKey,
         ApplicationDeploymentWire::acceptedOperation)
 
     override suspend fun installCatalogApplication(serverUrl: String, accessToken: String, template: CatalogTemplate, name: String, hostPort: Int,
@@ -458,9 +459,9 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
         accessToken: String,
         applicationId: String,
         revisionId: String,
-        idempotencyKey: String,
+        expectedUpdatedAt: String, idempotencyKey: String,
     ): ApiResult<DeploymentOperation> {
-        val body = JsonBody().string("revisionId", UUID.fromString(revisionId).toString()).bool("confirmed", true)
+        val body = JsonBody().string("revisionId", UUID.fromString(revisionId).toString()).string("expectedUpdatedAt", expectedUpdatedAt).bool("confirmed", true)
         return deploymentMutation("POST", serverUrl, ApplicationDeploymentRoutes.rollback(applicationId), accessToken, body, idempotencyKey,
             ApplicationDeploymentWire::acceptedOperation)
     }
@@ -482,10 +483,11 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
         accessToken: String,
         applicationId: String,
         action: DeploymentLifecycleAction,
+        expectedUpdatedAt: String,
         idempotencyKey: String,
     ): ApiResult<DeploymentOperation> = deploymentMutation(
         "POST", serverUrl, ApplicationDeploymentRoutes.lifecycle(applicationId, action), accessToken,
-        JsonBody().bool("force", false).bool("confirmed", true), idempotencyKey,
+        JsonBody().string("expectedUpdatedAt", expectedUpdatedAt).bool("force", false).bool("confirmed", true), idempotencyKey,
         ApplicationDeploymentWire::acceptedOperation,
     )
 

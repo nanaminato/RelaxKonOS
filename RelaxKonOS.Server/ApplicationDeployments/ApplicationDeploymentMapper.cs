@@ -22,7 +22,7 @@ internal static class ApplicationDeploymentMapper
             application.SourceKind,
             application.WorkloadKind,
             application.DesiredState,
-            ActualState(application, container, engineAvailable && (container is null || ownedByUs)),
+            ActualState(application, new(container, engineAvailable, ownedByUs)),
             application.ReadinessLevel,
             application.HealthCheckPath,
             application.ContainerPort,
@@ -87,9 +87,10 @@ internal static class ApplicationDeploymentMapper
     /// The observed state is derived from real containers, never from the ledger alone, so a failed or
     /// externally removed instance is never presented as running.
     /// </summary>
-    internal static ApplicationActualState ActualState(ApplicationRecord application, DockerContainerDto? container, bool engineAvailable)
+    internal static ApplicationActualState ActualState(ApplicationRecord application, ApplicationContainerObservation.RuntimeView view)
     {
-        if (!engineAvailable) return ApplicationActualState.Unknown;
+        var container = view.Container;
+        if (!view.EngineAvailable || container != null && !view.Owned) return ApplicationActualState.Unknown;
         if (container is null)
             return application.CurrentRevisionId is null
                 ? ApplicationActualState.Unknown

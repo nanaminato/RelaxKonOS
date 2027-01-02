@@ -87,16 +87,18 @@ internal sealed class DeploymentLogChecks
         services.AddScoped<ObservationScopeFactory>();
     }
 
+    internal RelaxKonOS.Server.Stateless.BusinessRemovalScope RegularScope => new(_subject, _workspace, _regularDevice, _regularSession);
+
     internal void Attach(WebApplication app) => app.Use(async (http, next) =>
     {
         if (http.User.Identity is ClaimsIdentity { IsAuthenticated: true } claims &&
-            !http.Request.Headers.ContainsKey("X-Backup-Session") && !http.Request.Headers.ContainsKey("X-No-Scope") &&
+            !http.Request.Headers.ContainsKey("X-No-Scope") &&
             !claims.HasClaim(claim => claim.Type == "sid"))
         {
             var logs = http.Request.Headers.ContainsKey("X-Log-Read") ||
                 http.Request.Path.StartsWithSegments(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath);
             claims.AddClaims([new("sub", _subject.ToString()), new("sid", (logs ? _session : _regularSession).ToString()),
-                new("workspace_id", _workspace.ToString()), new("device_id", (logs ? _device : _regularDevice).ToString()),
+                new("workspace_id", (http.Request.Headers.ContainsKey("X-Other-Workspace") ? Guid.NewGuid() : _workspace).ToString()), new("device_id", (logs ? _device : _regularDevice).ToString()),
                 new("amr", "system"), new("auth_time", "1"), new("security_version", "1")]);
         }
         await next();
@@ -106,9 +108,12 @@ internal sealed class DeploymentLogChecks
         new(Environment.MachineName, _subject, otherWorkspace ? Guid.NewGuid() : _workspace, _regularDevice,
             _regularSession, null, ObservationPolicy.Deployment, null));
 
-    internal void Revoke()
+    internal void Revoke() => Expire(_session);
+    internal void RevokeRegular() => Expire(_regularSession);
+
+    private void Expire(Guid session)
     {
-        var login = _sessions.FindById(_session)!;
+        var login = _sessions.FindById(session)!;
         login.Status = SessionStatus.Expired;
         _sessions.Update(login);
     }

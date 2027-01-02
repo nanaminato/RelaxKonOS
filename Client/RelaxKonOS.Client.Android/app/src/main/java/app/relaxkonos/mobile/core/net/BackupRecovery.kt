@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.core.net
 
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import org.json.JSONArray
@@ -37,22 +39,80 @@ class DeploymentDescriptor private constructor(val applicationId: String, val ke
     override fun toString() = "DeploymentDescriptor"
     companion object {
         private const val Prefix = "application-deployments.descriptor."
+        private fun JsonReader.fields(vararg names: String, consume: (String) -> Unit) {
+            val remaining = names.toMutableSet()
+            beginObject()
+            while (hasNext()) {
+                val field = nextName()
+                require(remaining.remove(field))
+                consume(field)
+            }
+            endObject()
+            require(remaining.isEmpty())
+        }
+
+        private fun JsonReader.text(): String {
+            require(peek() == JsonToken.STRING)
+            return nextString()
+        }
+
+        private fun JsonReader.binary(): ByteArray {
+            val encoded = text()
+            require(encoded.isNotEmpty())
+            return java.util.Base64.getDecoder().decode(encoded).also {
+                require(java.util.Base64.getEncoder().encodeToString(it) == encoded)
+            }
+        }
+
         fun read(bytes: ByteArray): DeploymentDescriptor {
             require(bytes.size in 1..DescriptorLimit)
-            val manifest = JSONObject(bytes.decodeToString(throwOnInvalidSequence = true)).getJSONObject("Manifest")
-            val domain = manifest.get("Domain") as String
-            val id = InstallationRoutes.canonicalId(domain.removePrefix(Prefix))
-            val bundle = InstallationRoutes.canonicalId(manifest.get("BundleId") as String)
-            val empty = java.util.UUID(0, 0).toString()
-            require(id != empty && domain == Prefix + id && bundle != empty && manifest.get("SchemaVersion") == 1)
-            return DeploymentDescriptor(id, bundle.replace("-", ""), bytes.copyOf())
+            val snapshot = bytes.copyOf()
+            var id = ""
+            var bundle = ""
+            JsonReader(snapshot.decodeToString(throwOnInvalidSequence = true).reader()).use { reader ->
+                reader.fields("Manifest", "Nonce", "Tag", "Ciphertext") { field ->
+                    when (field) {
+                        "Nonce" -> require(reader.binary().size == 12)
+                        "Tag" -> require(reader.binary().size == 16)
+                        "Ciphertext" -> require(reader.binary().isNotEmpty())
+                        "Manifest" -> reader.fields("Domain", "BundleId", "HostId", "SubjectId", "CreatedAtUtc",
+                            "KeyFingerprint", "PayloadDigest", "RevocationWatermark", "SchemaVersion") { name ->
+                            when (name) {
+                                "Domain" -> {
+                                    val domain = reader.text()
+                                    id = InstallationRoutes.operationId(domain.removePrefix(Prefix))
+                                    require(domain == Prefix + id)
+                                }
+                                "BundleId" -> bundle = InstallationRoutes.operationId(reader.text())
+                                "HostId", "SubjectId" -> InstallationRoutes.operationId(reader.text())
+                                "CreatedAtUtc" -> {
+                                    val time = java.time.OffsetDateTime.parse(reader.text())
+                                    require(time.offset == java.time.ZoneOffset.UTC && time.year in 1..9999 &&
+                                        time.toInstant() != java.time.Instant.parse("0001-01-01T00:00:00Z"))
+                                }
+                                "KeyFingerprint", "PayloadDigest" -> require(reader.text().matches(Regex("[0-9A-F]{64}")))
+                                "RevocationWatermark" -> require(reader.peek() == JsonToken.NUMBER && reader.nextString() == "0")
+                                "SchemaVersion" -> require(reader.peek() == JsonToken.NUMBER && reader.nextString() == "1")
+                            }
+                        }
+                    }
+                }
+                require(reader.peek() == JsonToken.END_DOCUMENT)
+            }
+            return DeploymentDescriptor(id, bundle.replace("-", ""), snapshot)
         }
         fun response(body: String, requested: String): DeploymentDescriptor {
-            val text = JSONObject(body).get("data") as String
-            require(text.length in 1..((DescriptorLimit + 2) / 3 * 4))
-            val bytes = java.util.Base64.getDecoder().decode(text)
-            require(java.util.Base64.getEncoder().encodeToString(bytes) == text)
-            return read(bytes).also { require(it.applicationId == requested) }
+            JsonReader(body.reader()).use { reader ->
+                reader.beginObject()
+                require(reader.nextName() == "data")
+                val text = reader.text()
+                require(text.length in 1..((DescriptorLimit + 2) / 3 * 4))
+                reader.endObject()
+                require(reader.peek() == JsonToken.END_DOCUMENT)
+                val bytes = java.util.Base64.getDecoder().decode(text)
+                require(java.util.Base64.getEncoder().encodeToString(bytes) == text)
+                return read(bytes).also { require(it.applicationId == requested) }
+            }
         }
     }
 }
@@ -109,9 +169,20 @@ internal object BackupRecoveryWire {
 
     fun manifests(payload: String): List<BackupManifest> = JSONArray(payload).let { array -> (0 until array.length()).map { manifest(array.getJSONObject(it)) } }
     fun manifest(payload: String): BackupManifest = manifest(JSONObject(payload))
-    fun preflight(payload: String): BackupPreflight = JSONObject(payload).let { json -> BackupPreflight(json.getString("backupId"),
-        json.getString("sourceApplicationId"), if (json.isNull("suggestedApplicationName")) null else json.getString("suggestedApplicationName"),
-        json.getBoolean("createsNewInstance"), json.getBoolean("canRestore"), json.getJSONArray("blockers").let { items -> (0 until items.length()).map(items::getString) }) }
+    fun preflight(payload: String): BackupPreflight {
+        val json = JSONObject(payload)
+        val ready = json.get("canRestore") as Boolean
+        val blockers = json.getJSONArray("blockers").let { items -> (0 until items.length()).map(items::getString) }
+        require(json.get("createsNewInstance") == true && ready == blockers.isEmpty())
+        // This client only displays preflight. Never retain the confirmation proof in UI state.
+        if (ready) {
+            val proof = json.opt("restoreProof") as? String
+            require(!proof.isNullOrBlank() && proof.length <= 4096)
+        } else require(json.isNull("restoreProof"))
+        return BackupPreflight(json.getString("backupId"), json.getString("sourceApplicationId"),
+            if (json.isNull("suggestedApplicationName")) null else json.getString("suggestedApplicationName"),
+            true, ready, blockers)
+    }
     private fun manifest(json: JSONObject): BackupManifest {
         val objects = json.getJSONArray("objects").let { items ->
             (0 until items.length()).map { index ->

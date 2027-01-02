@@ -15,7 +15,7 @@ internal static class ReviewedComposeEndpoints
 {
     internal static void MapReviewedCompose(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
-        Func<DockerReadGrant, CancellationToken, Task<DockerInventorySnapshot>> observe)
+        DockerInventoryEndpoints.Read<DockerInventorySnapshot> observe)
     {
         var policy = DockerInventoryEndpoints.ManagePolicy;
         routes.MapGet(DockerApiRoutes.ComposeOperation, (Guid operationId, HttpContext context, CancellationToken ct) =>
@@ -58,7 +58,8 @@ internal static class ReviewedComposeEndpoints
                 {
                     if (request != null || !existing.Pending) return Results.Ok(existing.Receipt);
                     var recovered = await ReviewedComposeDeployment.ReconcilePendingAsync(journal,
-                        services.GetRequiredService<IReviewedComposeHost>().OpenInventory, grant, existing, Current, ct);
+                        services.GetRequiredService<IReviewedComposeHost>().OpenInventory, grant, existing, Current,
+                        token => DockerInventoryEndpoints.AllowedAsync(context, scopes, scope, token, true, null), ct);
                     if (!await Current(ct)) return Results.Forbid();
                     return recovered == null ? DockerEndpoints.Problem("docker.receipt_unknown", 404) : Results.Ok(recovered);
                 }
@@ -75,12 +76,16 @@ internal static class ReviewedComposeEndpoints
                     expected == grant && await Current(token) &&
                     await scopes.CreateAsync(principal, ObservationPolicy.ReadFile, token) == read && Elevated();
 
+                async Task<bool> CanObserve(CancellationToken token) =>
+                    await DockerInventoryEndpoints.AllowedAsync(context, scopes, scope, token, true, read) && Elevated();
+
                 var clock = services.GetRequiredService<TimeProvider>();
                 var sources = new DockerComposeSources(new ComposeUserSourceAccess(principal, scopes,
-                    services.GetRequiredService<IUserExecutionTransport>()), observe, clock);
+                    services.GetRequiredService<IUserExecutionTransport>()),
+                    (expected, token) => observe(expected, CanObserve, token), clock);
                 var coordinator = new ReviewedComposeDeployment(journal, sources,
                     services.GetRequiredService<IComposePreviewRenderer>(), services.GetRequiredService<IReviewedComposeHost>(),
-                    clock, Execute);
+                    clock, Execute, CanObserve);
                 var receipt = await coordinator.ApplyAsync(grant, id, request.Intent, ct);
                 return await Current(ct) ? Results.Ok(receipt) : Results.Forbid();
             }

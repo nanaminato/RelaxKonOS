@@ -16,7 +16,7 @@ def seed_ledger(db):
     db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE relaxkonos_host_schema_migrations(version);
-        INSERT INTO relaxkonos_host_schema_migrations VALUES(46);
+        INSERT INTO relaxkonos_host_schema_migrations VALUES(47);
         CREATE TABLE git_build_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE nginx_storage_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE docker_compose_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
@@ -38,7 +38,7 @@ def seed_ledger(db):
         CREATE TABLE firewall_rule_responsibilities(binding_hash,receipt_id,generation,protected_record);
         CREATE TABLE smb_share_operations(operation_id, owner_hash, target_hash, pending, generation, protected_record);
         CREATE TABLE smb_windows_ownership_ledger(share_id, share_name, path_hash, snapshot_hash,
-            reconciliation_required, updated_at, creation_operation, creation_snapshot, pending_operation, normalized_name);
+            reconciliation_required, updated_at, creation_operation, creation_snapshot, pending_operation, normalized_name, protected_state BLOB);
         CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
         CREATE TABLE bookmarks(value);
         CREATE TABLE history_entries(value);
@@ -86,7 +86,7 @@ def exercise(binary, mode, change, stage):
                 assert db.execute("PRAGMA journal_mode=PERSIST").fetchone() == ("persist",)
             db.execute("INSERT INTO firewall_rule_operations VALUES(0)")
             if change == "smb-receipt":
-                db.execute("INSERT INTO smb_windows_ownership_ledger VALUES ('fixture','fixture',?,?,0,'now',?,?,NULL,'FIXTURE')",
+                db.execute("INSERT INTO smb_windows_ownership_ledger VALUES ('fixture','fixture',?,?,0,'now',?,?,NULL,'FIXTURE',NULL)",
                            ('A'*64, 'B'*64, uuid.uuid4().hex, 'C'*64))
             if change == "subscription-claim":
                 db.execute("CREATE TABLE p4_task_claims(TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT)")

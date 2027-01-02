@@ -1,0 +1,45 @@
+2027-01-02 +08:00 | Windows desktop tests, local HTTP and SignalR, temporary authentication, no installed changes.
+PowerShell from repository root. Server tests reuse the 1067 server build. All commands exited 0.
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -p:RunAnalyzers=false -v quiet *> artifacts/1068-client-build.log;$c=$LASTEXITCODE;rg 'error (CS|MSB|NETSDK)' artifacts/1068-client-build.log|Select-Object -First 4;Get-Content artifacts/1068-client-build.log -Tail 4;if($c){exit $c};dotnet run --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --deployments-only *> artifacts/1068-desktop.log;$c=$LASTEXITCODE;Get-Content artifacts/1068-desktop.log -Tail 9;exit $c
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --deployment-progress-only *> artifacts/1068-server.log;$c=$LASTEXITCODE;Get-Content artifacts/1068-server.log -Tail 8;exit $c
+dotnet build Client/RelaxKonOS.Client.Desktop --no-restore -v quiet *> artifacts/1068-production.log;$c=$LASTEXITCODE;rg "error (CS|MSB|NETSDK)" artifacts/1068-production.log|Select-Object -First 4;Get-Content artifacts/1068-production.log -Tail 4;exit $c
+Production build 16 warnings, test build 91 warnings, no errors. SHA256
+47b3f609b0d934244ce83ad4fb24af709a8d10f90db9cb9e784dae9d305ad8ad  Applications/RelaxKonOS.App.ApplicationDeployments/ViewModels/DeploymentWizardViewModel.cs
+6b71efbda74cf01ae8703d33ddc98bf4a217e44b77e479311b85a8ccc4bdf7a6  Applications/RelaxKonOS.App.ApplicationDeployments/ApplicationDeploymentsViewModel.cs
+17b705fd25cb020c41339e0c9bce029638001e6e0e25ae977b4b4c649c4d01bb  Client/RelaxKonOS.Client/Services/AppPermissions/ServerApplicationDeploymentsCapability.cs
+f7de16002861072efe195ea5a35e6ad48580f0a83523d9dd67e64575cc6b7a14  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ApplicationDeploymentsWorkspaceChecks.cs
+6c0b13a4a0d85df822cb4cb7c8f677e5b51528d8134765b9784395aed139a455  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DeploymentReconnectChecks.cs
+a1736453782de3e48495ffa0a3639013281ed1d2566e46d902a95850ebcc05bd  Tests/Server/RelaxKonOS.Server.Tests/ApplicationDeploymentProgressVerification.cs
+e96d7d42a16aa1a7aaae39fc29ee1469cb18262f15e64429fb82f07b697fc30a  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentLiveLogs.cs
+8165e8a19a6aacf540ddaabea4f1f1a27c6e424eff6d92f1207ffc53292fbac9  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ApplicationDeployments.dll
+fde98253881cb428134bc948be2b43cc83b3c3ba7dfaa8733aea5e92be3ccda9  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+4664572552fe7142d29713912ca7e2c9036ea2f9e1cb44d789f794a38c646a81  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+fde98253881cb428134bc948be2b43cc83b3c3ba7dfaa8733aea5e92be3ccda9  Client/RelaxKonOS.Client.Desktop/bin/Debug/net10.0/RelaxKonOS.Client.dll
+2ae9001751941ffa3ec294b47cda562eb77ca7fc6d0536208dc15177fdb66552  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+de0104da683086decf861d43aa4cd4501f068bbb1c4ec6b179baece10e569946  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+d974fd5bcd99de0c1d2d779ff9e77dbbb09eb9928a00094eb918c45ba318c0bf  artifacts/1068-client-build.log
+7f143448c90226c0c64c59979d7ec7a24a864e19428387a762661a3c80593ad0  artifacts/1068-desktop.log
+75d5e10e717e13eea11aef43ae5462a13fc9b79faa768dd8017d39fdd1b2ef6c  artifacts/1068-production.log
+0ff55fd17d1a1f7b48a70e44d16ae79f94adcfc62f9a1bf9d452db67e06326ff  artifacts/1068-server.log
+
+1068-desktop.log
+PASS deployment aggregate, operation, diagnostic and cancel reply targets.
+PASS deployment SDK rejects same-application foreign actions and accepts the requested stop.
+PASS deployment token refresh rejects replacement session and endpoint, cancellation detaches the waiter.
+PASS deployment grant replacement rejects upload result, progress, queued and late log callbacks.
+PASS deployment loopback reconnect, foreign withdrawal ignored, matching withdrawal stops delivery and final fetch.
+PASS deployment log terminal denial 401 without retry.
+PASS deployment log terminal denial 403 without retry.
+PASS deployment log terminal denial HubException without retry.
+PASS deployment wizard blocks late definition and publish replies, wrong kind, stage and problem, clears live and diagnostic output on withdrawal, close and 403.
+PASS deployment observation target checks complete.
+PASS desktop stop and restart reject stale confirmations and ignore late receipts after selection changes.
+PASS desktop delete confirmation binds application and definition version and retains volumes.
+
+1068-server.log
+PASS deployment and Compose terminal alert interruption, delayed failure, hosted retry and deduplication.
+PASS deployment withdrawal timeout retries only withdrawal after scope restoration and preserves a replacement.
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+PASS idle deployment tail withdrawn once with the subscribed operation ID before any new output.
+PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
