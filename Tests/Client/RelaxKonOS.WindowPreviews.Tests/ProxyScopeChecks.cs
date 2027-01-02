@@ -83,7 +83,7 @@ internal static class ProxyScopeChecks
     {
         var handler = new UninstallHandler(plan, draft);
         using var http = new HttpClient(handler);
-        var login = DispatchProxy.Create<IAuthSession, ProxyUninstallAuthFixture>();
+        var login = WorkspaceRecoveryChecks.Login();
         IServerProxy sdk = new RemoteProxyRepository(http, login, null!);
         var sub = await sdk.ReviewSubscriptionUninstallAsync(plan.SubscriptionId);
         var profile = await sdk.ReviewProfileUninstallAsync(draft.ProfileId);
@@ -166,12 +166,4 @@ public class ProxyScopeTransport : DispatchProxy
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         throw new InvalidOperationException("The old request must be cancelled.");
     }
-}
-
-public class ProxyUninstallAuthFixture : NotepadAuthFixture
-{
-    private readonly SessionDto login = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-        DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, default, Guid.NewGuid(), "fixture", DateTimeOffset.UtcNow);
-    protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-        method?.Name == "get_CurrentSession" ? login : base.Invoke(method, args);
 }

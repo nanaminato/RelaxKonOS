@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.proxy
 
+import app.relaxkonos.mobile.core.net.subscriptionFixture
 import android.graphics.Bitmap
 import app.relaxkonos.mobile.testing.IsolatedDocumentPicker
 import java.io.File
@@ -81,7 +82,7 @@ class ProxyTaskFlowTest {
     @After fun cleanup() { rule.mainClock.autoAdvance = true; rule.runOnUiThread { store.clear() } }
     private var endpoints: IsolatedDocumentPicker.Endpoints? = null
     private var received: ProxySubscription? = null
-    private var payload = ByteArray(SubscriptionBackupLimit) { (it * 7).toByte() }
+    private var payload = subscriptionFixture()
     private val restores = mutableListOf<SubscriptionRestore>()
     private fun start(withTasks: Boolean = true, withSubscription: Boolean = false) {
         val subscription = ProxySubscription(endpoints?.id ?: "88888888-8888-8888-8888-888888888888", "review", profile.id, false, null)

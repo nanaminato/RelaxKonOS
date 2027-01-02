@@ -1,0 +1,228 @@
+definition-clients-1127
+Windows desktop: dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -p:RunAnalyzers=false -v quiet; dotnet run --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --<guardian-capability | proxy | deployments>-only.
+Initial desktop build failed CS0128, duplicate local in new test corrected. Final desktop tests exit 0.
+Android project Gradle 9.7.1 --offline :app:testDebugUnitTest --tests *Guardian*Test --tests *Proxy*Test --tests *BackupRecovery*Test --tests *DeploymentHttpTest :app:compileDebugAndroidTestKotlin
+Gradle --offline -PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true :app:assembleDebug :app:assembleDebugAndroidTest
+Windows dotnet build <RelaxKonOS.Guardian.Agent | Tests/Server/RelaxKonOS.Server.Tests> --no-restore -v quiet.
+Android emulator -avd Medium_Tablet -port 5564 -read-only -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect; adb -s emulator-5564 install -r -t <each APK>. No physical device.
+tools/Run-Instrumentation.ps1 -Device emulator-5564 -IsolatedReview -Classes app.relaxkonos.mobile.testing.DescriptorPickerReviewTest -ExpectedTests 3 (simulated gateway).
+tools/Run-DeviceRecoveryReview.ps1 -Device emulator-5564 -Emulator -ServerAddress 10.0.2.2 -Kind <subscription | guardian | deployment>. For deployment add -DeploymentImageId sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec -DeploymentMode user.
+Initial emulator 5586: local export HTTP 200 but no route to host from guest. joint, probe and debug failed. Temporary reverse tests (loop-subscription and final-subscription) interrupted by ADB disconnect on 5586 and 5564. Both pairs manually removed. Reverse path discarded.
+Final direct and mount runs on emulator 5564 used direct route after host reachability verification. Commands exited 0. Unit counts from Gradle XML. No installed mode inferred.
+
+SHA256
+a61d863fc977e2e77c901f60b0f539bd11b7f0f56af6d053373b78592f11afae  Shared/RelaxKonOS.Protocol/Stateless/DefinitionEnvelope.cs
+793d2e502464c4ab7a67ed9a60a606ad62d3850667b4c6f9e3905ae02cd0950f  Applications/RelaxKonOS.App.ProcessGuardian/ProcessGuardianViewModel.cs
+672479f3b37dd187ad33ed3024f269a719eb8037bb757adeed85600fb5f85b80  Applications/RelaxKonOS.App.ProxyManager/ProxyManagerViewModel.Recovery.cs
+fb1dab292b06055a3f25b4ef79e19911da4c190b280ff5f6eb1c04b29798f2c9  Applications/RelaxKonOS.App.ApplicationDeployments/ApplicationDeploymentsViewModel.Recovery.cs
+23cde3f8c4f9f0b80e3234a97e0c67ecee48286ca3d88a4c102c77c4ec377ab3  Tests/Client/RelaxKonOS.WindowPreviews.Tests/GuardianCapabilityChecks.cs
+708e3b8f4f28a527b39f0e537a8bdde2b77207185f17724cef040868011c9b8f  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyWorkspaceChecks.cs
+10a049a7487beb2fb5cb8d879d48dd0e83f7f09fcad1d8e3016aba943613faff  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DefinitionEnvelopeFixture.cs
+c74824a52a8be6c5e6f75199ebaa7374171e84666d408b254611641b8add7db9  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ApplicationDeploymentsWorkspaceChecks.cs
+1925f3e1fdb7304322d43565ea09e89dfdcf83ea8c2835f477495c8be7dd29e2  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/DefinitionEnvelope.kt
+f68a02aa63401de0a7cb0a905787ce91fe0a78a246f57f02b4ea53f5a61f2022  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/BackupRecovery.kt
+8bda7817cfa83ea34355e344cdf4da6de54f79a7c5d8fa1db0b1e7c91a1861ba  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/GuardianContracts.kt
+1fe01a1b5ff84e9d798f70af36f3cb911a8e224e168fde33df65db0b68048455  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/Proxy.kt
+b85b847a662490d88c2fe01b34bb65d64f11305085ade24f602d1393fba629d9  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/GuardianRepository.kt
+9d72f00678f9582a2b4a04f239967e40efc406a98eb72cbf7c4d275301e7d999  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/ProxyRepository.kt
+c046db4421c7b0c18e56d0abc676e58af3c6e544449bad2e36b282917e25a743  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/guardian/GuardianTransfer.kt
+c7ed27abac1eb7f6d619e7d4b9dcf902819b63393d9d80c57ecbe333045deb40  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/proxy/SubscriptionTransfer.kt
+71e9be62557da6bebd0f10ef2bca4471992f81f8200ba95f4ea308a1e69a67f0  Client/RelaxKonOS.Client.Android/app/src/sharedTest/java/app/relaxkonos/mobile/core/net/DeploymentDescriptorFixture.kt
+0de39a64305b8b47d02ac6aca6688782c8ad1e00becc6ebb8b0bc2fca5b83e0d  Client/RelaxKonOS.Client.Android/app/src/processReview/java/app/relaxkonos/mobile/testing/DescriptorPickerReviewTest.kt
+b4d6e5c9c8fc5c776e0b172f7e2d8f8f55431660e51fabdef81a8eac7916b715  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/GuardianApiTest.kt
+de9b5144b8a64550ba8168003aff0534d438a5259ea128c460b564419ef7cdde  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/ProxyHttpTest.kt
+439959aef215539f2091538a3ebdbfeaea6ca751ec40d455e774501d4ad1a62b  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/guardian/GuardianViewModelTest.kt
+dfa95cd0489de637d31a368f8625379bd60ec9853bca98e7b125ce51d5f9aa7f  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/ProxyRepositoryTest.kt
+2dc29a8765bdba674681680e7c8b075e772548277e73a4c0ffdfe3d83c4b05f9  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/guardian/GuardianCancellationFlowTest.kt
+c86fa286ad530d70f07ec416bf719c0c2ef3e796c6b635b57f507c588b1c7581  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/proxy/ProxyTaskFlowTest.kt
+2fbd575cb01c48f26cad27f9fd106ca3cd7d6c5198b4062f12505c5c66ef6681  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/GuardianRepositoryTest.kt
+b3f70aa9570543ca570443dc3f7b03f3ff92991aca58128b6a9358a755e17e3e  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/proxy/SubscriptionRecoveryLiveTest.kt
+64b52ca22ecda7b761bfb4e5953fd21aa7a724ebff872216544f174a5375b1e9  Client/RelaxKonOS.Client.Android/tools/Run-DeviceRecoveryReview.ps1
+39bbe246128e4b89b74b585b4328949802632191999cea6cfb7b8a8899babd55  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+4e6e653d1cccd67f1cf8fc8a95e67746df65a5dd651989121685d84991c0d719  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDeviceReview.cs
+06516237a786dd6dde42988ea814a6011048e805c9eca066c218da03a9e76e34  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+ebe0d3d8288970cda5bf5d141a35442114de5880049021e2656cc078ef2b198a  Tests/Server/RelaxKonOS.Server.Tests/GuardianDeviceRecoveryChecks.cs
+5aa0708a985f3d9ab143590612ebeef3691004384b693f9873e5b2d3b549473d  Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs
+53b7bdf3a39bcd39b6c0409dae7082531202ecb1a0a53a718a7a823786aa6e58  Client/RelaxKonOS.Client.Android/tools/Run-Instrumentation.ps1
+09505e4335c8c4e96e960062547494c9a5161e135986096225f49508d97b56c2  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+3725c35e867cac559c3a4696cf91679041850a0efdfc69933240f0060d4c8f0c  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+28fb77c7e0b7b823a54ac382e32d3e70ed7a5b00eeda9ba22004869912a3c3eb  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+5c888fc949f0cdf7228e7333399adfbab70e68d68b4570d5b9adca7ce7a6951e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+31fe8221d290f784699c55a8538f444ae805d51971da4a37495236f917b83e93  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+dc13d46cba7d960833be1bb1ae057e54ecb0fffc487bdb998cbd2e4a85599e02  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+1344117235a0a44283780187f6473c6a2a405573dda4c073abf436c6f00b073c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+dc13d46cba7d960833be1bb1ae057e54ecb0fffc487bdb998cbd2e4a85599e02  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+331e8b9a87758291d13af81ef97ce1eadbfa80710f887d7d1c84742d450e7eb4  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ApplicationDeployments.dll
+2791a90c72a7061c96a277193602f3321382476eb908ad143f6f3198d755e182  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ProcessGuardian.dll
+e6857f0e643627e2755105a3ac57b235879a251d3530ebc4dfa7276dd92515ab  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ProxyManager.dll
+e0bde6ab4b774161dc75a2688d798e5c093990dc665cbbe75bfcb0ee217d33fd  artifacts/1127-android.log
+bf9eac2de6737f97eac049871f668230b54ee17a7b3cc0714af1f339c5ae4fa3  artifacts/1127-apk.log
+5c46dca849cd12311682456b67745f03f48158055d1d4398572a3a4a8cf6973a  artifacts/1127-build-RelaxKonOS.Guardian.Agent.log
+f68852c8f244b557d84cef6f3de222bf1028afe3addaef53767fc9161b99122a  artifacts/1127-build-RelaxKonOS.Server.Tests.log
+c1eec1e5fd2c11cbe355755b27c39ee547d45f27ed7c0ad00ca421794968c810  artifacts/1127-client-build.log
+999cb2a146982a385c25c5cdb06276865bd012f0eeb58905f46e3ec90789b36f  artifacts/1127-debug-subscription.log
+334b1e368f5d68a23deb7d70b94c2f776e2ab72e6cc25cfe31b9a21c8a41da8b  artifacts/1127-debugapk.log
+18083647cc2f437f83cac3e3cba0e973addd1492f3692b43672bfe66269a4410  artifacts/1127-deployments.log
+51da6920e0b6d0f687adba8071d80840cc455095e1693ac3e3aa3ad3d5d3d01a  artifacts/1127-direct-guardian.log
+646a85c6b475422312a6eb5b99cd87a69ac6563168cd57e2a53b5a07a71798b3  artifacts/1127-direct-picker.log
+d93675d008da712d40f80543c40922268d1fade44a58e8f56f13e5fddbfb4511  artifacts/1127-direct-subscription.log
+87e8157ccf41b3e1a0a42c3df65e3d3a4fec5f996085cdd72fa0546c220ae048  artifacts/1127-directapk.log
+5c57d66548e8491148069ebb4a672e7789fdde1c1921a6d940bf35360567c524  artifacts/1127-final-build.log
+229eb8974b6528759bfb39def5af9211fc479e18ee6e2a6c86abe6ceaa01cf07  artifacts/1127-final-picker.log
+b343ba95707c98705ae586261758b1ad35a982e57cde0ad9daaa6335d4db656d  artifacts/1127-final-subscription.log
+980a20ccf4dff8c9ec6937e696dc16bc092683f31574a4990c34db41cd332c6e  artifacts/1127-guardian-capability.log
+4f03079eb163d6d75fb26d6d6a189ae518b153a7a45abd550c056c1f3b9a5c09  artifacts/1127-joint-subscription.log
+b343ba95707c98705ae586261758b1ad35a982e57cde0ad9daaa6335d4db656d  artifacts/1127-loop-subscription.log
+63297c47aa9f600fea63aeebfc7b074327d292bdf9360a6fd27e1f911ffc116c  artifacts/1127-loopapk.log
+d07854b19801f7e9ad39ed7cd7d58239d4e63fca1c727d9d91ac8893f0fbfe9b  artifacts/1127-mount-user.log
+82d6dfc32d15f8b3bab47c049ec77bde1ce243839788621e52ee2bd3cb04971d  artifacts/1127-picker.log
+afbc9332e7d742c3835f1fc2541049d9771333d6288a0e0b7c18f0beb3d046ce  artifacts/1127-probe-guardian.log
+163b8081fd131e4e182cbe8d67ee66c7a0f402a956689d661ce2dba58a24e311  artifacts/1127-proxy.log
+44779a91199213d13e625315d59db3ecf63790c169fea1c2871817724f051b5d  artifacts/1127-unit.log
+
+1127-android.log 2027-01-02T08:05:46.213252+08:00
+> Task :app:testDebugUnitTest
+BUILD SUCCESSFUL in 21s
+
+1127-apk.log 2027-01-02T08:06:42.286611+08:00
+BUILD SUCCESSFUL in 18s
+
+1127-build-RelaxKonOS.Guardian.Agent.log 2027-01-02T08:06:54.638705+08:00
+    2 个警告
+    0 个错误
+
+已用时间 00:00:01.82
+
+1127-build-RelaxKonOS.Server.Tests.log 2027-01-02T08:07:13.838115+08:00
+    35 个警告
+    0 个错误
+
+已用时间 00:00:18.92
+
+1127-client-build.log 2027-01-02T08:01:27.041082+08:00
+    139 个警告
+    1 个错误
+
+已用时间 00:00:16.04
+
+1127-debug-subscription.log 2027-01-02T08:09:43.027564+08:00
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: export unavailable
+Time: 1.859
+Tests run: 1,  Failures: 1
+INSTRUMENTATION_CODE: -1
+
+1127-debugapk.log 2027-01-02T08:09:35.252074+08:00
+BUILD SUCCESSFUL in 10s
+
+1127-deployments.log 2027-01-02T08:02:19.780365+08:00
+PASS: Export checks the selected application.
+PASS seven malformed deployment envelopes rejected before confirmation.
+PASS: Existing, oversized, cancelled and obsolete restores are refused.
+PASS: Restore uses a stable key and refreshes the recovered application.
+Application deployment workspace checks passed (D:\RelaxKon\RelaxKonOS\Tests\Client\RelaxKonOS.WindowPreviews.Tests\bin\Debug\net10.0\preview-qa\application-deployments).
+
+1127-direct-guardian.log 2027-01-02T08:15:42.128290+08:00
+Time: 15.427
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device guardian recovery across two isolated Agents, restored once and stopped.
+
+1127-direct-picker.log 2027-01-02T08:17:27.696579+08:00
+Time: 34.492
+OK (3 tests)
+INSTRUMENTATION_CODE: -1
+
+1127-direct-subscription.log 2027-01-02T08:15:18.715606+08:00
+Time: 13.776
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device subscription recovery across separate databases and protection rings.
+
+1127-directapk.log 2027-01-02T08:14:46.582802+08:00
+BUILD SUCCESSFUL in 8s
+
+1127-final-build.log 2027-01-02T08:01:45.370272+08:00
+    81 个警告
+    0 个错误
+
+已用时间 00:00:07.31
+
+1127-final-picker.log 2027-01-02T08:13:28.909418+08:00
+Time: 15.177
+OK (3 tests)
+INSTRUMENTATION_CODE: -1
+
+1127-final-subscription.log 2027-01-02T08:13:32.908383+08:00
+
+1127-guardian-capability.log 2027-01-02T08:01:49.545597+08:00
+Guardian application workspace and editor checks passed.
+PASS Guardian administrator approval dismissed after switching away and back.
+PASS Guardian workspace and log windows closed and late picker result discarded after account switch.
+Guardian host interaction access checks passed.
+PASS Guardian account switch discarded a late restore receipt and server switch cancelled backup and log streaming.
+PASS Guardian rejects mixed domains and nonzero watermarks before confirmation.
+Guardian SDK permission and lifetime checks passed.
+
+1127-joint-subscription.log 2027-01-02T08:07:43.168457+08:00
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Expected system picker control was unavailable
+Time: 13.586
+Tests run: 1,  Failures: 1
+INSTRUMENTATION_CODE: -1
+
+1127-loop-subscription.log 2027-01-02T08:11:27.881133+08:00
+
+1127-loopapk.log 2027-01-02T08:11:22.479850+08:00
+BUILD SUCCESSFUL in 7s
+
+1127-mount-user.log 2027-01-02T08:16:49.838043+08:00
+Time: 13.068
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+
+1127-picker.log 2027-01-02T08:07:25.917872+08:00
+Time: 10.085
+OK (3 tests)
+INSTRUMENTATION_CODE: -1
+
+1127-probe-guardian.log 2027-01-02T08:08:25.605560+08:00
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Expected system picker control was unavailable
+Time: 13.531
+Tests run: 1,  Failures: 1
+INSTRUMENTATION_CODE: -1
+
+1127-proxy.log 2027-01-02T08:02:00.446788+08:00
+Proxy workspace checks passed; screenshots in D:\RelaxKon\RelaxKonOS\Tests\Client\RelaxKonOS.WindowPreviews.Tests\bin\Debug\net10.0\preview-qa\proxy-manager.
+PASS subscription HTTPS routing, credential binding, cancellation, selection loss and revoke.
+
+1127-unit.log 2027-01-02T08:19:00.612127+08:00
+app.relaxkonos.mobile.core.net.BackupRecoveryWireTest tests=3 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.DeploymentHttpTest tests=17 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.GuardianApiTest tests=4 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.GuardianContractsTest tests=5 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.OutboundProxyHttpTest tests=2 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.OutboundProxyWireTest tests=4 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.ProxyDiagnosticsWireTest tests=4 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.ProxyHttpTest tests=10 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.ProxyServerHttpTest tests=2 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.ProxyServerQrTest tests=2 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.ProxyWireTest tests=5 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.BackupRecoveryRequestJournalTest tests=2 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.GuardianRepositoryTest tests=14 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.ProxyRepositoryTest tests=15 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.ProxyServerRepositoryTest tests=14 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryEditorTest tests=18 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.guardian.GuardianDraftTest tests=5 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.guardian.GuardianLogObserverTest tests=14 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.guardian.GuardianViewModelTest tests=26 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.proxy.ProxyGroupLatencyTest tests=3 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.proxy.ProxyViewModelTest tests=37 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.manage.proxyserver.ProxyServerViewModelTest tests=18 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.ui.more.OutboundProxyEditorTest tests=13 failures=0 errors=0 skipped=0
+wrongDomainAndRevocationAreRejectedBeforeConfirmation
+restoreDoesNotReplayOnRefresh
+restoreRefreshKeepsOneUnresolvedWrite

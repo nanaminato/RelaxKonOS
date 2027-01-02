@@ -45,9 +45,9 @@ class ProxyImportRequest(val url: String, val name: String?, val route: ProxyDow
 const val SubscriptionBackupLimit = 16 * 1024
 
 class SubscriptionRestore(data: ByteArray, private val link: String) {
-    private val bytes = data.copyOf()
+    private val bytes = DefinitionEnvelope.checked(data, SubscriptionBackupLimit, DefinitionEnvelope.Subscription)
     init {
-        require(bytes.size in 1..SubscriptionBackupLimit && link.length in 1..8192 && link.none(Char::isISOControl))
+        require(link.length in 1..8192 && link.none(Char::isISOControl))
         val uri = java.net.URI(link)
         require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.host.contains('.') &&
             uri.host.any(Char::isLetter) && !uri.host.contains(':') && uri.userInfo == null && uri.fragment == null &&
@@ -89,13 +89,8 @@ object ProxyWire {
     fun profile(payload: String) = profile(JSONObject(payload))
     private fun profile(j: JSONObject) = ProxyProfile(id(j, "id"), j.getString("name"), j.getString("engineId").also { require(it == "mihomo") }, j.getBoolean("isActive"), j.getLong("revision").also { require(it > 0) })
     fun profiles(payload: String) = array(payload) { profile(it) }
-    fun backup(payload: String): ByteArray {
-        val encoded = JSONObject(payload).get("data") as String
-        require(encoded.length in 1..((SubscriptionBackupLimit + 2) / 3 * 4))
-        return java.util.Base64.getDecoder().decode(encoded).also {
-            require(it.size in 1..SubscriptionBackupLimit && java.util.Base64.getEncoder().encodeToString(it) == encoded)
-        }
-    }
+    fun backup(payload: String): ByteArray = DefinitionEnvelope.checked(
+        DefinitionEnvelope.response(payload, SubscriptionBackupLimit), SubscriptionBackupLimit, DefinitionEnvelope.Subscription)
     fun restored(payload: String) = subscription(payload).also {
         require(it.name.isNotBlank() && !it.active && it.lastUpdatedAtMillis == null &&
             JSONObject(payload).get("isActive") == false)

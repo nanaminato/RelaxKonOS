@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.proxy
 
+import app.relaxkonos.mobile.core.net.DefinitionEnvelope
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,7 +29,7 @@ internal fun readSubscriptionFile(input: InputStream): ByteArray {
         size += count
     }
     require(size in 1..SubscriptionBackupLimit)
-    return bytes.copyOf(size)
+    return DefinitionEnvelope.checked(bytes.copyOf(size), SubscriptionBackupLimit, DefinitionEnvelope.Subscription)
 }
 
 // The system picker pauses the activity. Keep the byte buffer only for this owner

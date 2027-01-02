@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.guardian
 
+import app.relaxkonos.mobile.core.net.guardianFixture
 import androidx.activity.ComponentActivity
 import app.relaxkonos.mobile.testing.finishReviewHost
 import app.relaxkonos.mobile.testing.IsolatedDocumentPicker
@@ -43,7 +44,7 @@ class GuardianCancellationFlowTest {
     private val deletions = mutableListOf<String>()
     private val workload = GuardianWorkload("job", "Job", "running", "running", 10, 0, null, 0,
         "/bin/job", "/tmp", false, "review", null, null)
-    private var payload = ByteArray(12_347) { (it * 31).toByte() }
+    private var payload = guardianFixture()
     private val restores = mutableListOf<ByteArray>()
     private var agents: IsolatedDocumentPicker.Endpoints? = null
     private var restored = workload.copy(id = "restored", name = "Restored", desiredState = "stopped",

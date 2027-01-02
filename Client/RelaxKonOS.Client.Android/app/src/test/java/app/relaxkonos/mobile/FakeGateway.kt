@@ -536,7 +536,6 @@ class FakeGateway : RelaxKonGateway {
             is ApiResult.Transport -> result
         }
     }
-    var onWebDiscover: () -> ApiResult<List<WebServer>> = { ApiResult.Success(emptyList()) }
     var onWebStatus: (String) -> ApiResult<WebServerStatus> = { ApiResult.Transport(null) }
     override suspend fun webServerStatus(serverUrl: String, accessToken: String, instanceId: String) = onWebStatus(instanceId)
     var onWebLifecycle: (String, WebServerAction, String) -> ApiResult<WebServerOperation> = { _, _, _ -> ApiResult.Transport(null) }
@@ -548,7 +547,6 @@ class FakeGateway : RelaxKonGateway {
         ApiResult.Transport(null)
     override suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String): ApiResult<NginxObservation<NginxSite>> =
         ApiResult.Transport(null)
-    override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> = onWebDiscover()
     override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> = ApiResult.Success(emptyList())
     override suspend fun webServerInstallCatalog(serverUrl: String, accessToken: String): ApiResult<WebServerInstallCatalog> = ApiResult.Success(WebServerInstallCatalog(null, null, emptyList(), ""))
     override suspend fun webServerInstallDownload(serverUrl: String, accessToken: String, version: String): ApiResult<WebServerInstallDownload> = error("Unexpected download call")

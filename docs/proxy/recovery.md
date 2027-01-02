@@ -46,6 +46,8 @@ Linux 直连设置的宿主策略变更在收到运行时确认后，可按原 I
 
 ## 跨安装恢复订阅定义
 
+桌面端仅在校验 `mihomo.subscription` 封装后保存或询问新来源。确认绑定到已检查的密文副本。离线转交的中间文件必须先由目标主机执行接收命令。详见[客户端与恢复验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#definition-clients-1127)。
+
 订阅恢复只接受撤销水位为零的定义包。即使密钥、主体与宿主匹配，携带非零撤销水位的包也会在写入前被拒绝。见[恢复与清理验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#definition-watermark-1125)。
 
 [外部密钥文件和主体绑定](../applications/RelaxKonOS.Browser.md#独立书签恢复)与书签共用检查。导出加密定义后和导入事务提交前复核当前控制权与密钥绑定。导入检查失败会同时回滚订阅和新建的非活动档案。

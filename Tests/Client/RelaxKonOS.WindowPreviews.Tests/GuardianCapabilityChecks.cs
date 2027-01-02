@@ -411,7 +411,7 @@ internal static class GuardianCapabilityChecks
         session.NotifyStateChanged();
         session.UserId = account;
         session.NotifyStateChanged();
-        picker.SetResult(new([1, 2]));
+        picker.SetResult(new(DefinitionEnvelopeFixture.Guardian));
         if (!SpinWait.SpinUntil(() =>
             {
                 Dispatcher.UIThread.RunJobs();
@@ -470,7 +470,7 @@ internal static class GuardianCapabilityChecks
         var receipt = new TaskCompletionSource<GuardianRestoreReceipt>(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken restoreToken = default;
         delayed.Restore = token => { restoreToken = token; return receipt.Task; };
-        var restore = transfer.RestoreAsync(new([1, 2]));
+        var restore = transfer.RestoreAsync(new(DefinitionEnvelopeFixture.Guardian));
         var account = role.UserId;
         role.NotifyStateChanged();
         if (restoreToken.IsCancellationRequested) throw new InvalidOperationException("An unchanged account cancelled the restore.");
@@ -628,12 +628,21 @@ internal static class GuardianCapabilityChecks
         await control.BackupCommand.ExecuteAsync(target);
         if (exported != null) throw new InvalidOperationException("Stale row exported.");
         await control.BackupCommand.ExecuteAsync(control.Workloads.Single());
-        if (exported?.Data is not [1, 2] || control.StatusText != "guardian.backup.saved")
+        if (exported == null || !exported.Data.SequenceEqual(DefinitionEnvelopeFixture.Guardian) || control.StatusText != "guardian.backup.saved")
             throw new InvalidOperationException("Backup did not reach the file picker.");
         control.OpenBackupAsync = () => Task.FromResult<GuardianBackup?>(new(new byte[GuardianBackup.MaximumBytes + 1]));
         control.ConfirmWorkloadAsync = (_, _, _) => Task.FromResult(true);
         await control.RestoreCommand.ExecuteAsync(null);
         if (control.StatusText != "guardian.restore.failed") throw new InvalidOperationException("Oversized backup accepted.");
+        var restorePrompts = 0;
+        control.ConfirmWorkloadAsync = (_, _, _) => { restorePrompts++; return Task.FromResult(true); };
+        foreach (var wrong in new[] { DefinitionEnvelopeFixture.Subscription, DefinitionEnvelopeFixture.Create("guardian.workload", 1) })
+        {
+            control.OpenBackupAsync = () => Task.FromResult<GuardianBackup?>(new(wrong));
+            await control.RestoreCommand.ExecuteAsync(null);
+        }
+        if (restorePrompts != 0) throw new InvalidOperationException("Wrong Guardian file reached confirmation.");
+        Console.WriteLine("PASS Guardian rejects mixed domains and nonzero watermarks before confirmation.");
         control.OpenBackupAsync = () => Task.FromResult<GuardianBackup?>(exported);
         control.ConfirmWorkloadAsync = (_, _, _) => { allowed = false; return Task.FromResult(true); };
         await control.RestoreCommand.ExecuteAsync(null);
@@ -678,10 +687,10 @@ public class GuardianCapabilityClient : DispatchProxy
         switch (method?.Name)
         {
             case nameof(IServerGuardian.BackupAsync):
-                return Backup?.Invoke((CancellationToken)args![1]!) ?? Task.FromResult(new GuardianBackup([1, 2]));
+                return Backup?.Invoke((CancellationToken)args![1]!) ?? Task.FromResult(new GuardianBackup(DefinitionEnvelopeFixture.Guardian));
             case nameof(IServerGuardian.RestoreAsync):
                 Writes++;
-                if (args![0] is not GuardianBackup { Data: [1, 2] }) throw new InvalidDataException();
+                if (args![0] is not GuardianBackup backup || !backup.Data.SequenceEqual(DefinitionEnvelopeFixture.Guardian)) throw new InvalidDataException();
                 return Restore?.Invoke((CancellationToken)args[1]!) ?? Task.FromResult(new GuardianRestoreReceipt(Rows.Single().Id));
             case nameof(IServerGuardian.GetStatusAsync):
                 return Task.FromResult(new GuardianStatusDto(true, true, string.Empty, "1.0.0"));

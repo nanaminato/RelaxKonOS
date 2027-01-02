@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.testing
 
+import app.relaxkonos.mobile.core.net.subscriptionFixture
+import app.relaxkonos.mobile.core.net.guardianFixture
 import app.relaxkonos.mobile.core.net.descriptorFixture
 import android.app.UiAutomation
 import android.content.Intent
@@ -89,9 +91,21 @@ class DescriptorPickerReviewTest {
         }
     }
 
+    private val exportFailure = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
+    private fun checkExport(result: ApiResult<*>) {
+        when (result) {
+            is ApiResult.Success -> Unit
+            is ApiResult.Problem -> exportFailure.set("HTTP " + result.status)
+            is ApiResult.Transport -> exportFailure.set(
+                if (result.detail?.startsWith("Malformed ") == true) "invalid export response" else "export unavailable")
+        }
+    }
+
     private fun picker(block: (AccessibilityNodeInfo) -> Boolean) {
         val until = SystemClock.elapsedRealtime() + 12_000
         while (SystemClock.elapsedRealtime() < until) {
+            exportFailure.get()?.let { fail(it) }
             val root = automation.rootInActiveWindow
             if (root?.packageName?.toString() in setOf("com.android.documentsui", "com.google.android.documentsui")
                 && root != null && block(root)) return
@@ -132,6 +146,7 @@ class DescriptorPickerReviewTest {
                 if (review == null) return ApiResult.Success(DeploymentDescriptor.read(bytes))
                 val result = container.gateway.exportDeploymentDescriptor(
                     "http://${review[4]}:${review[1]}", "review-${review[3]}", id)
+                checkExport(result)
                 if (result is ApiResult.Success) exported.set(result.value.bytes())
                 return result
             }
@@ -172,7 +187,6 @@ class DescriptorPickerReviewTest {
     }
 
     private val container get() = (instrumentation.targetContext.applicationContext as RelaxKonApplication).container
-    private val bytes = UUID.randomUUID().toString().encodeToByteArray()
 
     private fun session(gateway: RelaxKonGateway): AuthSession = AuthSession(gateway).also {
         runBlocking { it.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review", "test".toCharArray()) {} }
@@ -199,6 +213,7 @@ class DescriptorPickerReviewTest {
     }
 
     @Test fun guardianRequiresSelectionAndStoppedReadback() {
+        val bytes = guardianFixture()
         val restores = AtomicInteger()
         val review = reviewRoute()
         val exported = java.util.concurrent.atomic.AtomicReference(bytes)
@@ -224,6 +239,7 @@ class DescriptorPickerReviewTest {
                 assertEquals(row.id, id)
                 if (review == null) return ApiResult.Success(bytes.copyOf())
                 val result = container.gateway.guardianBackup("http://${review[4]}:${review[1]}", "review-${review[3]}", id)
+                checkExport(result)
                 if (result is ApiResult.Success) exported.set(result.value.copyOf())
                 return result
             }
@@ -269,6 +285,7 @@ class DescriptorPickerReviewTest {
     }
 
     @Test fun proxyRequiresFreshSourceBeforeRestore() {
+        val bytes = subscriptionFixture()
         val restores = AtomicInteger()
         val review = reviewRoute()
         val source = if (review == null) "https://review.invalid/new-feed" else "https://feed.example.test/device"
@@ -295,6 +312,7 @@ class DescriptorPickerReviewTest {
                 if (review == null) return ApiResult.Success(bytes.copyOf())
                 val result = container.gateway.backupProxySubscription(
                     "http://${review[4]}:${review[1]}", "review-${review[3]}", id)
+                checkExport(result)
                 if (result is ApiResult.Success) exported.set(result.value.copyOf())
                 return result
             }

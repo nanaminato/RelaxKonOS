@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.data
 
+import app.relaxkonos.mobile.core.net.subscriptionFixture
 import app.relaxkonos.mobile.FakeGateway
 import app.relaxkonos.mobile.loginSession
 import app.relaxkonos.mobile.core.auth.*
@@ -116,7 +117,7 @@ class ProxyRepositoryTest {
         var calls = 0
         gateway.onBackupSubscription = { calls++; ApiResult.Transport(null) }
         gateway.onRestoreSubscription = { calls++; ApiResult.Transport(null) }
-        val request = SubscriptionRestore(byteArrayOf(1), "https://example.test/new")
+        val request = SubscriptionRestore(subscriptionFixture(), "https://example.test/new")
         assertFalse(repository.canTransfer(owner))
         assertTrue(runCatching { repository.backup(owner, id) }.exceptionOrNull() is IllegalArgumentException)
         assertTrue(runCatching { repository.restore(owner, request) }.exceptionOrNull() is IllegalArgumentException)
@@ -129,7 +130,7 @@ class ProxyRepositoryTest {
 
     @Test fun restoreAuditFailureRespectsCommitBoundary() = runTest {
         val owner = signIn(); facts()
-        val request = SubscriptionRestore(byteArrayOf(1), "https://example.test/secret")
+        val request = SubscriptionRestore(subscriptionFixture(), "https://example.test/secret")
         val refused = ApiResult.Problem(503, "proxy.subscription_audit_unavailable", null)
         gateway.onRestoreSubscription = { refused }
         assertEquals(refused, repository.restore(owner, request))
@@ -141,6 +142,19 @@ class ProxyRepositoryTest {
         assertTrue(runCatching { repository.restore(owner, request) }.isFailure)
         assertFalse(storage.bytes!!.decodeToString().contains("secret"))
     }
+    @Test fun restoreRefreshKeepsOneUnresolvedWrite() = runTest {
+        val owner = signIn(); facts()
+        var attempts = 0
+        var refreshes = 0
+        gateway.onRefresh = { _, _ -> refreshes++; ApiResult.Success(AuthTokens("new", "new-refresh", null, null)) }
+        gateway.onRestoreSubscription = { attempts++; ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }
+        val request = SubscriptionRestore(subscriptionFixture(), "https://example.test/new")
+        assertTrue(repository.restore(owner, request) is ApiResult.Transport)
+        assertEquals(1, attempts)
+        assertEquals(1, refreshes)
+        assertEquals(ProxyWrite.Restore, journal.pending(owner).single().write)
+    }
+
     @Test fun subscriptionBackupAndLostRestore() = runTest {
         val owner = signIn(); facts()
         gateway.onBackupSubscription = { ApiResult.Success(byteArrayOf(1, 2)) }
@@ -149,7 +163,7 @@ class ProxyRepositoryTest {
         assertTrue(repository.backup(owner, id) is ApiResult.Transport)
         var attempts = 0
         gateway.onRestoreSubscription = { attempts++; ApiResult.Transport(null) }
-        val request = SubscriptionRestore("secret-file".toByteArray(), "https://example.test/secret-token")
+        val request = SubscriptionRestore(subscriptionFixture(), "https://example.test/secret-token")
         assertFalse(request.toString().contains("secret"))
         assertTrue(repository.restore(owner, request) is ApiResult.Transport)
         val pending = journal.pending(owner).single()

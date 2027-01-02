@@ -1,5 +1,7 @@
 # RelaxKonOS 内置代理管理器实现规范
 
+桌面客户端对订阅内容、下载选项、孤立订阅列表、订阅和档案移除回执单独检查控制权。所有请求绑定到登录、用户、工作区、设备和服务地址。未带幂等键的写请求（包括订阅恢复）收到 401 后不自动重发。带幂等键的订阅刷新重试保留原键。见[工作区与包验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#workspace-recovery-1129)。
+
 [受管 TUN 状态核实](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#authority-1038)按原始发布操作号取得 Helper 的成功回执及提交证明。Core 与模块停用检查共同核对安装身份、活动修订、发布版本、实测版本、配置摘要、TUN 归属及运行状态证据。Core 另复查本机配置镜像及发布修订。正常启停可以改变状态修订，不能替代原发布证据。订阅任务交接使用执行进程的有效 UID 或 SID。
 
 > **模块归属与当前边界**：本应用的 HTTP 面（`/api/v1.0/proxy*` 与 Squid 网关 `/api/v1.0/gateway-proxy/*`）、引擎适配、订阅下载、TUN 安全与审计台账由 `relaxkonos.proxy` 提供（`Modules:Proxy:Enabled`，能力 `server.proxy`/`server.gateway-proxy`）。Mihomo/sing-box 运行时、发布台账与轻量共享设置读取（`IProxySettingsReader`）留在 Core，供安装域、任务编排、组件中心与 Docker 出站代理直接复用；停用模块前须先关闭系统代理与 TUN（存在活动任务、失败作用域或未决发布时拒绝禁用）。当前能力与限制见[实现说明](RelaxKonOS.ProxyManager.Discovery.md)，平台跳过测试登记见[跳过测试登记](../testing/RelaxKonOS.ProxyManager.SkippedTests.md)。

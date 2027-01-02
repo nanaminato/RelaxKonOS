@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.AppSDK;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Protocol.Proxy;
@@ -9,6 +10,9 @@ public sealed partial class ProxyManagerViewModel
     public Func<ProxySubscriptionBackup, Task<bool>>? SaveSubscriptionFileAsync { get; set; }
     public Func<Task<byte[]?>>? OpenSubscriptionFileAsync { get; set; }
     public Func<Task<string?>>? ConfirmSubscriptionRestoreAsync { get; set; }
+
+    private static byte[] CheckedSubscription(byte[] data) =>
+        DefinitionEnvelope.Snapshot(data, ProxySubscriptionBackup.MaximumBytes, "mihomo.subscription");
 
     private bool RecoveryAllowed => HasManagePermission && !_lifetime.IsCancellationRequested;
     private bool CanRestoreSubscription => RecoveryAllowed && !IsBusy;
@@ -24,9 +28,7 @@ public sealed partial class ProxyManagerViewModel
             IsBusy = true;
             var backup = await _repository.BackupSubscriptionAsync(row.Id, _lifetime.Token);
             if (!RecoveryAllowed || !Subscriptions.Contains(row)) return;
-            if (backup.Data is not { Length: > 0 and <= ProxySubscriptionBackup.MaximumBytes })
-                throw new InvalidDataException();
-            if (await SaveSubscriptionFileAsync(backup) && RecoveryAllowed)
+            if (await SaveSubscriptionFileAsync(new(CheckedSubscription(backup.Data))) && RecoveryAllowed)
                 StatusText = Label("proxy.subscription_saved");
         }
         catch (Exception error) { ReportRecoveryFailure(error, false); }
@@ -43,7 +45,7 @@ public sealed partial class ProxyManagerViewModel
             IsBusy = true;
             var bytes = await OpenSubscriptionFileAsync();
             if (bytes == null || !RecoveryAllowed) return;
-            if (bytes.Length is 0 or > ProxySubscriptionBackup.MaximumBytes) throw new InvalidDataException();
+            bytes = CheckedSubscription(bytes);
             var link = await ConfirmSubscriptionRestoreAsync();
             if (link == null || !RecoveryAllowed) return;
             if (link.Length > 8192 || link.Any(char.IsControl) || !Uri.TryCreate(link, UriKind.Absolute, out var uri) ||

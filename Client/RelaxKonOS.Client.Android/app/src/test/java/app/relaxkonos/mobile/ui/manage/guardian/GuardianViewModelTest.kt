@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.guardian
 
+import app.relaxkonos.mobile.core.net.guardianFixture
 import androidx.lifecycle.ViewModelStore
 import app.relaxkonos.mobile.FakeGateway
 import app.relaxkonos.mobile.loginSession
@@ -130,7 +131,7 @@ class GuardianViewModelTest {
     private val definition = GuardianDefinition("job", "Job", "/bin/job", emptyList(), "/tmp", false, 15, 3, null, "review", "uid:1000")
     private var actions = 0
     @Test fun `encrypted file has a hard read limit and cannot be empty`() {
-        val full = ByteArray(GuardianBackupLimit) { it.toByte() }
+        val full = guardianFixture().decodeToString().padEnd(GuardianBackupLimit).encodeToByteArray()
         assertArrayEquals(full, readGuardianFile(full.inputStream()))
         assertThrows(IllegalArgumentException::class.java) { readGuardianFile((full + 1.toByte()).inputStream()) }
         assertThrows(IllegalArgumentException::class.java) { readGuardianFile(byteArrayOf().inputStream()) }
@@ -164,7 +165,7 @@ class GuardianViewModelTest {
         var count = 0
         gateway.onGuardianWorkloads = { ApiResult.Success(listOf(workload)) }
         gateway.onGuardianRestore = { count++; ApiResult.Success("job") }
-        gateway.onGuardianBackup = { ApiResult.Success(byteArrayOf(1, 2)) }
+        gateway.onGuardianBackup = { ApiResult.Success(guardianFixture()) }
         model.load(owner); advanceUntilIdle()
         model.select("job"); advanceUntilIdle()
         val data = requireNotNull(model.backup(owner, workload))

@@ -41,10 +41,11 @@ class SubscriptionRecoveryLiveTest {
                 val url = "https://feed.example.test/new?token=secret-renewed"
                 suspend fun restore(index: Int, source: String = url) =
                     proxy.restore(owner, SubscriptionRestore(Base64.getDecoder().decode(lines[index]), source))
-                for (index in 1..2) {
-                    val rejected = restore(index)
-                    check(rejected is ApiResult.Problem && rejected.status == 400)
-                }
+                val rejected = restore(1)
+                check(rejected is ApiResult.Problem && rejected.status == 400)
+                // The transit domain cannot be sent to the application restore route.
+                check(runCatching { SubscriptionRestore(Base64.getDecoder().decode(lines[2]), url) }
+                    .exceptionOrNull() is IllegalArgumentException)
                 val wrongOrigin = restore(3, "https://other.example.test/feed")
                 check(wrongOrigin is ApiResult.Problem && wrongOrigin.status == 400)
                 check((proxy.subscriptions(owner) as ApiResult.Success).value.isEmpty())

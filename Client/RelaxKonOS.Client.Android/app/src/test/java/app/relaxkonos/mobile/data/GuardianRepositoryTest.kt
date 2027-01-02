@@ -23,6 +23,17 @@ class GuardianRepositoryTest {
         gateway.onGuardianSave = { value, _ -> sends++; actual = value.copy(runAsIdentity = "uid:1042"); ApiResult.Success(GuardianDefinitionResult(true, "", actual)) }
         return session.state.value as SessionState.Active
     }
+    @Test fun restoreDoesNotReplayOnRefresh() = runTest {
+        val owner = login()
+        var attempts = 0
+        var refreshes = 0
+        gateway.onRefresh = { _, _ -> refreshes++; ApiResult.Success(AuthTokens("new", "new-refresh", null, null)) }
+        gateway.onGuardianRestore = { attempts++; ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }
+        assertTrue(repository.restore(owner, guardianFixture()) is ApiResult.Transport)
+        assertEquals(1, attempts)
+        assertEquals(1, refreshes)
+    }
+
     @Test fun observerReadsDefinitionButCannotSubmitOrExport() = runTest {
         val owner = login(controller = false)
         assertEquals(original, (repository.definition(owner, original.id) as ApiResult.Success).value)

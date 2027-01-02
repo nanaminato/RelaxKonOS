@@ -1,5 +1,4 @@
 using RelaxKonOS.AppSDK;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Common;
@@ -16,14 +15,14 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
     public Task<ProxyOverviewDto> GetOverviewAsync(CancellationToken cancellationToken = default) => SendAsync<ProxyOverviewDto>(HttpMethod.Get, ProxyApiRoutes.Overview, null, cancellationToken);
     public Task<IReadOnlyList<ProxyProfileDto>> ListProfilesAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<ProxyProfileDto>>(HttpMethod.Get, ProxyApiRoutes.Profiles, null, cancellationToken);
     public Task<IReadOnlyList<ProxySubscriptionDto>> ListSubscriptionsAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<ProxySubscriptionDto>>(HttpMethod.Get, ProxyApiRoutes.Subscriptions, null, cancellationToken);
-    public Task<ProxySubscriptionDownloadOptionsDto> GetSubscriptionDownloadOptionsAsync(CancellationToken cancellationToken = default) => SendAsync<ProxySubscriptionDownloadOptionsDto>(HttpMethod.Get, ProxyApiRoutes.SubscriptionDownloadOptions, null, cancellationToken);
+    public Task<ProxySubscriptionDownloadOptionsDto> GetSubscriptionDownloadOptionsAsync(CancellationToken cancellationToken = default) => SendAsync<ProxySubscriptionDownloadOptionsDto>(HttpMethod.Get, ProxyApiRoutes.SubscriptionDownloadOptions, null, cancellationToken, requireControl: true);
     public Task<ProxySubscriptionDto> ImportSubscriptionAsync(ImportProxySubscriptionRequest request, CancellationToken cancellationToken = default) => SendAsync<ProxySubscriptionDto>(HttpMethod.Post, ProxyApiRoutes.Subscriptions, request, cancellationToken);
     public Task<ProxySubscriptionBackup> BackupSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
         SendAsync<ProxySubscriptionBackup>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/backup", null, cancellationToken);
     public Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<ProxySubscriptionDto>(HttpMethod.Post, ProxyApiRoutes.SubscriptionRestore, request, cancellationToken);
     public Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<IReadOnlyList<OrphanedProxySubscription>>(HttpMethod.Get, ProxyApiRoutes.SubscriptionOrphans, null, cancellationToken);
+        SendAsync<IReadOnlyList<OrphanedProxySubscription>>(HttpMethod.Get, ProxyApiRoutes.SubscriptionOrphans, null, cancellationToken, requireControl: true);
     public Task<ProfileRemovalReview> ReviewProfileUninstallAsync(Guid profileId, CancellationToken cancellationToken = default) =>
         SendAsync<ProfileRemovalReview>(HttpMethod.Post, ProfileRoute(profileId) + "/uninstall/review", null, cancellationToken);
     public Task<ProxyUninstallAuthorization> AuthorizeProfileUninstallAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default) =>
@@ -44,8 +43,8 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
     public Task<SubscriptionRemovalReceipt> RemoveSubscriptionAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SubscriptionRemovalReceipt>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/removal/apply", request, cancellationToken);
     public Task<SubscriptionRemovalReceipt> GetSubscriptionRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
-        SendAsync<SubscriptionRemovalReceipt>(HttpMethod.Get, ProxyApiRoutes.SubscriptionRemovalReceipts + "/" + Uri.EscapeDataString(planId), null, cancellationToken);
-    public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default) => SendAsync<ProxySubscriptionContentDto>(HttpMethod.Get, SubscriptionRoute(subscriptionId) + "/content", null, cancellationToken);
+        SendAsync<SubscriptionRemovalReceipt>(HttpMethod.Get, ProxyApiRoutes.SubscriptionRemovalReceipts + "/" + Uri.EscapeDataString(planId), null, cancellationToken, requireControl: true);
+    public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default) => SendAsync<ProxySubscriptionContentDto>(HttpMethod.Get, SubscriptionRoute(subscriptionId) + "/content", null, cancellationToken, requireControl: true);
     public Task<ProxyOperationAcceptedDto> RefreshAllSubscriptionsAsync(CancellationToken cancellationToken = default) => SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, ProxyApiRoutes.SubscriptionsRefresh, null, cancellationToken, idempotent: true);
     public Task<ProxyOperationAcceptedDto> ActivateSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) => SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/activate", null, cancellationToken, idempotent: true);
     public Task<IReadOnlyList<ProxyGroupDto>> ListGroupsAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<ProxyGroupDto>>(HttpMethod.Get, ProxyApiRoutes.Groups, null, cancellationToken);
@@ -78,46 +77,43 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
     public Task<ProfileRemovalReceipt> RemoveProfileAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<ProfileRemovalReceipt>(HttpMethod.Post, ProfileRoute(profileId) + "/removal/apply", request, cancellationToken);
     public Task<ProfileRemovalReceipt> GetProfileRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
-        SendAsync<ProfileRemovalReceipt>(HttpMethod.Get, ProxyApiRoutes.ProfileRemovalReceipts + "/" + Uri.EscapeDataString(planId), null, cancellationToken);
+        SendAsync<ProfileRemovalReceipt>(HttpMethod.Get, ProxyApiRoutes.ProfileRemovalReceipts + "/" + Uri.EscapeDataString(planId), null, cancellationToken, requireControl: true);
     public Task<ProxyProfileDto> ActivateProfileAsync(Guid profileId, CancellationToken cancellationToken = default) => SendAsync<ProxyProfileDto>(HttpMethod.Post, ProfileRoute(profileId) + "/activate", null, cancellationToken);
     public Task SelectGroupAsync(string groupName, string proxy, CancellationToken cancellationToken = default) => SendNoContentAsync(HttpMethod.Put, ProxyApiRoutes.Proxy + "/groups/" + Uri.EscapeDataString(groupName) + "/selection", new SelectProxyGroupRequest(proxy), cancellationToken);
     public Task CloseConnectionAsync(string connectionId, CancellationToken cancellationToken = default) => SendNoContentAsync(HttpMethod.Delete, ProxyApiRoutes.Proxy + "/connections/" + Uri.EscapeDataString(connectionId), null, cancellationToken);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken, bool idempotent = false)
-    {
-        Verify();
-        var tokens = session.Tokens;
-        Verify();
-        if (tokens is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')))
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken,
+        bool idempotent = false, bool requireControl = false) =>
+        SendBoundAsync(method, route, body, async (response, token) =>
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
-        if (idempotent) request.Headers.TryAddWithoutValidation("Idempotency-Key", Guid.NewGuid().ToString("N"));
-        using var response = await http.SendAsync(request, cancellationToken);
-        Verify();
-        if (!response.IsSuccessStatusCode) throw await CreateRequestExceptionAsync(response, cancellationToken);
-        if (route.Contains("/uninstall/", StringComparison.Ordinal)) UninstallResponse.Require(response);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken) ?? throw new ProxyRequestException("proxy.response_empty");
-    }
+            if (route.Contains("/uninstall/", StringComparison.Ordinal)) UninstallResponse.Require(response);
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token)
+                ?? throw new ProxyRequestException("proxy.response_empty");
+        }, cancellationToken, requireControl, idempotent);
 
-    private async Task SendNoContentAsync(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
+    private Task SendNoContentAsync(HttpMethod method, string route, object? body, CancellationToken cancellationToken) =>
+        SendBoundAsync(method, route, body, (response, _) =>
+        {
+            if (route == ProxyApiRoutes.Proxy + ProxyApiRoutes.UninstallRevokePattern)
+                UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+            return Task.FromResult(true);
+        }, cancellationToken);
+
+    private async Task<T> SendBoundAsync<T>(HttpMethod method, string route, object? body,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct,
+        bool requireControl = false, bool idempotent = false)
     {
         Verify();
-        var tokens = session.Tokens;
-        Verify();
-        if (tokens is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')))
+        try
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
-        using var response = await http.SendAsync(request, cancellationToken);
-        Verify();
-        if (!response.IsSuccessStatusCode) throw await CreateRequestExceptionAsync(response, cancellationToken);
-        if (route == ProxyApiRoutes.Proxy + ProxyApiRoutes.UninstallRevokePattern)
-            UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+            return await WorkspaceRequest.SendJsonAsync(http, session, method, route, body, async (response, token) =>
+            {
+                Verify();
+                if (!response.IsSuccessStatusCode) throw await CreateRequestExceptionAsync(response, token);
+                return await read(response, token);
+            }, ct, requireControl, idempotent);
+        }
+        catch (WorkspaceSessionException) { throw new ProxyRequestException("proxy.session_changed"); }
     }
 
     private void Verify()

@@ -16,7 +16,15 @@ class GuardianRepository(private val gateway: RelaxKonGateway, private val sessi
     }
     suspend fun restore(owner: SessionState.Active, data: ByteArray): ApiResult<GuardianOperation> = mutations.withLock {
         require(data.size in 1..GuardianBackupLimit)
-        when (val receipt = owned(owner, manage = true) { url, token -> gateway.guardianRestore(url, token, data) }) {
+        var sent = false
+        when (val receipt = owned(owner, manage = true) { url, token ->
+            // A refresh can retry reads, but cannot authorize another restore submission.
+            if (sent) ApiResult.Transport(null) else {
+                val snapshot = DefinitionEnvelope.checked(data, GuardianBackupLimit, DefinitionEnvelope.Guardian)
+                sent = true
+                gateway.guardianRestore(url, token, snapshot)
+            }
+        }) {
             is ApiResult.Success -> {
                 val rows = (workloads(owner) as? ApiResult.Success)?.value
                 val row = rows?.singleOrNull { it.id == receipt.value }

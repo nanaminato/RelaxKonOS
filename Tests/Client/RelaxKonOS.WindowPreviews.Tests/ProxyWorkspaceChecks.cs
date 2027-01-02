@@ -392,11 +392,19 @@ internal static class ProxyWorkspaceChecks
         byte[]? saved = null;
         model.SaveSubscriptionFileAsync = backup => { saved = backup.Data; return Task.FromResult(true); };
         model.BackupSubscriptionCommand.ExecuteAsync(active).GetAwaiter().GetResult();
-        Check(saved is [3, 1, 4], "Backup writes only encrypted bytes.");
+        Check(saved?.SequenceEqual(DefinitionEnvelopeFixture.Subscription) == true, "Backup writes only encrypted bytes.");
         model.OpenSubscriptionFileAsync = () => Task.FromResult<byte[]?>(new byte[ProxySubscriptionBackup.MaximumBytes + 1]);
         model.ConfirmSubscriptionRestoreAsync = () => Task.FromResult<string?>("https://example.test/new");
         void Restore() => model.RestoreSubscriptionCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Restore();
+        var prompts = 0;
+        model.ConfirmSubscriptionRestoreAsync = () => { prompts++; return Task.FromResult<string?>(null); };
+        foreach (var wrong in new[] { DefinitionEnvelopeFixture.Guardian, DefinitionEnvelopeFixture.Create("mihomo.subscription", 1) })
+        {
+            model.OpenSubscriptionFileAsync = () => Task.FromResult<byte[]?>(wrong);
+            Restore();
+        }
+        Check(prompts == 0, "Wrong subscription files rejected before asking for the source URL.");
         model.OpenSubscriptionFileAsync = () => Task.FromResult(saved);
         model.ConfirmSubscriptionRestoreAsync = () => Task.FromResult<string?>(null);
         Restore();
@@ -883,13 +891,13 @@ internal static class ProxyWorkspaceChecks
         public int RestoreCalls { get; private set; }
         public string? RestoreProblem { get; set; }
         public Task<ProxySubscriptionBackup> BackupSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new ProxySubscriptionBackup([3, 1, 4]));
+            Task.FromResult(new ProxySubscriptionBackup(DefinitionEnvelopeFixture.Subscription));
 
         public Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default)
         {
             RestoreCalls++;
             if (RestoreProblem != null) throw new RelaxKonOS.AppSDK.ProxyRequestException(RestoreProblem, 503);
-            if (!request.Confirmed || request.SourceUrl != "https://example.test/new" || !request.Data.SequenceEqual(new byte[]{3,1,4}))
+            if (!request.Confirmed || request.SourceUrl != "https://example.test/new" || !request.Data.SequenceEqual(DefinitionEnvelopeFixture.Subscription))
                 throw new InvalidDataException();
             return Task.FromResult(SubscriptionList[1] with { Id = Guid.NewGuid(), ProfileId = Guid.NewGuid(), LastUpdatedAt = null });
         }

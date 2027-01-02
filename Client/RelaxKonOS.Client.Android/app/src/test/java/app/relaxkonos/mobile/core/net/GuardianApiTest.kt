@@ -8,13 +8,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuardianApiTest {
+    @Test fun wrongDomainAndRevocationAreRejectedBeforeConfirmation() {
+        fun body(bytes: ByteArray) = JSONObject().put("data", java.util.Base64.getEncoder().encodeToString(bytes)).toString()
+        for ((own, foreign) in listOf(guardianFixture() to subscriptionFixture(), subscriptionFixture() to guardianFixture())) {
+            val guardian = own.contentEquals(guardianFixture())
+            val marked = own.decodeToString().replace("Watermark\":0", "Watermark\":1").encodeToByteArray()
+            for (bad in listOf(marked, foreign, own.copyOf(30))) {
+                assertTrue(runCatching {
+                    if (guardian) app.relaxkonos.mobile.ui.manage.guardian.readGuardianFile(bad.inputStream())
+                    else app.relaxkonos.mobile.ui.manage.proxy.readSubscriptionFile(bad.inputStream())
+                }.isFailure)
+                assertTrue(runCatching { if (guardian) GuardianWire.backup(body(bad)) else ProxyWire.backup(body(bad)) }.isFailure)
+            }
+        }
+    }
+
     @Test fun `binary backup and restore use strict envelopes and escaped identity`() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val requests = mutableListOf<List<String>>()
         val id = java.util.UUID.randomUUID().toString()
         server.createContext("/") { exchange ->
             requests += listOf(exchange.requestMethod, exchange.requestURI.toString(), exchange.requestBody.readBytes().decodeToString())
-            val response = if (requests.size == 1) JSONObject().put("data", "AP8=") else JSONObject().put("workloadId", id)
+            val response = if (requests.size == 1) JSONObject().put("data", java.util.Base64.getEncoder().encodeToString(guardianFixture())) else JSONObject().put("workloadId", id)
             val bytes = response.toString().encodeToByteArray()
             exchange.sendResponseHeaders(200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -25,11 +40,11 @@ class GuardianApiTest {
             val api = RelaxKonApi("test", "test")
             val url = "http://127.0.0.1:${server.address.port}"
             val data = (api.guardianBackup(url, "token", "a b") as ApiResult.Success).value
-            assertArrayEquals(byteArrayOf(0, -1), data)
+            assertArrayEquals(guardianFixture(), data)
             assertEquals(id, (api.guardianRestore(url, "token", data) as ApiResult.Success).value)
             assertEquals(listOf("POST", "/api/v1.0/guardian/backups/a%20b"), requests[0].take(2))
             assertEquals(listOf("POST", "/api/v1.0/guardian/restore"), requests[1].take(2))
-            assertEquals("AP8=", JSONObject(requests[1][2]).getString("data"))
+            assertEquals(java.util.Base64.getEncoder().encodeToString(data), JSONObject(requests[1][2]).getString("data"))
             assertThrows(IllegalArgumentException::class.java) { GuardianWire.backup("""{"data":"AP8"}""") }
             assertThrows(IllegalArgumentException::class.java) { GuardianWire.restored("""{"workloadId":"invalid"}""") }
         } finally { server.stop(0) }

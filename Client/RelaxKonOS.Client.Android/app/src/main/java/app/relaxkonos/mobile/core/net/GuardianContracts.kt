@@ -40,15 +40,10 @@ object GuardianRoutes {
 }
 
 internal object GuardianWire {
-    fun encodeBackup(data: ByteArray): String {
-        require(data.size in 1..GuardianBackupLimit)
-        return java.util.Base64.getEncoder().encodeToString(data)
-    }
-    fun backup(body: String): ByteArray {
-        val encoded = JSONObject(body).get("data") as String
-        require(encoded.length in 1..((GuardianBackupLimit + 2) / 3 * 4))
-        return java.util.Base64.getDecoder().decode(encoded).also { require(encodeBackup(it) == encoded) }
-    }
+    fun encodeBackup(data: ByteArray): String = java.util.Base64.getEncoder().encodeToString(
+        DefinitionEnvelope.checked(data, GuardianBackupLimit, DefinitionEnvelope.Guardian))
+    fun backup(body: String): ByteArray = DefinitionEnvelope.checked(
+        DefinitionEnvelope.response(body, GuardianBackupLimit), GuardianBackupLimit, DefinitionEnvelope.Guardian)
     fun restored(body: String): String {
         val id = JSONObject(body).get("workloadId") as String
         val raw = id.replace("-", "")

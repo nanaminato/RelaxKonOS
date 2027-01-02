@@ -202,7 +202,7 @@ def verify_publications(root, marker):
     anchor.write_text('# Managed by RelaxKonOS. Do not edit.\n# RelaxKonOS-owned Nginx integration anchor.\n'
                       'include /etc/nginx/conf.d/relaxkonos.d/*.conf;\n')
     subprocess.run(['systemctl', 'start', 'nginx.service'], check=True, timeout=25)
-    server, = api('webservers/discover', {})
+    server, = api('webservers')
     base = 'webservers/' + server['id']
     api(base + '/sites', expected=404)
     api(base + '/sites', dict(name='retired'), 404)
@@ -242,7 +242,7 @@ def verify_publications(root, marker):
     assert api(current)['serverId'] == server['id']
     assert api(endpoint) == empty
     assert api(base)['id'] == server['id']
-    assert api('webservers/discover', {})[0]['id'] == server['id']
+    assert api('webservers')[0]['id'] == server['id']
     api(endpoint + '/preview', intent, 403)
     api(commit, change, 403)
     api(current, dict(serverId=server['id']), 403, 'PUT')

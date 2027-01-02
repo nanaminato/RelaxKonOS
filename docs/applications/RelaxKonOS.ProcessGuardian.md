@@ -132,6 +132,10 @@ $agent = Join-Path $env:ProgramFiles "RelaxKonOS\guardian-service\$($record.vers
 
 ### 加密导出与恢复
 
+桌面 HTTP 客户端校验用户、设备、登录、工作区和服务地址，写入另需当前控制权。恢复、重启等请求收到 401 后不随令牌刷新重发。先核对工作负载状态和操作回执。见[桌面包与 Agent 验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#workspace-recovery-1129)。
+
+桌面端只将完整的 `guardian.workload` 密文快照交给文件选择器。选择后先检查封装，再请求确认。确认期间文件缓冲区的修改不参与提交。失去管理权限后丢弃迟到的成功和失败提示。参见[客户端与恢复验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#definition-clients-1127)。
+
 Guardian 定义恢复只接受撤销水位为零的定义包。即使密钥、主体与宿主匹配，携带非零撤销水位的包也会在写入前被拒绝。见[恢复与清理验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#definition-watermark-1125)。
 
 Server 在读取 Agent 定义并完成加密后、向目标 Agent 提交恢复前重新核对控制权和外部密钥绑定。提交前撤权会拒绝请求。已经发送给 Agent 的操作不能由这次检查撤回。

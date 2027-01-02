@@ -172,12 +172,17 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
             ApiResult.Transport(null)
         }
 
-    suspend fun restore(owner: SessionState.Active, request: SubscriptionRestore) =
-        mutate(owner, ProxyWrite.Restore, null) { u, t ->
+    suspend fun restore(owner: SessionState.Active, request: SubscriptionRestore): ApiResult<ProxySubscription> {
+        var sent = false
+        return mutate(owner, ProxyWrite.Restore, null) { u, t ->
+            // Keep the unresolved journal entry if refresh would replay a confirmed write.
+            if (sent) return@mutate ApiResult.Transport(null)
+            sent = true
             val result = gateway.restoreProxySubscription(u, t, request)
             if (result is ApiResult.Success && (result.value.active || result.value.lastUpdatedAtMillis != null))
                 ApiResult.Transport(null) else result
         }
+    }
     suspend fun import(owner: SessionState.Active, request: ProxyImportRequest) = mutate(owner, ProxyWrite.Import, null) { u, t -> gateway.importProxySubscription(u, t, request) }
     suspend fun select(owner: SessionState.Active, group: ProxyGroup, proxy: String): ApiResult<Unit> {
         require(group.selectable && proxy in group.proxies)

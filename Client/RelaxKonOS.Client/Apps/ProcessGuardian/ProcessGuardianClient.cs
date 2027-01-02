@@ -1,5 +1,4 @@
 using RelaxKonOS.AppSDK;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Common;
@@ -34,13 +33,11 @@ public sealed class ProcessGuardianClient(HttpClient http, IAuthSession session)
 
     public Task<IReadOnlyList<GuardianAuditEntryDto>> ListAuditAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<GuardianAuditEntryDto>>(ProcessGuardianApiRoutes.Audit, cancellationToken);
     private Task<T> SendAsync<T>(string route, CancellationToken cancellationToken) => SendAsync<T>(HttpMethod.Get, route, null, cancellationToken);
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, cancellationToken); response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken) ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
-    }
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken) =>
+        WorkspaceRequest.SendJsonAsync(http, session, method, route, body, async (response, token) =>
+        {
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token)
+                ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
+        }, cancellationToken);
 }

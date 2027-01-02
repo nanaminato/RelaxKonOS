@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.guardian
 
+import app.relaxkonos.mobile.core.net.DefinitionEnvelope
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,7 +31,7 @@ internal fun readGuardianFile(input: InputStream): ByteArray {
         used += n
     }
     require(used in 1..GuardianBackupLimit)
-    return bytes.copyOf(used)
+    return DefinitionEnvelope.checked(bytes.copyOf(used), GuardianBackupLimit, DefinitionEnvelope.Guardian)
 }
 
 private val GuardianUiState.transferEnabled: Boolean

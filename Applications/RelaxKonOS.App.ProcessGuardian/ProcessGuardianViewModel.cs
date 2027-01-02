@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.AppSDK;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -69,6 +70,9 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
     public Func<string?, Task>? ShowPrivilegedHelperUnavailableAsync { get; set; }
     /// <summary>Provided by the window and called only for a cross-account RunAs change.</summary>
     public Func<ProcessDefinitionDto, Task<GuardianAgentResponse?>>? SaveWithAdministratorApprovalAsync { get; set; }
+    private static GuardianBackup CheckedBackup(GuardianBackup backup) =>
+        new(DefinitionEnvelope.Snapshot(backup.Data, GuardianBackup.MaximumBytes, "guardian.workload"));
+
     public Func<GuardianBackup, Task<bool>>? SaveBackupAsync { get; set; }
     public Func<Task<GuardianBackup?>>? OpenBackupAsync { get; set; }
 
@@ -81,12 +85,11 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
         try
         {
             var backup = await client.BackupAsync(row.Id);
-            if (backup.Data is not { Length: > 0 and <= GuardianBackup.MaximumBytes }) throw new InvalidDataException();
-            if (Current() && await SaveBackupAsync(backup) && Current())
+            if (Current() && await SaveBackupAsync(CheckedBackup(backup)) && Current())
                 SetStatus(Message("guardian.backup.saved"));
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { SetStatus(Message("guardian.backup.failed")); }
+        catch (Exception) { if (Current()) SetStatus(Message("guardian.backup.failed")); }
         finally { IsLoading = false; }
     }
 
@@ -99,7 +102,7 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
         {
             var backup = await OpenBackupAsync();
             if (backup == null || mayManage?.Invoke() == false) return;
-            if (backup.Data is not { Length: > 0 and <= GuardianBackup.MaximumBytes }) throw new InvalidDataException();
+            backup = CheckedBackup(backup);
             if (!await ConfirmWorkloadAsync(localize("guardian.restore"), localize("guardian.restore.confirm"),
                     localize("guardian.restore")) || mayManage?.Invoke() == false) return;
             var receipt = await client.RestoreAsync(backup);
@@ -107,7 +110,7 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
             if (mayManage?.Invoke() != false) await ReadWorkloadsAsync(Message("guardian.restore.saved"), receipt.WorkloadId);
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { SetStatus(Message("guardian.restore.failed")); }
+        catch (Exception) { if (mayManage?.Invoke() != false) SetStatus(Message("guardian.restore.failed")); }
         finally { IsLoading = false; }
     }
 

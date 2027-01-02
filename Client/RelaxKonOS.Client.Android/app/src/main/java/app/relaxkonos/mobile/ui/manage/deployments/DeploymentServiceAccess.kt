@@ -36,7 +36,7 @@ internal fun DeploymentServiceAccess(owner: SessionState.Active, app: Deployment
         siteAddresses = null; siteFailed = false; checkedAt = null
         if (!resumed || app.siteId == null || ServerCapabilities.WEB_SERVER !in owner.capabilities) return@LaunchedEffect
         try {
-            val servers = container.webServers.discover(owner)
+            val servers = container.webServers.list(owner)
             val values = (servers as? ApiResult.Success)?.value ?: run { siteFailed = true; return@LaunchedEffect }
             for (server in values.filter { it.canRead }.take(20)) {
                 val sites = container.webSites.sites(owner, server.id)

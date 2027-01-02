@@ -390,16 +390,20 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 
 分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
 
+下表 Git 接口均需有效工作区读取权与文件读取范围。工作树写入和收藏增删还需要当前工作区控制权和文件写入权限，克隆、初始化与链接工作树增删检查文件管理权限。凭据账号全部要求控制权与文件写入权限。发现、解析、导出补丁三个 POST 只读。切换控制端时，原端仍可在授权范围内观察，禁止复用另一登录的工作树引用。已下线引擎安装路由。
+
 `GitWorkspaceContracts.cs` 增加轻量标签、提交引用操作、stash SHA、工作树、文本补丁及克隆的显式 DTO；路由包括 tags、rebase/cherry-pick、stashes、linked-worktrees、patch/patch/apply 和 clone。克隆返回 `GitCloneResult`（操作结果及成功后的目标路径，另行解析工作树），不返回失败时的伪仓库；HTTPS 凭据使用现有 askpass 边界。完整请求语义、上限与验证范围由 [GitClient 当前实现](../applications/RelaxKonOS.GitClient.md#标题栏菜单与工作区扩展2026-10-24) 维护。
 
 
 | 方法             | 路径                                                         | 请求                                                   | 响应                        | 认证  |
 | -------------- | ---------------------------------------------------------- | ---------------------------------------------------- | ------------------------- | --- |
 | GET            | `/api/v1.0/git/engine/status`                                | —                                                    | 引擎状态 DTO（版本/是否安装）         | JWT |
-| POST           | `/api/v1.0/git/engine/install`                               | —                                                    | 安装结果                      | JWT |
+| GET | `/api/v1.0/git/credential-accounts` | — | GitCredentialAccountDto[] | JWT + 控制权 |
+| PUT | `/api/v1.0/git/credential-accounts` | GitCredentialAccountRequest | GitCredentialAccountDto | JWT + 控制权 |
+| DELETE | `/api/v1.0/git/credential-accounts/{accountId}` | — | 204 或 404 | JWT + 控制权 |
 | GET | `/api/v1.0/git/favorites` | — | GitFavoriteDto[] | JWT |
-| POST | `/api/v1.0/git/favorites` | AddGitFavoriteRequest | GitFavoriteDto | JWT |
-| DELETE | `/api/v1.0/git/favorites/{favoriteId}` | revision | 204 | JWT |
+| POST | `/api/v1.0/git/favorites` | AddGitFavoriteRequest | GitFavoriteDto | JWT + 控制权 |
+| DELETE | `/api/v1.0/git/favorites/{favoriteId}` | revision | 204 | JWT + 控制权 |
 | POST | `/api/v1.0/git/worktrees/discover` | GitDiscoverRequest | GitDiscoveryPage，需读取和列举权限，游标失效返回 409 | JWT |
 | POST | `/api/v1.0/git/worktrees/resolve` | GitResolveWorktreeRequest | GitResolveResult，路径仅放在请求体中 | JWT |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 当前会话引用 | GitWorktreeSnapshot，重新核验授权及目录身份 | JWT |
@@ -622,7 +626,6 @@ Linux 系统版的默认受管目录及 Windows 两种模式下要求 `WebServer
 | GET | `/api/v1.0/webservers`、`/api/v1.0/webservers/{id}` | — | WebServerDto 列表 / 详情，包含真实能力 | 工作区读取 |
 | GET | `/api/v1.0/webservers/current-nginx` | — | CurrentNginxDto | 工作区读取 |
 | PUT | `/api/v1.0/webservers/current-nginx` | CurrentNginxDto | CurrentNginxDto | 控制者 |
-| POST | `/api/v1.0/webservers/discover` | — | WebServerDto[] | 工作区读取 |
 | GET | `/api/v1.0/webservers/{id}/status` | — | WebServerStatusDto | 工作区读取 |
 | POST | `/api/v1.0/webservers/{id}/config/test` | — | WebServerConfigTestResultDto | 控制者 |
 | GET | `/api/v1.0/webservers/managed/catalog`、`/api/v1.0/webservers/managed/download` | download query: version | Nginx 安装目录 / 下载引用 | 工作区读取 |
