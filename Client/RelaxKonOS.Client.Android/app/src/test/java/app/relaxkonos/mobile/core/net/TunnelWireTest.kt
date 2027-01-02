@@ -10,6 +10,13 @@ internal const val TUNNEL_PROFILE_JSON = """{"id":"17f5a44e-5526-410d-a6f8-abc01
 internal const val TUNNEL_JSON = """{"id":"27f5a44e-5526-410d-a6f8-abc012345678","serverProfileId":"17f5a44e-5526-410d-a6f8-abc012345678","name":"ssh","providerId":"frp","protocol":"tcp","localHost":"127.0.0.1","localPort":22,"remotePort":6000,"domain":null,"enabled":true,"encryption":true,"compression":false,"revision":2,"createdAt":"2026-09-01T00:00:00Z","updatedAt":"2026-09-30T00:00:00Z","state":"savedNotApplied","problemCode":"tunnel.definition_not_applied"}"""
 internal const val TUNNEL_RUNTIME_JSON = """{"runtimeId":"frp","mode":"managed","state":"available","version":"v0.71.1","executablePath":"/opt/frp/frpc","problemCode":"","startedAt":null,"previousVersion":"v0.71.0","integrityVerified":true}"""
 class TunnelWireTest {
+    @Test fun profileListRejectsEditorToken() {
+        val payload = JSONObject(TUNNEL_PROFILE_JSON).put("token", "private").toString()
+        assertTrue(runCatching { TunnelWire.profiles("[$payload]") }.isFailure)
+        val editor = TunnelWire.profile(payload)
+        assertEquals("private", editor.token)
+        assertFalse(editor.toString().contains("private"))
+    }
     @Test fun removalChecksTheConfirmedRevisionAndOperation() {
         val target = TunnelRemovalTarget(TunnelWire.definitions("[$TUNNEL_JSON]").single())
         val operation = "37f5a44e-5526-410d-a6f8-abc012345678"

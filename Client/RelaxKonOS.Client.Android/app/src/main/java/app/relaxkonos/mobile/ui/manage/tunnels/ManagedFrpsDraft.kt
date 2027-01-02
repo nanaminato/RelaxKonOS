@@ -7,6 +7,8 @@ internal data class ManagedFrpsDraft(val revision: Long = 0, val bindAddress: St
     val allowPorts: String = "", val httpPort: String = "", val httpsPort: String = "", val forceTls: Boolean = true,
     val tokenConfigured: Boolean = false, val dashboardEnabled: Boolean = false, val dashboardAddress: String = "127.0.0.1",
     val dashboardPort: String = "7500", val dashboardUser: String = "", val dashboardPasswordConfigured: Boolean = false, val token: String = "", val password: String = "") {
+    override fun toString() = "ManagedFrpsDraft(revision=$revision)"
+
     fun request(token: CharArray, password: CharArray): ManagedFrpsRequest? {
         val bind = literalAddress(bindAddress) ?: return null
         val bindPort = TunnelInputs.port(bindPort) ?: return null

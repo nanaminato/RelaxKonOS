@@ -179,7 +179,20 @@ internal static class FrpcHttpChecks
             await Send(TunnelApiRoutes.Profiles, HttpStatusCode.OK, "observer"), RelaxKonOsJsonOptions.Default);
         if (redacted?.Single(p => p.Id == profile.Id) is not { Token: null, TokenConfigured: true })
             throw new Exception("Observer could not read the protected profile without the key.");
-        Console.WriteLine("PASS tunnel wrong-key HTTP detail 503, observer read 200 with configured flag only.");
+        var summary = JsonSerializer.Deserialize<TunnelServerProfileDto[]>(
+            await Send(TunnelApiRoutes.Profiles, HttpStatusCode.OK, "controller"), RelaxKonOsJsonOptions.Default);
+        if (summary?.Single(p => p.Id == profile.Id) != redacted.Single(p => p.Id == profile.Id))
+            throw new Exception("Controller overview must not decrypt the protected token.");
+        Console.WriteLine("PASS tunnel wrong-key HTTP detail 503, controller and observer list 200 with configured flag only.");
+        await new DataProtectionSecretStore(db, protection).SetProfileTokenAsync(profile.Id, "editor-only", default);
+        var overview = JsonSerializer.Deserialize<TunnelServerProfileDto[]>(
+            await Send(TunnelApiRoutes.Profiles, HttpStatusCode.OK, "controller"), RelaxKonOsJsonOptions.Default);
+        var editing = JsonSerializer.Deserialize<TunnelServerProfileDto>(
+            await Send(detailPath, HttpStatusCode.OK, "controller"), RelaxKonOsJsonOptions.Default);
+        await Send(detailPath, HttpStatusCode.Forbidden, "observer");
+        if (overview?.Single(p => p.Id == profile.Id) is not { Token: null, TokenConfigured: true } ||
+            editing is not { Token: "editor-only" } || editing.ToString().Contains("editor-only")) throw new Exception("Profile list and edit credentials mixed.");
+        Console.WriteLine("PASS controller list excludes token with working key, editor accessible to controller only.");
         replaceOnRead = true;
         await Send(TunnelApiRoutes.Profiles, HttpStatusCode.Forbidden, "observer");
         replaceOnRead = false;

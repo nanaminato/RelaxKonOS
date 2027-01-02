@@ -74,23 +74,39 @@ internal object RelaxKonTunnelsApi : RelaxKonTunnelsGateway {
         return webPublishingCall("POST",serverUrl,TailscaleWire.operationRoute(id) + "/recovery/close",accessToken,JsonBody().string("operationId",id).string("reviewId",reviewId).raw("confirmed","true"),TailscaleWire::operation)
     }
 
-    override suspend fun managedFrps(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.ROOT, ManagedFrpsWire::configuration)
+    override suspend fun managedFrps(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.ROOT, ManagedFrpsWire::overview)
     override suspend fun managedFrpsEditing(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.EDITOR, ManagedFrpsWire::editing)
-    override suspend fun saveManagedFrps(serverUrl: String, accessToken: String, request: ManagedFrpsRequest) = webPublishingCall("PUT", serverUrl, ManagedFrpsRoutes.ROOT, accessToken, request.body(), ManagedFrpsWire::configuration)
+    override suspend fun saveManagedFrps(serverUrl: String, accessToken: String, request: ManagedFrpsRequest) = webPublishingCall("PUT", serverUrl, ManagedFrpsRoutes.ROOT, accessToken, request.body()) { body ->
+        ManagedFrpsWire.configuration(body).also { require(it.revision > 0 && it.revision - 1 == request.expectedRevision) }
+    }
     override suspend fun startManagedFrps(serverUrl: String, accessToken: String) = webPublishingCall("POST", serverUrl, ManagedFrpsRoutes.START, accessToken, JsonBody(), TunnelWire::result)
     override suspend fun stopManagedFrps(serverUrl: String, accessToken: String) = webPublishingCall("POST", serverUrl, ManagedFrpsRoutes.STOP, accessToken, JsonBody(), TunnelWire::result)
     override suspend fun managedFrpsLogs(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.LOGS, TunnelWire::logs)
     override suspend fun managedFrpsAudit(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.AUDIT, ManagedFrpsWire::audit)
     override suspend fun tunnelProfile(serverUrl: String, accessToken: String, id: String) =
-        webPublishingRead(serverUrl, accessToken, TunnelRoutes.profile(id), TunnelWire::profile)
+        webPublishingRead(serverUrl, accessToken, TunnelRoutes.profile(id)) { body ->
+            TunnelWire.profile(body).also { require(it.id == InstallationRoutes.canonicalId(id)) }
+        }
     override suspend fun tunnelProfiles(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.PROFILES, TunnelWire::profiles)
     override suspend fun tunnelDefinitions(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.ROOT, TunnelWire::definitions)
     override suspend fun tunnelRuntime(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.RUNTIME, TunnelWire::runtime)
     override suspend fun tunnelRuntimeDownload(serverUrl: String, accessToken: String, version: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.download(version), TunnelWire::download)
     override suspend fun detectTunnelRuntime(serverUrl: String, accessToken: String, path: String) = webPublishingCall("POST", serverUrl, TunnelRoutes.DETECT, accessToken, JsonBody().string("executablePath", path), TunnelWire::runtime)
-    override suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::profile) ?: TunnelRoutes.PROFILES, accessToken, request.body(), TunnelWire::profile)
+    override suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::profile) ?: TunnelRoutes.PROFILES, accessToken, request.body()) { body ->
+        TunnelWire.profile(body).also { verifyTunnelSave(id, it.id, request.expectedRevision, it.revision) }
+    }
     override suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String, expectedRevision: Long) = requestEmptyResponse("PUT", serverUrl, accessToken, TunnelRoutes.token(id), JsonBody().string("token", secret).raw("expectedRevision", expectedRevision.toString()))
-    override suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::definition) ?: TunnelRoutes.ROOT, accessToken, request.body(), TunnelWire::definition)
+    override suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::definition) ?: TunnelRoutes.ROOT, accessToken, request.body()) { body ->
+        TunnelWire.definition(body).also {
+            verifyTunnelSave(id, it.id, request.expectedRevision, it.revision)
+            require(it.profileId == InstallationRoutes.canonicalId(request.profileId))
+        }
+    }
+
+    private fun verifyTunnelSave(target: String?, actual: String, previous: Long?, revision: Long) {
+        if (target == null) require(previous == null && revision == 1L)
+        else require(actual == InstallationRoutes.canonicalId(target) && revision >= 2 && revision - 1 == previous)
+    }
     private suspend fun <T> uninstall(url: String, token: String, path: String, body: JsonBody, status: Int,
         parse: (String) -> T): ApiResult<T> = when (val result = execute("POST", url, path, token, body,
             sensitive = true, expectedStatus = status)) {

@@ -25,7 +25,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
     private string _problemCode = "";
     private long? _appliedRevision;
 
-    public async Task<ManagedFrpsConfigurationDto> GetAsync(bool includeCredentials, CancellationToken ct)
+    public async Task<ManagedFrpsConfigurationDto> GetAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -39,7 +39,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
                 _startedAt = result.ComponentProcess?.StartedAt;
                 _appliedRevision = long.TryParse(result.ComponentProcess?.AppliedIdentity, out var applied) ? applied : null;
             }
-            return ToDto(saved, includeCredentials);
+            return ToDto(saved, false);
         }
         finally { _gate.Release(); }
     }
@@ -226,7 +226,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
 
 public interface IManagedFrpsService
 {
-    Task<ManagedFrpsConfigurationDto> GetAsync(bool includeCredentials, CancellationToken cancellationToken);
+    Task<ManagedFrpsConfigurationDto> GetAsync(CancellationToken cancellationToken);
     Task<ManagedFrpsConfigurationDto> GetForEditingAsync(string actorUserId, CancellationToken cancellationToken);
     Task<ManagedFrpsConfigurationDto> UpdateAsync(UpdateManagedFrpsConfigurationRequest request, string actorUserId, Func<Task<bool>> canCommit, CancellationToken cancellationToken);
     Task<TunnelOperationResultDto> StartAsync(string actorUserId, Func<Task<bool>> canCommit, CancellationToken cancellationToken);

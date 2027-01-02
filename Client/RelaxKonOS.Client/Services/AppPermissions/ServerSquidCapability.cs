@@ -47,13 +47,18 @@ internal sealed class ServerSquidCapability(AppId appId, IAppPermissionManager p
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         var token = linked.Token;
-        CheckAccess(manage, token);
+        (long, long) Revisions() => (permissions.GetRevision(appId, CoreAppPermissions.ServerSquidRead),
+            manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerSquidManage) : 0);
+        var revisions = Revisions();
+        void Check()
+        {
+            CheckAccess(manage, token);
+            if (revisions != Revisions()) throw new UnauthorizedAccessException();
+        }
+        Check();
         using var observation = connection.ObserveInvalidation(linked.Cancel);
         var client = _client.Value;
-        CheckAccess(manage, token);
-        var result = await operation(client, token);
-        CheckAccess(manage, token);
-        return result;
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(Check, () => operation(client, token));
     }
 
     private void CheckAccess(bool manage, CancellationToken token)

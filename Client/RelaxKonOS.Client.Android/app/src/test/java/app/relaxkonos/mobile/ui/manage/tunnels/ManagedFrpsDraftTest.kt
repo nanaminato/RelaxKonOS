@@ -5,6 +5,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ManagedFrpsDraftTest {
+    @Test fun editorDiagnosticsExcludeCredentials() {
+        val text = ManagedFrpsDraft(token = "private-token", password = "private-dashboard").toString()
+        assertFalse(text.contains("private"))
+    }
     private val draft = ManagedFrpsDraft(revision = 3, allowPorts = "6000, 6010-6020", tokenConfigured = true)
     @Test fun `bindings are literal IP addresses and ports ranges remain bounded`() {
         assertNotNull(draft.copy(bindAddress = "::1").request("".toCharArray(), "".toCharArray())); assertNull(draft.copy(bindAddress = "host.test").request("".toCharArray(), "".toCharArray()))

@@ -827,9 +827,9 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
         await store.RemovalReceiptAsync(actor, approved.Review.OperationId, default) == null,
         "Audit conflict left a deletion or receipt.");
     Console.WriteLine("PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.");
-    var observedProfile = (await service.ListProfilesAsync(user, false, CancellationToken.None)).Single();
+    var observedProfile = (await service.ListProfilesAsync(user, CancellationToken.None)).Single();
     TestAssert.Assert(observedProfile.Token is null && observedProfile.TokenConfigured, "Observer received a token or lost configuration status.");
-    TestAssert.Assert((await service.ListProfilesAsync(user, true, CancellationToken.None)).Single().Token == safe.Token, "Profile list omitted the saved Token.");
+    TestAssert.Assert((await service.GetProfileAsync(safe.Id, user, CancellationToken.None))?.Token == safe.Token, "Profile editor omitted the saved Token.");
     var oldestAudit = DateTimeOffset.UtcNow.AddMinutes(-2);
     db.TunnelAuditEntries.AddRange(
         new TunnelAuditEntry { Id = Guid.NewGuid(), ActorUserId = user, Action = "frps.start", Result = "succeeded", CreatedAt = oldestAudit },

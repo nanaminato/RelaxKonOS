@@ -1,5 +1,7 @@
 # Proxy network recovery
 
+The desktop proxy manager checks the original grants again before dispatch and on return. Revoking and restoring access during token renewal invalidates the pending uninstall review. Consult the original receipt for work already accepted. [Verification](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#proxy-workspace-1133)
+
 On startup, RelaxKonOS evaluates any durable TUN recovery marker before allowing another activation. `Emergency disable TUN` restores the captured network state independently of runtime uninstall and leaves the marker in place if restoration fails.
 
 When a direct Mihomo reload loses its acknowledgement, the Component Center runtime recovery panel shows the original operation ID. An operator with management permission and host elevation can retry. When the live result is unknown, the retry restores the previous configuration on disk only if the protected active file still matches the candidate digest. The operation remains pending because Mihomo may still be running the configuration it loaded.

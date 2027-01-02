@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using RelaxKonOS.AppSDK;
@@ -15,8 +14,7 @@ namespace RelaxKonOS.Client.Apps.ProxyServer;
 /// </summary>
 public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession session) : IServerProxyServer
 {
-    private readonly object? _login = session.CurrentSession;
-    private readonly string? _baseUrl = session.EffectiveBaseUrl;
+    private readonly WorkspaceRequest.Window _window = new(session);
 
     public Task<ProxyServerSnapshot> ReadAsync(CancellationToken ct) =>
         SendAsync<ProxyServerSnapshot>(HttpMethod.Get, ProxyServerRoutes.Configuration, null, null, ct);
@@ -27,7 +25,7 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
     public Task<ProxyServerValidation> ValidateAsync(CancellationToken ct) =>
         SendAsync<ProxyServerValidation>(HttpMethod.Post, ProxyServerRoutes.Validate, new { }, null, ct);
     public Task<IReadOnlyList<ProxyServerExportFormatOption>> ExportFormatsAsync(Guid credentialId, CancellationToken ct) =>
-        SendAsync<IReadOnlyList<ProxyServerExportFormatOption>>(HttpMethod.Get, WithId(ProxyServerRoutes.CredentialExportFormatsPattern, credentialId), null, null, ct);
+        SendAsync<IReadOnlyList<ProxyServerExportFormatOption>>(HttpMethod.Get, WithId(ProxyServerRoutes.CredentialExportFormatsPattern, credentialId), null, null, ct, requireControl: true);
     public Task<ProxyServerExport> ExportAsync(Guid credentialId, string format, CancellationToken ct) =>
         SendAsync<ProxyServerExport>(HttpMethod.Post, WithId(ProxyServerRoutes.CredentialExportPattern, credentialId),
             new ProxyServerExportRequest(credentialId, format), null, ct);
@@ -108,7 +106,7 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
     public Task<InboundRetirementReceipt> ReadRetirementReceiptAsync(string planId, CancellationToken ct) =>
         RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(planId)
             ? SendAsync<InboundRetirementReceipt>(HttpMethod.Get,
-                ProxyServerRoutes.RetirementReceipt.Replace("{planId}", planId, StringComparison.Ordinal), null, null, ct)
+                ProxyServerRoutes.RetirementReceipt.Replace("{planId}", planId, StringComparison.Ordinal), null, null, ct, requireControl: true)
             : throw new ArgumentException("Invalid retirement plan.", nameof(planId));
 
     public Task<InboundDraftReview> ReviewDraftUninstallAsync(Guid id, CancellationToken ct) =>
@@ -144,21 +142,12 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
 
     private static string WithId(string pattern, Guid id) => pattern.Replace("{id:guid}", id.ToString("D"), StringComparison.Ordinal);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? key, CancellationToken ct)
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? key, CancellationToken ct,
+        bool requireControl = false) =>
+        _window.SendOnceAsync(http, method, route, body, key, ct, "proxy_server.session_changed", ReadResponseAsync<T>, requireControl);
+
+    private static async Task<T> ReadResponseAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
-        Verify();
-        var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct);
-        Verify();
-        var endpoint = new Uri(new Uri(_baseUrl!), route.TrimStart('/'));
-        using var request = new HttpRequestMessage(method, endpoint)
-        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (key is not null) request.Headers.Add("Idempotency-Key", key);
-        using var response = await http.SendAsync(request, ct);
-        Verify();
-        if ((response.RequestMessage?.RequestUri is { } actual && actual != endpoint) ||
-            (int)response.StatusCode is >= 300 and < 400)
-            throw new HttpRequestException("proxy_server.request_failed", null, response.StatusCode);
         if (!response.IsSuccessStatusCode)
         {
             var problem = "proxy_server.request_failed";
@@ -171,20 +160,12 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
                     problem = code.GetString()!;
             }
             catch (JsonException) { }
-            Verify();
             throw new HttpRequestException(problem, null, response.StatusCode);
         }
         if (typeof(T) == typeof(bool)) return (T)(object)(response.StatusCode == System.Net.HttpStatusCode.NoContent);
         var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidDataException("proxy_server.response_invalid");
-        Verify();
         return result;
     }
 
-    private void Verify()
-    {
-        if (_login is null || _baseUrl is null || _baseUrl != session.EffectiveBaseUrl
-            || !ReferenceEquals(_login, session.CurrentSession) || session.State != AuthSessionState.Authenticated)
-            throw new InvalidOperationException("proxy_server.session_changed");
-    }
 }

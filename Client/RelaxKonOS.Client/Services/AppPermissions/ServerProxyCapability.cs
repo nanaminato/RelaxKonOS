@@ -147,13 +147,18 @@ internal sealed class ServerProxyCapability(AppId appId, IAppPermissionManager p
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         var token = linked.Token;
-        CheckAccess(elevatedPermission, token);
+        (long, long) Revisions() => (permissions.GetRevision(appId, CoreAppPermissions.ServerProxyRead),
+            elevatedPermission is not null ? permissions.GetRevision(appId, elevatedPermission) : 0);
+        var revisions = Revisions();
+        void Check()
+        {
+            CheckAccess(elevatedPermission, token);
+            if (revisions != Revisions()) throw new ProxyRequestException("proxy.permission_denied", 403);
+        }
+        Check();
         using var observation = connection.ObserveInvalidation(linked.Cancel);
         var client = _client.Value;
-        CheckAccess(elevatedPermission, token);
-        var result = await request(client, token);
-        CheckAccess(elevatedPermission, token);
-        return result;
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(Check, () => request(client, token));
     }
 
     private void CheckAccess(string? elevatedPermission, CancellationToken cancellationToken)

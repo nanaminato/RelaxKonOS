@@ -6,6 +6,14 @@ import org.json.JSONObject
 
 const val FRPS_JSON = """{"bindAddress":"127.0.0.1","bindPort":7000,"allowPorts":[{"start":6000,"end":6010}],"vhostHttpPort":null,"vhostHttpsPort":443,"forceTls":true,"tokenConfigured":true,"dashboardEnabled":true,"dashboardAddress":"127.0.0.1","dashboardPort":7500,"dashboardUser":"admin","dashboardPasswordConfigured":true,"state":"running","revision":3,"appliedRevision":2,"problemCode":"","startedAt":"2026-09-30T10:00:00Z","token":null}"""
 class ManagedFrpsWireTest {
+    @Test fun overviewNeverAcceptsEditorCredentials() {
+        assertTrue(ManagedFrpsWire.overview(FRPS_JSON).tokenConfigured)
+        for (field in listOf("token", "dashboardPassword")) {
+            val payload = JSONObject(FRPS_JSON).put(field, "private").toString()
+            assertTrue(runCatching { ManagedFrpsWire.overview(payload) }.isFailure)
+            assertFalse(ManagedFrpsWire.configuration(payload).toString().contains("private"))
+        }
+    }
     @Test fun `configuration reads preserve credentials and saved applied revisions`() {
         val value = ManagedFrpsWire.configuration(FRPS_JSON)
         assertEquals(3L, value.revision); assertEquals(2L, value.appliedRevision)

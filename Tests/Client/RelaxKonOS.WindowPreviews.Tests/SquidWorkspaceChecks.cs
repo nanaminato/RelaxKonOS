@@ -41,7 +41,11 @@ internal static class SquidWorkspaceChecks
         await RejectAsync<UnauthorizedAccessException>(() => squid.ReadAsync(default));
         Check(opened == 0, "Proxy permission cannot initialize the Squid transport.");
         permissions.Granted.Add(AppPermissions.ServerSquidRead);
+        transport.OnRead = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => squid.ReadAsync(default));
+        transport.OnRead = null;
         await squid.ReadAsync(default);
+        Console.WriteLine("PASS Squid discarded the response after a grant revision change.");
         await RejectAsync<UnauthorizedAccessException>(() => squid.RunLifecycleAsync(request, "request-key", default));
         permissions.Granted.Add(AppPermissions.ServerSquidManage);
         var accepted = await squid.RunLifecycleAsync(request, "request-key", default);
@@ -50,6 +54,19 @@ internal static class SquidWorkspaceChecks
         await RejectAsync<InvalidDataException>(() => squid.OperationAsync(accepted.OperationId, default));
         Check(opened == 1 && transport.Submissions is [("request-key", SquidLifecycleRequest)],
             "Only the authorized request may reach the captured transport.");
+
+        var login = WorkspaceRecoveryChecks.Login();
+        var credentials = (WorkspaceLoginFixture)(object)login;
+        using var handler = new SquidHttpStub();
+        using var http = new HttpClient(handler);
+        var scoped = new ServerSquidCapability(id, permissions, new ExternalServerConnection(memory.Capture(login)),
+            () => new RemoteSquidClient(http, login), lifetime.Token);
+        credentials.OnToken = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.RunLifecycleAsync(request, "revoked", default));
+        Check(handler.Calls == 0, "A grant revoked during token renewal must stop dispatch.");
+        await scoped.RunLifecycleAsync(request, "fresh", default);
+        Check(handler.Calls == 1 && handler.LastKey == "fresh", "Revocation must not leak into a fresh request.");
+        Console.WriteLine("PASS Squid grant changed during token acquisition blocked dispatch and allowed a fresh request.");
 
         auth.ServiceId = "http://replacement.invalid";
         auth.NotifyStateChanged();
@@ -651,8 +668,9 @@ internal static class SquidWorkspaceChecks
     }
     private static void VerifyHttpContract()
     {
-        var session = DispatchProxy.Create<IAuthSession, SquidSessionStub>();
-        var state = (SquidSessionStub)(object)session;
+        var session = WorkspaceRecoveryChecks.Login();
+        var state = (WorkspaceLoginFixture)(object)session;
+        state.AccessToken = "access";
         using var handler = new SquidHttpStub();
         using var http = new HttpClient(handler);
         var client = new RemoteSquidClient(http, session);
@@ -666,7 +684,26 @@ internal static class SquidWorkspaceChecks
         using var body = JsonDocument.Parse(handler.LastBody!);
         Check(body.RootElement.GetProperty("action").GetString() == "reload", "Lifecycle must use the shared Squid enum contract.");
         var before = handler.Calls;
-        state.Login = state.Login with { Id = Guid.NewGuid() };
+        state.OnToken = () => state.Role = DeviceRole.Observer;
+        try { Complete(client.RunLifecycleAsync(new SquidLifecycleRequest(SquidServiceAction.Stop), "lost", default)); throw new Exception("Lost control was allowed."); }
+        catch (InvalidOperationException) { }
+        try { Complete(client.OperationAsync(Guid.NewGuid(), default)); throw new Exception("Observer operation query was allowed."); }
+        catch (InvalidOperationException) { }
+        Check(!client.CanManage && handler.Calls == before, "Control lost during token acquisition must prevent dispatch.");
+        Complete(client.ReadAccountsAsync(default));
+        state.Role = DeviceRole.Controller;
+        handler.OnReply = () => state.Role = DeviceRole.Observer;
+        try { Complete(client.ValidateAsync(new SquidConfiguration(), default)); throw new Exception("Stale response was delivered."); }
+        catch (InvalidOperationException) { }
+        handler.OnReply = null;
+        state.Role = DeviceRole.Controller;
+        handler.Redirect = true;
+        try { Complete(client.ReadAccountsAsync(default)); throw new Exception("Redirect was accepted."); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Redirect) { }
+        Check(handler.Calls == before + 3, "Unexpected Squid replay.");
+        before = handler.Calls;
+        Console.WriteLine("PASS Squid observer reads, operation denial, pre-send and response control loss, redirect refusal.");
+        state.Login = state.Login! with { Id = Guid.NewGuid() };
         try { Complete(client.RunLifecycleAsync(new SquidLifecycleRequest(SquidServiceAction.Stop), "new-key", default)); throw new Exception("Stale login was allowed."); }
         catch (InvalidOperationException) { }
         Check(handler.Calls == before, "A stale application window must never mutate the newly selected host.");
@@ -831,10 +868,12 @@ internal static class SquidWorkspaceChecks
         private SquidAccountMutation? _pendingAccount;
         public List<SquidAccount> Accounts = [];
         public Task<SquidAccount[]> ReadAccountsAsync(CancellationToken ct) => Task.FromResult(Accounts.ToArray());
+        public Action? OnRead;
         public bool FailRead;
         public Task<SquidConfigurationSnapshot> ReadAsync(CancellationToken ct)
         {
             Reads++;
+            OnRead?.Invoke();
             if (FailRead) throw new HttpRequestException("Offline");
             return Task.FromResult(Snapshot);
         }
@@ -870,29 +909,22 @@ public class SquidCapabilityAuthFixture : EventAlertsAuthFixture
         method?.Name == "get_AssignedRole" ? DeviceRole.Controller : base.Invoke(method, args);
 }
 
-public class SquidSessionStub : DispatchProxy
-{
-    public SessionDto Login = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, default, Guid.NewGuid(), "test", DateTimeOffset.UtcNow);
-    protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
-    {
-        "get_CurrentSession" => Login,
-        "get_State" => AuthSessionState.Authenticated,
-        "get_EffectiveBaseUrl" => "https://squid.example/",
-        "GetAccessTokenAsync" => Task.FromResult<string?>("access"),
-        _ => throw new InvalidOperationException(method.Name)
-    };
-}
 internal sealed class SquidHttpStub : HttpMessageHandler
 {
     public int Calls;
+    public Action? OnReply;
+    public bool Redirect;
     public string? LastKey, LastBearer, LastPath, LastBody;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Calls++; LastKey = request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null;
         LastBearer = request.Headers.Authorization?.Parameter; LastPath = request.RequestUri!.AbsolutePath;
         LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+        OnReply?.Invoke();
+        if (Redirect) return new(HttpStatusCode.Redirect);
         object value = LastPath switch
         {
+            GatewayProxyRoutes.Accounts => Array.Empty<SquidAccount>(),
             GatewayProxyRoutes.Preview => new SquidConfigurationPreview(false, null, ["invalid"]),
             GatewayProxyRoutes.Validate => new SquidNativeValidation(false, "squid.configuration.parse_failed", "parse error"),
             GatewayProxyRoutes.Lifecycle => new ProxyOperationAcceptedDto(Guid.NewGuid()),

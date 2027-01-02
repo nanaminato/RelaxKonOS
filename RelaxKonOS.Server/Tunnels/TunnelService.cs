@@ -12,11 +12,11 @@ namespace RelaxKonOS.Server.Tunnels;
 /// The profile, definitions, protected secrets and audit use the same scoped context.</summary>
 public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, ITunnelAudit audit, ITunnelExecution execution) : ITunnelService
 {
-    public async Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string userId, bool includeCredentials, CancellationToken ct)
+    public async Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string userId, CancellationToken ct)
     {
         var profiles = await db.TunnelServerProfiles.AsNoTracking().Where(x => x.UserId == userId).OrderBy(x => x.Name).ToListAsync(ct);
         var result = new List<TunnelServerProfileDto>();
-        foreach (var profile in profiles) result.Add(await DescribeAsync(profile, includeCredentials, ct));
+        foreach (var profile in profiles) result.Add(await DescribeAsync(profile, false, ct));
         return result;
     }
 

@@ -11,7 +11,9 @@ enum class TunnelConnectionState(val wire: String) { SavedNotApplied("savedNotAp
 enum class TunnelRuntimeState(val wire: String) { NotInstalled("notInstalled"), Available("available"), Running("running"), Stopped("stopped"), ExternalInvalid("externalInvalid"), Unknown("unknown") }
 data class TunnelProfile(val id: String, val name: String, val host: String, val port: Int, val auth: TunnelAuth,
     val tokenConfigured: Boolean, val tls: TunnelTls, val runtimeMode: TunnelRuntimeMode, val externalPath: String?,
-    val revision: Long, val createdAtMillis: Long, val updatedAtMillis: Long, val token: String? = null)
+    val revision: Long, val createdAtMillis: Long, val updatedAtMillis: Long, val token: String? = null) {
+    override fun toString() = "TunnelProfile(id=$id, revision=$revision)"
+}
 data class TunnelDefinition(val id: String, val profileId: String, val name: String, val providerId: String, val protocol: TunnelProtocol,
     val localHost: String, val localPort: Int, val remotePort: Int?, val domain: String?, val enabled: Boolean,
     val encryption: Boolean, val compression: Boolean, val revision: Long, val createdAtMillis: Long, val updatedAtMillis: Long,
@@ -117,7 +119,10 @@ object TunnelWire {
     private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
     private fun JSONObject.port(key: String) = getInt(key).also { require(it in 1..65535) }
     private fun <T> records(payload: String, parse: (JSONObject) -> T) = JSONArray(payload).let { array -> List(array.length()) { parse(array.getJSONObject(it)) } }
-    fun profiles(payload: String) = records(payload, ::profile).also { require(it.map { item -> item.id }.distinct().size == it.size) }
+    fun profiles(payload: String) = records(payload) {
+        require(it.isNull("token"))
+        profile(it)
+    }.also { require(it.map { item -> item.id }.distinct().size == it.size) }
     fun profile(payload: String) = profile(JSONObject(payload))
     private fun profile(j: JSONObject) = with(j) { TunnelProfile(id("id"), getString("name"), getString("host"), port("port"),
         enum(getString("authKind"), TunnelAuth::wire), getBoolean("tokenConfigured"), enum(getString("tlsMode"), TunnelTls::wire),

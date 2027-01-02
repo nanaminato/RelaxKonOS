@@ -13,7 +13,10 @@ public enum TunnelRuntimeState { NotInstalled, Available, Running, Stopped, Exte
 public sealed record TunnelServerProfileDto(
     Guid Id, string Name, string Host, int Port, TunnelAuthKind AuthKind, bool TokenConfigured,
     TunnelTlsMode TlsMode, TunnelRuntimeMode RuntimeMode, string? ExternalExecutablePath,
-    long Revision, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? Token = null);
+    long Revision, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? Token = null)
+{
+    public override string ToString() => nameof(TunnelServerProfileDto);
+}
 
 /// <summary>Safe desired-state projection. It never contains generated TOML or credentials.</summary>
 public sealed record TunnelDefinitionDto(
@@ -40,11 +43,17 @@ public sealed record ManagedFrpsConfigurationDto(
     int? VhostHttpPort, int? VhostHttpsPort, bool ForceTls, bool TokenConfigured,
     bool DashboardEnabled, string DashboardAddress, int? DashboardPort, string? DashboardUser,
     bool DashboardPasswordConfigured, ManagedFrpsState State, [property: JsonRequired] long Revision, [property: JsonRequired] long? AppliedRevision, string ProblemCode = "", DateTimeOffset? StartedAt = null,
-    string? Token = null, string? DashboardPassword = null);
+    string? Token = null, string? DashboardPassword = null)
+{
+    public override string ToString() => nameof(ManagedFrpsConfigurationDto);
+}
 public sealed record UpdateManagedFrpsConfigurationRequest(
     bool Confirmed, string BindAddress, int BindPort, IReadOnlyList<TunnelPortRangeDto>? AllowPorts,
     int? VhostHttpPort, int? VhostHttpsPort, bool ForceTls, string? Token,
-    bool DashboardEnabled, string DashboardAddress, int? DashboardPort, string? DashboardUser, string? DashboardPassword, [property: JsonRequired] long ExpectedRevision);
+    bool DashboardEnabled, string DashboardAddress, int? DashboardPort, string? DashboardUser, string? DashboardPassword, [property: JsonRequired] long ExpectedRevision)
+{
+    public override string ToString() => nameof(UpdateManagedFrpsConfigurationRequest);
+}
 
 public sealed record UpsertTunnelServerProfileRequest(
     string Name, string Host, int Port, TunnelAuthKind AuthKind, TunnelTlsMode TlsMode,

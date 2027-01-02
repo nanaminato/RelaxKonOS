@@ -8,7 +8,9 @@ data class TunnelPortRange(val start: Int, val end: Int)
 data class ManagedFrps(val bindAddress: String, val bindPort: Int, val allowPorts: List<TunnelPortRange>, val httpPort: Int?, val httpsPort: Int?,
     val forceTls: Boolean, val tokenConfigured: Boolean, val dashboardEnabled: Boolean, val dashboardAddress: String, val dashboardPort: Int?,
     val dashboardUser: String?, val dashboardPasswordConfigured: Boolean, val state: ManagedFrpsState, val revision: Long,
-    val appliedRevision: Long?, val problemCode: String, val startedAtMillis: Long?, val token: String? = null, val dashboardPassword: String? = null)
+    val appliedRevision: Long?, val problemCode: String, val startedAtMillis: Long?, val token: String? = null, val dashboardPassword: String? = null) {
+    override fun toString() = "ManagedFrps(revision=$revision)"
+}
 data class ManagedFrpsEditing(val configuration: ManagedFrps, val token: CharArray?) {
     override fun toString() = "ManagedFrpsEditing(revision=${configuration.revision}, token=<redacted>)"
 }
@@ -33,6 +35,10 @@ object ManagedFrpsRoutes {
     const val AUDIT = "$ROOT/audit"
 }
 object ManagedFrpsWire {
+    fun overview(payload: String) = JSONObject(payload).let {
+        require(it.isNull("token") && it.isNull("dashboardPassword"))
+        configuration(it)
+    }
     fun configuration(payload: String) = configuration(JSONObject(payload))
     fun editing(payload: String) = JSONObject(payload).let { ManagedFrpsEditing(configuration(it), if (it.isNull("token")) null else it.getString("token").toCharArray()) }
     private fun configuration(j: JSONObject): ManagedFrps = with(j) {

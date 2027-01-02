@@ -16,6 +16,13 @@ class ManagedFrpsHttpTest {
         }; server.start()
         try { call("http://127.0.0.1:${server.address.port}", requests) } finally { server.stop(0) }
     }
+    @Test fun `frps save rejects replayed revision`() = runTest {
+        serve(FRPS_JSON) { url, requests ->
+            val request = ManagedFrpsRequest(true, "127.0.0.1", 7000, listOf(TunnelPortRange(6000, 6010)), null, null, true, null, false, "127.0.0.1", null, null, null, 3)
+            assertTrue(RelaxKonApi("test", "test").saveManagedFrps(url, "token", request) is ApiResult.Transport)
+            assertEquals(1, requests.size)
+        }
+    }
     @Test fun `frps save uses PUT main route with expected revision and no invented operation key`() = runTest {
         serve(FRPS_JSON) { url, requests ->
             val request = ManagedFrpsRequest(true, "127.0.0.1", 7000, listOf(TunnelPortRange(6000, 6010)), null, null, true, "new-token".toCharArray(), false, "127.0.0.1", null, null, null, 2)

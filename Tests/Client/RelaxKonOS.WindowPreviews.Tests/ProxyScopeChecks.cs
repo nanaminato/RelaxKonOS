@@ -51,6 +51,16 @@ internal static class ProxyScopeChecks
         await DeniedAsync(() => proxy.GetSubscriptionRemovalReceiptAsync(plan.PlanId));
         await DeniedAsync(() => proxy.EnableTunAsync(Guid.NewGuid()));
         permissions.Granted.Add(AppPermissions.ServerProxyManage);
+        var login = WorkspaceRecoveryChecks.Login();
+        var state = (WorkspaceLoginFixture)(object)login;
+        var handler = new UninstallHandler(plan, draft);
+        using var http = new HttpClient(new AuthenticatedHttpHandler(login) { InnerHandler = handler });
+        var bound = new ServerProxyCapability(id, permissions, new ExternalServerConnection(memory.Capture(login)),
+            () => new RemoteProxyRepository(http, login, null!), lifetime.Token);
+        state.OnToken = () => permissions.Revision++;
+        await DeniedAsync(() => bound.ReviewSubscriptionUninstallAsync(subscription));
+        if (handler.Count != 0) throw new InvalidOperationException("Revoked proxy action reached HTTP.");
+        Console.WriteLine("PASS Proxy Manager permission revision change during bearer acquisition blocked HTTP.");
         await proxy.GetSubscriptionContentAsync(subscription);
         await DeniedAsync(() => proxy.DisableTunAsync());
         permissions.Granted.Add(AppPermissions.ServerProxyTunManage);

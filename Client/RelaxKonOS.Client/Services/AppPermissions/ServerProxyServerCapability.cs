@@ -137,13 +137,18 @@ internal sealed class ServerProxyServerCapability(AppId appId, IAppPermissionMan
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         var token = linked.Token;
-        CheckAccess(elevatedPermission, token);
+        (long, long) Revisions() => (permissions.GetRevision(appId, CoreAppPermissions.ServerProxyServerRead),
+            elevatedPermission is not null ? permissions.GetRevision(appId, elevatedPermission) : 0);
+        var revisions = Revisions();
+        void Check()
+        {
+            CheckAccess(elevatedPermission, token);
+            if (revisions != Revisions()) throw new UnauthorizedAccessException();
+        }
+        Check();
         using var observation = connection.ObserveInvalidation(linked.Cancel);
         var client = _client.Value;
-        CheckAccess(elevatedPermission, token);
-        var result = await request(client, token);
-        CheckAccess(elevatedPermission, token);
-        return result;
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(Check, () => request(client, token));
     }
 
     private void CheckAccess(string? elevatedPermission, CancellationToken cancellationToken)

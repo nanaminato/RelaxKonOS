@@ -22,7 +22,7 @@ RelaxKonOS 保存隧道期望状态并管理 FRP 进程，网络流量由独立�
 
 ## 已实现的控制平面
 
-- `Shared/RelaxKonOS.Protocol/Tunnels` 负责 JSON 协议和路由常量。控制端可在 Profile 与 FRPS 配置中读取已保存的 Token 和 Dashboard 密码。观察端的 Profile 列表和 FRPS 状态只提供凭据是否已配置，不解密凭据。生成 TOML 和受保护密钥载荷不公开。
+- `Shared/RelaxKonOS.Protocol/Tunnels` 负责 JSON 协议和路由常量。所有会话的 Profile 列表和 FRPS 状态只提供凭据是否已配置，不解密凭据。控制端须经管理授权打开单个 Profile 或 FRPS 编辑器才能读取保存的凭据。生成 TOML 和受保护密钥载荷不公开。
 - Server 将 FRP 服务端配置文件和隧道期望状态按 JWT 主体范围持久化至 SQLite，并使用乐观修订检查和唯一远端端口约束。运行时/进程状态保持主机本地，不属于 Workspace 偏好。
 - Token 通过专用写入接口或 FRPS 配置更新保存，以 ASP.NET Core Data Protection 加密；返回凭据前复核当前会话的 TunnelsManage 权限，隧道接口禁止缓存响应。FRPS 编辑读取继续保留审计，日志和审计不记录凭据正文。
 - `TunnelsRead` 允许 Controller 和 Observer 会话读取安全状态；`TunnelsManage` 需要 Controller 会话。策略同时识别原始 JWT `role` 与框架映射的角色声明，且从不信任客户端 app id。配置文件、隧道和 Token 变更写入不含请求正文或 TOML 的脱敏审计记录。
@@ -35,7 +35,7 @@ RelaxKonOS 保存隧道期望状态并管理 FRP 进程，网络流量由独立�
 
 桌面隧道管理器作为官方可选应用包（relaxkonos.tunnels）交付，可从应用商店安装。启动要求当前 Server 提供 server.tunnels 能力。读取和管理权限分别授权，FRP 运行时仍在组件中心管理。
 
-Avalonia 隧道管理器是包含“概览、隧道、FRP 服务器、运行时”页面的单窗口工作区。桌面 SDK 在返回列表和 FRPS 状态前去掉 Token 与 Dashboard 密码，宿主控制权不授予只读应用凭据访问权。列表、日志和隧道定义编辑器使用不含 Token 的配置摘要。打开配置编辑器时单独读取当前配置。隧道客户端将请求绑定到创建请求时的登录会话，禁止自动跟随重定向。配置文件和隧道编辑器在独立窗口打开；每个服务器行可打开独立的自动刷新日志窗口，因此可同时查看多个服务器日志。它会为每个请求使用已认证会话的绝对 Server URL（从不依赖未设置的 `HttpClient.BaseAddress`），支持配置文件/隧道期望状态 CRUD 和显式外部运行时探测，profile 编辑器可显示和编辑已保存的 Token。运行时安装除了 Server 端确认检查外还需 UI 中明确确认。
+Avalonia 隧道管理器是包含“概览、隧道、FRP 服务器、运行时”页面的单窗口工作区。桌面传输层拒收含凭据的列表和 FRPS 状态，也拒收重复档案、重复定义和标识错配的编辑回执。保存时核对定义所属档案、新建修订 1 或更新后的下一修订。派发时复核工作区及授权，写请求遇到 401 不自动重发，隧道请求禁用正文诊断采集，详见[验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-credentials-1134)。桌面 SDK 对摘要继续脱敏，宿主控制权不授予只读应用凭据访问权。列表、日志和隧道定义编辑器使用不含 Token 的配置摘要。打开配置编辑器时单独读取当前配置。隧道客户端将请求绑定到创建请求时的登录会话，禁止自动跟随重定向。配置文件和隧道编辑器在独立窗口打开；每个服务器行可打开独立的自动刷新日志窗口，因此可同时查看多个服务器日志。它会为每个请求使用已认证会话的绝对 Server URL（从不依赖未设置的 `HttpClient.BaseAddress`），支持配置文件/隧道期望状态 CRUD 和显式外部运行时探测，profile 编辑器可显示和编辑已保存的 Token。运行时安装除了 Server 端确认检查外还需 UI 中明确确认。
 
 ## 运行时信任与发布操作
 
@@ -73,7 +73,7 @@ FRP 官方配置参考将 `frpc verify -c <config>` 作为此处使用的验证�
 
 frps 为宿主级资源，配置包含 bind 地址/端口、允许端口/范围、可选 HTTP/HTTPS vhost、强制 TLS、Token 和可选 Dashboard 地址/端口/账号/密码。配置保存要求 confirmed 和原 expectedRevision（首次 0），锁内 CAS 成功后推进保存 revision；冲突 409 并记录失败审计。
 
-配置文件直接要求当前 revision 字段，不解析旧格式。Token/dashboard 密码限制为有界单行值，由 Data Protection 保护；空白替换保留旧秘密。控制端 PUT 和 GET 返回保存的 Token 和 Dashboard 密码，编辑器直接显示。Controller 编辑 GET 继续记录读取审计。
+配置文件直接要求当前 revision 字段，不解析旧格式。Token/dashboard 密码限制为有界单行值，由 Data Protection 保护；空白替换保留旧秘密。控制端 PUT 和编辑器 GET 返回保存的 Token 和 Dashboard 密码，编辑器直接显示。Controller 编辑 GET 继续记录读取审计。
 
 DTO 同时返回保存 revision 和活跃进程的 appliedRevision；保存不重启，旧进程保持旧 appliedRevision。已运行的 Start 若版本不匹配不会隐式应用，要求显式 Stop/Start；成功 Stop 返回 Disconnected。各监听使用其实际绑定 IP 探测占用，包括独立 Dashboard 地址；失败返回稳定问题码。进程生命周期由系统服务管理器持有，只有确认服务停止后才清理运行时和管理记录；外部 FRP 程序仍以普通 Server 身份运行并随 Server 停止。
 

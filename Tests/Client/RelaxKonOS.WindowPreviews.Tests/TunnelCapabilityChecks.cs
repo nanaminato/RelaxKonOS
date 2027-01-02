@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Workspace;
 using System.Reflection;
 using System.Net;
 using System.Net.Http.Json;
@@ -734,12 +735,24 @@ internal static class TunnelCapabilityChecks
         public readonly Guid Id = Guid.NewGuid();
         public string Code => $"tpf-{Id:N}-{new string('a', 64)}";
         public bool Store, Refer;
+        public Action? AfterReview;
+        public object? ReadResponse;
         public int Calls;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
             var uri = request.RequestUri!;
+            if (!request.Options.TryGetValue(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture,
+                    out var skip) || !skip || request.Headers.Authorization?.Parameter != "fixture-token")
+                throw new Exception("Tunnel request lost authentication or diagnostic privacy.");
+            if (ReadResponse != null)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(ReadResponse, options: RelaxKonOsJsonOptions.Default) };
+            if (request.Method == HttpMethod.Put && uri.AbsolutePath.EndsWith("/secret", StringComparison.Ordinal))
+                return new(HttpStatusCode.Unauthorized);
+            if (request.Method == HttpMethod.Get && uri.AbsolutePath == TunnelApiRoutes.ReceiptForRemoval(Id))
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new TunnelRemovalReceipt(
+                    Guid.NewGuid(), TunnelRemovalReview.Profile, Id, 1), options: RelaxKonOsJsonOptions.Default) };
             if (request.Method != HttpMethod.Post || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
                 uri.OriginalString.Contains(Code) || request.Headers.ToString().Contains(Code))
                 throw new InvalidOperationException();
@@ -749,7 +762,9 @@ internal static class TunnelCapabilityChecks
             var json = RelaxKonOsJsonOptions.Default;
             switch (uri.AbsolutePath)
             {
+                case TunnelApiRoutes.ReviewRemoval:
                 case TunnelApiRoutes.ReviewUninstall:
+                    AfterReview?.Invoke();
                     response.Content = JsonContent.Create(new TunnelRemovalReview(Id, TunnelRemovalReview.Profile,
                         Id, Id, 1, DateTimeOffset.UtcNow.AddMinutes(1), "proof"), options: json);
                     break;
@@ -771,7 +786,7 @@ internal static class TunnelCapabilityChecks
     private static async Task CheckTransportAsync(IAuthSession session)
     {
         var handler = new UninstallTransport();
-        using var http = new HttpClient(handler);
+        using var http = new HttpClient(new AuthenticatedHttpHandler(session) { InnerHandler = handler });
         var client = new RemoteTunnelClient(http, session, null!);
         var target = new ReviewTunnelRemovalRequest(handler.Id, handler.Id, 1, TunnelRemovalReview.Profile);
         var review = await client.ReviewUninstallAsync(target);
@@ -786,6 +801,66 @@ internal static class TunnelCapabilityChecks
         handler.Refer = true;
         await RejectAsync<InvalidDataException>(() => client.AuthorizeUninstallAsync(apply));
         await RejectAsync<InvalidDataException>(() => client.RevokeUninstallAsync(handler.Code));
+        handler.Refer = false;
+        var state = (WorkspaceLoginFixture)(object)session;
+        var overview = new TunnelServerProfileDto(handler.Id, "fixture", "example.test", 7000,
+            TunnelAuthKind.Token, true, default, default, null, 1, default, default);
+        state.Role = DeviceRole.Observer;
+        handler.ReadResponse = new[] { overview };
+        if ((await client.ListProfilesAsync()).Single() != overview) throw new InvalidDataException();
+        handler.ReadResponse = new[] { overview with { Token = "private" } };
+        await RejectAsync<InvalidDataException>(() => client.ListProfilesAsync());
+        handler.ReadResponse = new[] { overview, overview };
+        await RejectAsync<InvalidDataException>(() => client.ListProfilesAsync());
+        handler.ReadResponse = new ManagedFrpsConfigurationDto("127.0.0.1", 7000, [], null, null, false,
+            true, true, "127.0.0.1", 7500, "fixture", true, default, 1, null, DashboardPassword: "private");
+        await RejectAsync<InvalidDataException>(() => client.GetManagedFrpsAsync());
+        state.Role = DeviceRole.Controller;
+        handler.ReadResponse = overview;
+        await RejectAsync<InvalidDataException>(() => client.GetProfileAsync(Guid.NewGuid()));
+        var update = new UpsertTunnelServerProfileRequest("fixture", "example.test", 7000, default, default, default, null, 1);
+        await RejectAsync<InvalidDataException>(() => client.UpdateProfileAsync(handler.Id, update));
+        handler.ReadResponse = overview with { Revision = 2 };
+        await RejectAsync<InvalidDataException>(() => client.UpdateProfileAsync(Guid.NewGuid(), update));
+        await client.UpdateProfileAsync(handler.Id, update);
+        await RejectAsync<InvalidDataException>(() => client.CreateProfileAsync(update with { ExpectedRevision = null }));
+        var definition = new TunnelDefinitionDto(Guid.NewGuid(), handler.Id, "web", "frp", TunnelProtocol.Tcp,
+            "127.0.0.1", 80, 8080, null, true, true, false, 1, default, default);
+        handler.ReadResponse = new[] { definition, definition };
+        await RejectAsync<InvalidDataException>(() => client.ListAsync());
+        handler.ReadResponse = definition;
+        var draft = new UpsertTunnelDefinitionRequest(handler.Id, "web", TunnelProtocol.Tcp,
+            "127.0.0.1", 80, 8080, null, true, true, false);
+        await client.CreateTunnelAsync(draft);
+        await RejectAsync<InvalidDataException>(() => client.CreateTunnelAsync(draft with { ServerProfileId = Guid.NewGuid() }));
+        handler.ReadResponse = null;
+        Console.WriteLine("PASS Tunnel profile save ID and revision, definition duplicates and parent binding.");
+        Console.WriteLine("PASS Tunnel observer summary, unexpected secrets, duplicate profiles and foreign editor reply.");
+        var before = handler.Calls;
+        state.Role = DeviceRole.Observer;
+        await RejectAsync<InvalidOperationException>(() => client.GetProfileAsync(handler.Id));
+        await RejectAsync<InvalidOperationException>(() => client.GetManagedFrpsForEditingAsync());
+        await RejectAsync<InvalidOperationException>(() => client.GetRemovalReceiptAsync(handler.Id));
+        await RejectAsync<InvalidOperationException>(() => client.ReviewUninstallAsync(target));
+        state.Role = DeviceRole.Controller;
+        state.OnToken = () => state.Role = DeviceRole.Observer;
+        await RejectAsync<InvalidOperationException>(() => client.RevokeUninstallAsync(handler.Code));
+        state.Role = DeviceRole.Controller;
+        if (handler.Calls != before) throw new Exception("Stale tunnel management call reached HTTP.");
+        await RejectAsync<TunnelRequestException>(() => client.SetProfileTokenAsync(handler.Id, new("fixture", 1)));
+        if (handler.Calls != before + 1) throw new Exception("Tunnel token update replayed on 401.");
+        await RejectAsync<TunnelRequestException>(() => client.GetRemovalReceiptAsync(handler.Id));
+        var app = new AppId("relaxkonos.tunnels");
+        var permissions = new CertificateCapabilityChecks.Permission(app.Value);
+        permissions.Granted.UnionWith([AppPermissions.ServerTunnelsRead, AppPermissions.ServerTunnelsManage]);
+        var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "tunnel-transport.json"));
+        var sdk = new ServerTunnelsCapability(app, permissions, new ExternalServerConnection(memory.Capture(session)), client, default);
+        state.OnToken = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewUninstallAsync(target));
+        handler.AfterReview = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.RemoveRecordAsync(target, target.DataId));
+        if (handler.Calls != before + 3) throw new Exception("A revoked removal reached apply.");
+        Console.WriteLine("PASS Tunnel editor and receipt observer denial, bearer-time control loss, secret 401 once, wrong receipt, grant revoked before apply.");
         Console.WriteLine("PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only");
     }
 
@@ -793,7 +868,7 @@ internal static class TunnelCapabilityChecks
     {
         var id = new AppId("relaxkonos.tunnels");
         var permissions = new CertificateCapabilityChecks.Permission(id.Value);
-        var session = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var session = WorkspaceRecoveryChecks.Login();
         await CheckTransportAsync(session);
         var auth = (EventAlertsAuthFixture)(object)session;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "tunnel-sdk-memory.json"));
@@ -824,6 +899,10 @@ internal static class TunnelCapabilityChecks
         if (calls.EditorReads != 0) throw new InvalidOperationException("Tunnel edit data reached a read-only application.");
 
         permissions.Granted.Add(AppPermissions.ServerTunnelsManage);
+        var workspace = (WorkspaceLoginFixture)(object)session;
+        workspace.Role = DeviceRole.Observer;
+        await RejectAsync<UnauthorizedAccessException>(() => tunnels.GetProfileAsync(profile));
+        workspace.Role = DeviceRole.Controller;
         await tunnels.GetProfileAsync(profile);
         if (calls.EditorReads != 1) throw new InvalidOperationException("Tunnel edit data was not delegated.");
 

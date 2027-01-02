@@ -29,6 +29,18 @@ class TunnelHttpTest {
             assertEquals("/api/v1.0/tunnels/profiles/$TUNNEL_PROFILE_ID", requests.single()[1])
         }
     }
+    @Test fun `profile detail and save require matching identity and next revision`() = runTest {
+        serve(200, TUNNEL_PROFILE_JSON) { url, requests ->
+            val api = RelaxKonApi("test", "test")
+            val other = "27f5a44e-5526-410d-a6f8-abc012345678"
+            val request = TunnelProfileRequest("edge", "frps.test", 7000, TunnelAuth.Token, TunnelTls.Force, TunnelRuntimeMode.Managed, null, 2)
+            assertTrue(api.tunnelProfile(url, "token", other) is ApiResult.Transport)
+            assertTrue(api.saveTunnelProfile(url, "token", other, request) is ApiResult.Transport)
+            assertTrue(api.saveTunnelProfile(url, "token", TUNNEL_PROFILE_ID, request.copy(expectedRevision = 3)) is ApiResult.Transport)
+            assertTrue(api.saveTunnelProfile(url, "token", null, request.copy(expectedRevision = null)) is ApiResult.Transport)
+            assertEquals(4, requests.size)
+        }
+    }
     @Test fun `profile update sends PUT current revision and no invented idempotency key`() = runTest {
         serve(200, TUNNEL_PROFILE_JSON) { url, requests ->
             val request = TunnelProfileRequest("edge", "frps.test", 7000, TunnelAuth.Token, TunnelTls.Force, TunnelRuntimeMode.Managed, null, 2)

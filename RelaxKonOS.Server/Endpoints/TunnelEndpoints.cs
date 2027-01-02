@@ -52,12 +52,12 @@ public static class TunnelEndpoints
                 or ManagedFrpsConfigurationDto { Token: not null } or ManagedFrpsConfigurationDto { DashboardPassword: not null }
                 || value is IEnumerable<TunnelServerProfileDto> profiles && profiles.Any(p => p.Token is not null))
             {
-                if (!await CanReadSecretsAsync(http) || !access.Matches()) return Results.Forbid();
+                if (policy != "TunnelsManage" || !await CanReadSecretsAsync(http) || !access.Matches()) return Results.Forbid();
             }
             return result;
         });
         group.MapGet(TunnelApiRoutes.ProfilesPattern, async (HttpContext http, ITunnelService service, CancellationToken ct) =>
-            await service.ListProfilesAsync(UserId(http.User), await CanReadSecretsAsync(http), ct)).RequireAuthorization("TunnelsRead");
+            await service.ListProfilesAsync(UserId(http.User), ct)).RequireAuthorization("TunnelsRead");
         group.MapGet(TunnelApiRoutes.ProfilePattern, async (Guid profileId, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
             await service.GetProfileAsync(profileId, UserId(user), ct) is { } value ? Results.Ok(value) : Results.NotFound()).RequireAuthorization("TunnelsManage");
         group.MapPost(TunnelApiRoutes.ProfilesPattern, async (UpsertTunnelServerProfileRequest request, HttpContext http, ITunnelService service, CancellationToken ct) =>
@@ -91,8 +91,7 @@ public static class TunnelEndpoints
         group.MapPost(TunnelApiRoutes.StopProfilePattern, (Guid profileId, HttpContext http, ITunnelProvider provider, ITunnelService service,
             IHostElevationSessionStore grants, CancellationToken ct) => ProfileLifecycleAsync(profileId, http, service, grants,
                 authorize => provider.StopAsync(profileId, UserId(http.User), authorize, ct), Access(http).CurrentAsync, ct)).RequireAuthorization("TunnelsManage");
-        group.MapGet(TunnelApiRoutes.ManagedFrpsPattern, async (HttpContext http, IManagedFrpsService frps, CancellationToken ct) =>
-            await frps.GetAsync(await CanReadSecretsAsync(http), ct)).RequireAuthorization("TunnelsRead");
+        group.MapGet(TunnelApiRoutes.ManagedFrpsPattern, (IManagedFrpsService frps, CancellationToken ct) => frps.GetAsync(ct)).RequireAuthorization("TunnelsRead");
         group.MapGet(TunnelApiRoutes.ManagedFrpsEditorPattern, (ClaimsPrincipal user, IManagedFrpsService frps, CancellationToken ct) => frps.GetForEditingAsync(UserId(user), ct)).RequireAuthorization("TunnelsManage");
         group.MapPut(TunnelApiRoutes.ManagedFrpsPattern, async (UpdateManagedFrpsConfigurationRequest request, HttpContext http, IManagedFrpsService frps, CancellationToken ct) =>
         {

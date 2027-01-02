@@ -1,0 +1,357 @@
+proxy-workspace-1133
+Windows desktop and isolated Linux. Selected assertions, not an installed host. Local log SHA256 below.
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -c Release -p:RunAnalyzers=false -v quiet
+Run Release RelaxKonOS.WindowPreviews.Tests.exe with --<case>-only. Cases guardian-capability, guardian-reconnect, current-nginx, file-share-dialog, squid, proxy, git-capability, browser-capability, deployments.
+Build Release packages via dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.<name> --configuration Release --output artifacts/1133/<id>.roapp
+Companion SHA256 file, --official-roapp-only <absolute package> for Squid, ProxyServer, ProxyManager, ProcessGuardian. Installed into test directories with controlled providers.
+After adding idle SignalR assertion to GuardianReconnectChecks, rebuilt test runner and reran both Guardian cases. Runner hash below is final.
+Debug build Tests/Client/RelaxKonOS.Installation.Tests --no-restore -p:RunAnalyzers=false, run --installation-receipts-only.
+Debug build Tests/ProxyServer --no-restore -p:RunAnalyzers=false. Windows dotnet RelaxKonOS.ProxyServer.Tests.dll artifacts/1081-bin/sing-box.exe, then --queue-recovery-only. Debug Server.Tests build from 1132 with --squid-only.
+Linux same selections with /native/sing-box. docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <bin/Debug/net10.0>:/test:ro -v <artifacts/1081-bin>:/native:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/<dll> <arg>
+Native binary hashes verified against inbound-1081. Helper and site identities simulated. Process recovery native-pending expected Failed, domain-committed expected Succeeded.
+
+SHA256
+bbc2ac3623ac87ad6cc386a069a762e0e441c730a5dcfcf19f078a1496164eea  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+1fd097717431aaae16d10c3b72fd4f2e6da5f212e9bce8ded54a82faa3416ab2  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+2f644b08a58c16cc53989120be86b585b2627b019ac6b2735f357b58c2bb9b25  Client/RelaxKonOS.Client/Apps/Squid/RemoteSquidClient.cs
+39d23cfc1abbb6278b4499e76fe566a9b7dd22209540ee652f262df1efd9bb6e  Client/RelaxKonOS.Client/Apps/ProxyServer/RemoteProxyServerClient.cs
+ab4d3ee7917689d910a0cf320abaac3d906dd6d32941e431a68c8c35683e3d26  Client/RelaxKonOS.Client/Apps/Proxy/RemoteProxyRepository.cs
+e9f6ca20b059e185aecb1c7604069f286a32efc8fb2f6072c616d35b3ea15b0a  Applications/RelaxKonOS.App.ProcessGuardian/GuardianLogWindowViewModel.cs
+45c472e11f5e7f226ae354e6a2930cfa4c06202e6a5e2cc94baf96ee02d4d9d1  Client/RelaxKonOS.Client/Services/AppPermissions/ServerApplicationDeploymentsCapability.cs
+f7d4da13f6138cb963c13e1b98722d0a491b55e3d9e5350e28cb8b7f2ef98a32  Client/RelaxKonOS.Client/Services/AppPermissions/ServerFileServicesCapability.cs
+1135ad763ce921dcfe2c25801ede4c282474ca21be4d6eb0af99b891d97215f6  Client/RelaxKonOS.Client/Services/AppPermissions/ServerGitCapability.cs
+d71907ae2726564161c0e2b3fe5cf179f8c7478836073e90cf496cff6aa0ddb2  Client/RelaxKonOS.Client/Services/AppPermissions/ServerGuardianCapability.cs
+a4ca31b954b2415ef2ae85e9ce60c33d8aa85194b5200d93a584f4000607c252  Client/RelaxKonOS.Client/Services/AppPermissions/ServerProxyCapability.cs
+bee99be7e8b78d017c10684dce5a702b2b5eb681f93260d66ddc45d3df01ba60  Client/RelaxKonOS.Client/Services/AppPermissions/ServerProxyServerCapability.cs
+834ea685837aa3c358ff7317fdc16848fd9399f3bd41e2e29a521c01626c8948  Client/RelaxKonOS.Client/Services/AppPermissions/ServerSquidCapability.cs
+6391b8f4040420f746e7851a7aecd3e7280df56343a765d25f89ecc4fac4dac3  Client/RelaxKonOS.Client/Services/AppPermissions/ServerWebServersCapability.cs
+58551e93144cc65d589304263cb5e30e62feb29bbf376f80cc205349a925d253  Tests/Client/RelaxKonOS.Installation.Tests/ComponentCenterHostAcceptance.cs
+151fdb0aa128468091293503a360e141e41e95cab1934b24c7e1820a18f553ef  Tests/Client/RelaxKonOS.WindowPreviews.Tests/SquidWorkspaceChecks.cs
+733408a7e0e4bcd9592643b33f3cd36e90501f31a2c78a2696525428285483e4  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyServerTransportChecks.cs
+512f6407943416100932b6c00b9f06aa8cfbb503be79af051c91d9c45cf43e98  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyScopeChecks.cs
+5b7f0ce21e15c80bb322b5d9b449e2abb79f2b1c5195704cb10f50751c7db980  Tests/Client/RelaxKonOS.WindowPreviews.Tests/NativeTransportChecks.cs
+a3c41a40009a8617f38610dd409d52bf8062d86b9986021f5881fcd8a3f26f1a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/GitCapabilityChecks.cs
+ab2f37623d022bccd7a1780176d2e286954e2cc40fa76cabc8b7316b7b04811f  Tests/Client/RelaxKonOS.WindowPreviews.Tests/GuardianCapabilityChecks.cs
+655b21cd180e69e14e64dde0ec912d483d4b5c24f5d5b7651dc597d453d59032  Tests/Client/RelaxKonOS.WindowPreviews.Tests/GuardianReconnectChecks.cs
+7b0fdc0498e69f2cbf1d7415f5fc08a65165b2f724781653b00a31e1d6328713  Tests/Client/RelaxKonOS.WindowPreviews.Tests/OfficialRoappChecks.cs
+ed83d2f4209f1b3d2d6d87cd49948847db992687f3ec97a73199ae55f289d0c5  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+18a3f2878f489fa3061b4da479e8515031cd58dcfaf4942654bb273e3efef1fb  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+ad8ea1715e01ac48186f725a17ece1d03685380eec1fdea74dd3642dd24ab3ce  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+24284b45accb0f3300c3e10052ba1d373f6f4c12fc7fbae404fd181d52f8ceef  Tests/ProxyServer/bin/Debug/net10.0/RelaxKonOS.ProxyServer.Tests.dll
+5c19bb3f8c12d4e85b3d47fe63123a7624b314b58dd7a8e32f51004f1c4d2faf  artifacts/1081-bin/sing-box.exe
+768d31fa7f68debc067bb4626539498a1e8751d36a7b99e1a54bee6a23815f93  artifacts/1081-bin/sing-box
+140e2621035334bab599b37fd295c23740d46f852f8625eaaf2c3a782470d594  artifacts/1133/relaxkonos.processguardian.roapp
+b9eb939a57dbb5ee1b0d009b78643580a62528298aead8348633f2baf92dab88  artifacts/1133/relaxkonos.proxy-server.roapp
+3f9f58ea83bc621fce0d5b3693d861fb18be914cc3e794d1302f550b11e9f446  artifacts/1133/relaxkonos.proxy.roapp
+6cf09284efcbc1103bb1685f14ac3f2365ab13feefb6c318122814374ae9af67  artifacts/1133/relaxkonos.squid.roapp
+bba0c9e17bf2dece0d6837213ab5a3eda80f6b11577d94ad6240d8879456983c  artifacts/1133-desktop-browser-capability.log
+3eaa8cb7490188d62f0809fe789422e3719cb7aa13cd7269a15cb7feda40cff6  artifacts/1133-desktop-current-nginx.log
+7945a24578c578b274e8d1452d831b6b33d4ce8c088f1f74bb58459b50882eb7  artifacts/1133-desktop-deployments.log
+ca1e372eda33ff21bc55d7ba2aed8743f8e890dd7d053c90723a9f3e7250c1d8  artifacts/1133-desktop-file-share-dialog.log
+af5f2f3a59eb68355f41e75c22893343196d7905875ae5292aede40895a2d15b  artifacts/1133-desktop-git-capability.log
+2d4d84dcb1b6d0cb2aabeb4fe859d42d0321de0c02429fd1ae4879ca82dd33ab  artifacts/1133-desktop-guardian-capability.log
+115899d6279b97bd2b12d35a6707d6492d13d8405d0e887e9f1f8a74db6a2cfd  artifacts/1133-desktop-guardian-reconnect.log
+1034966fe27afd5e2260532f829f9c63f38956d222c3fc458302ad9dcf1bc15d  artifacts/1133-desktop-proxy.log
+aeb68715d60bf9bad9128cadabc41cd9fd93f94149a0798f62d360b5581806cf  artifacts/1133-desktop-squid.log
+9b6614e15ad326195b2a748e571ba8406a6287ca1ec2db03457f06a799858f99  artifacts/1133-inbound-build.log
+0b3985e0a3b74af3b20d54a7eec31a44b869f4635f1958035d1b4e6fde5756b6  artifacts/1133-installation-build.log
+44dabeb5d8846e4ee1dcf4ded0228172659f4f866e0954c7302095fc727c960b  artifacts/1133-installation-receipts.log
+bb949a28593e91b061a28d831608f6154e1fc997a3fcfb464eaadbedc1fb7933  artifacts/1133-linux-inbound.log
+c33ea611df6889ea555557355e1e77b131329a20fd57eae6ed7555bf77d20e8f  artifacts/1133-linux-queue.log
+ee11a134dbed68c922d549f66b28b0bc2c75fc46f6b6e6daa9a9681bb7d1b950  artifacts/1133-linux-squid.log
+836bc6d5f82a05f804f9edc1cb7879b2d501439f0967f109ec6a5d05a5558983  artifacts/1133-live-ProcessGuardian.log
+ef9b04ecbf869e4f8b98812377050290183e7250d0672c7f78e8d019373fa50a  artifacts/1133-live-ProxyManager.log
+c7f1d6ce0137219748e58edcc92310b85d5f2e1c7a4b91b09271ee2f6f6ce4df  artifacts/1133-live-ProxyServer.log
+8132dbe93e3fc26164c14c06b2dfc0a5c376eae5f5dbb4b29293543e3912d15a  artifacts/1133-live-Squid.log
+0db5eb5e6d264221000840358a2bc667d2a8ba7f177acaf04f09ab0cf70204b9  artifacts/1133-pack-ProcessGuardian.log
+4a1926e540d4ecf56eb0bf6fb2fa3fcf6dbf635cf24e7271667e9b12549358f8  artifacts/1133-pack-ProxyManager.log
+e056f756753297c2569480c597f63f683e52a6196a9c3506f0bdac49e67099ae  artifacts/1133-pack-ProxyServer.log
+4e1930641f3250ad0895c7e89f4e21b6160439bbc447a0c61f57aac0a0adece7  artifacts/1133-pack-Squid.log
+5fb7f2c8714b6ba3eb4e8c33a8bfd4007d3e27049c9fae70ea06f50b774b03f1  artifacts/1133-reconnect-build.log
+283302df5c3c2ef355690f38e06ee3873aae1dc70cd0a22b8b80f560bf76dc33  artifacts/1133-release-build.log
+3fbdecea895743f3e943076ee627615dddd519bc3fcebeaf1384a59b1e8a9db7  artifacts/1133-win-inbound.log
+9e494af78430d54e456c09da7343d94f5c45136a7fd6ea37a67f75d0605ab6e0  artifacts/1133-win-queue.log
+ee11a134dbed68c922d549f66b28b0bc2c75fc46f6b6e6daa9a9681bb7d1b950  artifacts/1133-win-squid.log
+
+1133-desktop-browser-capability.log 2027-01-02T09:20:07.727381+08:00
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+PASS Browser, Guardian and subscription restores, restart and close sent once. Reads and keyed refresh retried.
+PASS Guardian and proxy observer reads, privileged reads blocked, changed device, role and endpoint rejected.
+
+1133-desktop-current-nginx.log 2027-01-02T09:19:51.838895+08:00
+PASS SMB and Nginx block dispatch after a grant change during token acquisition.
+PASS observer collection GET and SMB reads, management denials, missing inventory and stale status.
+PASS SMB and Nginx unkeyed writes sent once after 401. Credential capture disabled.
+PASS: Confirmed runtime uninstall dispatches through Component Center.
+PASS Nginx desktop HTTPS controller, review drift, original receipt, missing receipt and grant revocation.
+PASS Nginx desktop cancellation, selection changed in flight and session invalidation.
+
+1133-desktop-deployments.log 2027-01-02T09:20:25.533315+08:00
+PASS deployment management reads, restore and revocations blocked for observer. Stale 404 discarded.
+PASS early 401 consumed zero archive bytes. Neither revoke replayed. Restore retained key and bytes.
+PASS control lost during first source read. No archive chunk transmitted.
+PASS deployment aggregate, operation, diagnostic and cancel reply targets.
+PASS deployment SDK rejects same-application foreign actions and accepts the requested stop.
+PASS deployment token refresh rejects replacement session, device and endpoint, cancellation detaches the waiter.
+PASS deployment SDK blocked an expired archive reader without progress callbacks.
+PASS deployment loopback reconnect, foreign withdrawal ignored, matching withdrawal stops delivery and final fetch.
+
+1133-desktop-file-share-dialog.log 2027-01-02T09:19:54.134522+08:00
+PASS: An incomplete draft stays open and focuses the missing path.
+PASS: New permission receives focus and scrolls into view.
+PASS: Invalid SID returns focus to the offending permission.
+PASS: Only Samba applies new password rules.
+PASS: The prompt returns only confirmed input and clears the field.
+SMB share dialog checks passed.
+
+1133-desktop-git-capability.log 2027-01-02T09:20:06.976020+08:00
+PASS Git grant changed before credential dispatch.
+PASS Git observer resolution, controller grant and token-time control loss.
+PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation
+PASS Git build history by ID, running or changed target refused and lost receipt recovered without a second apply
+PASS Git uninstall picker, category, scope, cancel, partial issue and revocation outcomes.
+PASS Git SDK discards a result after grant revision changes.
+PASS Git SDK cancels an in-flight read even when the same connection returns before delivery.
+Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.
+Git sign-in, permission navigation and session-bound retry passed in three languages.
+PASS Git credential request suppressed diagnostic body and was sent once on 401.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.
+
+1133-desktop-guardian-capability.log 2027-01-02T09:21:59.974251+08:00
+Guardian application workspace and editor checks passed.
+PASS Guardian administrator approval dismissed after switching away and back.
+PASS Guardian workspace and log windows closed and late picker result discarded after account switch.
+Guardian host interaction access checks passed.
+PASS Guardian rejects a backup completed across an app grant revision.
+PASS Guardian withdrew an idle log stream after grant revision changed without a push.
+PASS Guardian account switch discarded a late restore receipt and server switch cancelled backup and log streaming.
+PASS Guardian rejects mixed domains and nonzero watermarks before confirmation.
+Guardian SDK permission and lifetime checks passed.
+
+1133-desktop-guardian-reconnect.log 2027-01-02T09:21:57.604497+08:00
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+PASS Guardian ignored unrelated workload snapshots and denial, late reply did not replace a push.
+PASS Guardian switch during token acquisition stopped the old stream before token completion.
+PASS idle SignalR detached and paused Guardian logs cleared on local grant revision without a server push.
+PASS Guardian revoked open SignalR connection cleared paused logs.
+PASS Guardian kept paused logs on HTTP 503.
+PASS Guardian cleared paused logs on HTTP 401 negotiation denial, automatic=False.
+PASS Guardian kept paused logs on HTTP 503.
+PASS Guardian cleared paused logs on HTTP 403 negotiation denial, automatic=False.
+PASS Guardian cleared paused logs on HTTP 401 negotiation denial, automatic=True.
+PASS Guardian cleared paused logs on HTTP 403 negotiation denial, automatic=True.
+
+1133-desktop-proxy.log 2027-01-02T09:20:05.638575+08:00
+light: accent on its own selection tint is 3.45:1, which is why selected navigation text uses TextPrimary.
+dark: accent on its own selection tint is 4.24:1, which is why selected navigation text uses TextPrimary.
+PASS proxy uninstall selection, permission loss, malformed batch, hidden codes, detach and revocation.
+PASS proxy uninstall picker zh-CN-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker zh-CN-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall typed HTTP reviews, exact confirmations and both revocations.
+PASS Proxy Manager permission revision change during bearer acquisition blocked HTTP.
+Proxy SDK read, management, TUN, operation scope, and session cancellation passed.
+PASS inbound credential HTTPS routing, cancellation, late selection, hidden grant and revoke.
+PASS principal HTTPS routing, account binding, cancellation, selection loss and revoke.
+PASS subscription HTTPS routing, credential binding, cancellation, selection loss and revoke.
+PASS draft HTTPS routing, configuration revision binding, cancellation, selection loss and revoke.
+PASS desktop retirement checks cancellation, drift, revoked access and lost response recovery without resubmission.
+PASS desktop stage six empty ledger handoff checks plan binding, cancellation, drift, access loss and close revocation.
+PASS Proxy Server control lost at token acquisition, observer export and receipt, stale service blocked.
+Proxy Server typed routes, idempotency, and endpoint binding passed.
+Proxy Server rejected a redirect, a foreign export response and a replaced login endpoint.
+PASS Proxy Server revision change during client initialization invalidates original grant.
+Proxy Server SDK read, management, export, and session scope passed.
+Proxy Server workspace and shared labels resolved in all three languages.
+PASS: credential owner isolation, expiry and grant validation.
+PASS: editor cancellation, discard, reverted edits, stale records and late confirmation.
+
+1133-desktop-squid.log 2027-01-02T09:19:56.338177+08:00
+PASS Squid listener preview, explicit validation and draft invalidation.
+PASS Squid native workspace localization, ordered rows, recovery gaps and scope retirement.
+PASS Squid observer reads, operation denial, pre-send and response control loss, redirect refusal.
+Squid workspace permissions, draft preservation, replacement confirmation, idempotent recovery, lifecycle and layout checks passed.
+PASS Squid desktop preview authorization, stale approvals, receipt mismatch and late revocation.
+PASS Squid desktop scoped reads, mixed instance rejection, partial evidence and supersession.
+PASS Squid discarded the response after a grant revision change.
+PASS Squid grant changed during token acquisition blocked dispatch and allowed a fresh request.
+Squid SDK grants, operation scope, and session lifetime checks passed.
+
+1133-inbound-build.log 2027-01-02T09:14:34.020841+08:00
+    2 个警告
+    0 个错误
+
+1133-installation-build.log 2027-01-02T09:21:43.972286+08:00
+    20 个警告
+    0 个错误
+
+1133-installation-receipts.log 2027-01-02T09:21:47.071963+08:00
+PASS poll cannot publish a different operation ID
+PASS older poll cannot reopen a cancelled task
+PASS login change during upload discards returned reference
+PASS old window cannot upload to replacement session
+PASS fresh login receives its own staging reference
+
+1133-linux-inbound.log 2027-01-02T09:15:54.074064+08:00
+PASS orphaned inbound handoff and expiry files require recovery on read, scheduling and write.
+PASS unused principal handoff retains sibling, credential with matching ID and subscription.
+PASS disabled inbound draft and owned key, stale key, references, revisions and sibling isolation.
+PASS inbound credential handoff: references, stale approval, tampering, late cancellation, isolated encrypted commit and replay.
+PASS empty inbound retirement preserves operation and issuance receipts, rejects stale, missing and foreign state and reactivates safely.
+PASS terminal publication outcomes survive retirement and reactivation without new receipts, loss or substitution.
+PASS expiry admission alone blocks retirement, terminal executor history survives recovery and reactivation.
+PASS offline retirement intent recovered after restart, refused mismatched prepared seal before deletion.
+PASS retired inbound recovery from all five interruption points and replacement refusal before any deletion.
+PASS inbound list and export denial, workspace rollback, session replacement and token-free single-issue replay.
+PASS protected inbound subscription head refused without a token or receipt.
+PASS activation rejects expired, missing and mismatched protected publications
+PASS credential and subscription expiry during status, export, rollback and durable admission
+PASS foreign key ring refused without replacing the authorization head or ledger
+PASS foreign or missing installation identity refused a complete prior snapshot with its original keys
+PASS revoked subscription exact deletion, duplicate and active refusal, issue replay denied and sibling retained
+Native server and client configuration passed: VlessTls
+Native server and client configuration passed: VlessWebSocket
++0000 2027-01-02 01:15:21 ERROR network: missing default interface
++0000 2027-01-02 01:15:22 ERROR [2857434780 111ms] inbound/trojan[56ca495fccfd45d4a357a799171dd838]: process connection from 127.0.0.1:35908: EOF
+Native sing-box loopback listener presented the configured TLS certificate and exited after cleanup.
+Native server and client configuration passed: Trojan
+Native server and client configuration passed: Hysteria2
+Native sing-box server and client configuration checks passed.
+PASS concurrent Core and worker stores re-read the ledger and publish exactly once
+PASS expiry handoff, stale state rejection, pending guard and lost Helper response recovered by peer without replay
+PASS cancelled operation commit released its unpublished key without changing protected business state.
+PASS runtime file retention and deletion both preserve inbound records, revision, expiry history and original operation replay.
+Proxy expiry boundary: lazy construction, failed-pass release, fresh retry, successful release, weak-reference collection and cancellation disposal passed.
+PASS inbound denied before reservation, at protected head and operation commit. Accepted task retained after response denial.
+PASS inbound reauthorization recovered one operation and late denial withheld its receipt.
+PASS PROXY HTTP RECEIPT DRAIN: operation=55ddfad9-cbc5-44f6-9f22-b06ad10087fb
+Proxy Server queue boundary: production HTTP acceptance, no request management graph, receipt replay, async cleanup and host drain passed.
+PASS inbound native-pending recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: native-pending; original operation 65a2cc3d-781c-4c2b-817d-f1557d67e36d; Failed
+PASS inbound domain-committed recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: domain-committed; original operation 84be158b-6cd9-4695-bdf4-be9b116ec0b9; Succeeded
+Proxy server configuration, principals, credentials, subscriptions, encryption, publication, rollback, expiry, export and idempotency checks passed.
+
+1133-linux-queue.log 2027-01-02T09:15:59.333197+08:00
+PASS inbound native-pending recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: native-pending; original operation 695c03af-22f3-43cb-bc6c-1c6bdfff6ab7; Failed
+PASS inbound domain-committed recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: domain-committed; original operation ec2becb9-281e-4b82-af10-5e57c123d2db; Succeeded
+
+1133-linux-squid.log 2027-01-02T09:16:02.483961+08:00
+PASS Squid host reconciliation validates both configurations in running and stopped states.
+PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).
+PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.
+PASS Squid fixed observation request, private IPC shape and malformed responses.
+PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.
+PASS Squid service entry, package default, process conflicts and observation continuity.
+PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.
+PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.
+PASS Squid isolated validator command, package ownership, failure states and post-parse drift.
+PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.
+PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.
+PASS Squid native graph order, byte ranges, identity, revision, gaps, limits and cancellation.
+PASS Squid Kestrel anonymous 401, status and full apply 404, denied lifecycle receipt and single execution.
+PASS Squid old status retired, maintenance recovery retained, account and lifecycle admission refused, accepted account replayed once.
+Squid gateway configuration, injection, ACL ordering, wire and Helper boundary checks passed.
+
+1133-live-ProcessGuardian.log 2027-01-02T09:21:35.136245+08:00
+Installed relaxkonos.processguardian invalidated on logout.
+relaxkonos.processguardian: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1133-live-ProxyManager.log 2027-01-02T09:21:13.760862+08:00
+relaxkonos.proxy: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1133-live-ProxyServer.log 2027-01-02T09:20:51.126969+08:00
+relaxkonos.proxy-server: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1133-live-Squid.log 2027-01-02T09:20:28.029499+08:00
+relaxkonos.squid: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1133-pack-ProcessGuardian.log 2027-01-02T09:21:28.025125+08:00
+relaxkonos.processguardian.roapp
+
+1133-pack-ProxyManager.log 2027-01-02T09:21:05.427500+08:00
+relaxkonos.proxy.roapp
+
+1133-pack-ProxyServer.log 2027-01-02T09:20:42.314920+08:00
+relaxkonos.proxy-server.roapp
+
+1133-pack-Squid.log 2027-01-02T09:20:19.520100+08:00
+relaxkonos.squid.roapp
+
+1133-reconnect-build.log 2027-01-02T09:21:54.879048+08:00
+    127 个警告
+    0 个错误
+
+1133-release-build.log 2027-01-02T09:19:43.990724+08:00
+    90 个警告
+    0 个错误
+
+1133-win-inbound.log 2027-01-02T09:15:18.652899+08:00
+PASS orphaned inbound handoff and expiry files require recovery on read, scheduling and write.
+PASS unused principal handoff retains sibling, credential with matching ID and subscription.
+PASS disabled inbound draft and owned key, stale key, references, revisions and sibling isolation.
+PASS inbound credential handoff: references, stale approval, tampering, late cancellation, isolated encrypted commit and replay.
+PASS empty inbound retirement preserves operation and issuance receipts, rejects stale, missing and foreign state and reactivates safely.
+PASS terminal publication outcomes survive retirement and reactivation without new receipts, loss or substitution.
+PASS expiry admission alone blocks retirement, terminal executor history survives recovery and reactivation.
+PASS offline retirement intent recovered after restart, refused mismatched prepared seal before deletion.
+PASS retired inbound recovery from all five interruption points and replacement refusal before any deletion.
+PASS inbound list and export denial, workspace rollback, session replacement and token-free single-issue replay.
+PASS protected inbound subscription head refused without a token or receipt.
+PASS activation rejects expired, missing and mismatched protected publications
+PASS credential and subscription expiry during status, export, rollback and durable admission
+PASS foreign key ring refused without replacing the authorization head or ledger
+PASS foreign or missing installation identity refused a complete prior snapshot with its original keys
+PASS revoked subscription exact deletion, duplicate and active refusal, issue replay denied and sibling retained
+Native server and client configuration passed: VlessTls
+Native server and client configuration passed: VlessWebSocket
+Native sing-box loopback listener presented the configured TLS certificate and exited after cleanup.
+Native server and client configuration passed: Trojan
+Native server and client configuration passed: Hysteria2
+Native sing-box server and client configuration checks passed.
+PASS concurrent Core and worker stores re-read the ledger and publish exactly once
+PASS expiry handoff, stale state rejection, pending guard and lost Helper response recovered by peer without replay
+PASS cancelled operation commit released its unpublished key without changing protected business state.
+PASS runtime file retention and deletion both preserve inbound records, revision, expiry history and original operation replay.
+Proxy expiry boundary: lazy construction, failed-pass release, fresh retry, successful release, weak-reference collection and cancellation disposal passed.
+PASS inbound denied before reservation, at protected head and operation commit. Accepted task retained after response denial.
+PASS inbound reauthorization recovered one operation and late denial withheld its receipt.
+PASS PROXY HTTP RECEIPT DRAIN: operation=a00ea3ce-b993-40bd-bb98-6dcc397f56a1
+Proxy Server queue boundary: production HTTP acceptance, no request management graph, receipt replay, async cleanup and host drain passed.
+PASS inbound native-pending recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: native-pending; original operation 87d2193b-751d-4ec2-a7d2-f05739a77960; Failed
+PASS inbound domain-committed recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: domain-committed; original operation c503c82b-08b4-49ef-9194-fdd5ee896fe7; Succeeded
+Proxy server configuration, principals, credentials, subscriptions, encryption, publication, rollback, expiry, export and idempotency checks passed.
+
+1133-win-queue.log 2027-01-02T09:15:57.007036+08:00
+PASS inbound native-pending recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: native-pending; original operation 2ea1aa44-7c81-4b37-ab86-b60b0dbbbb28; Failed
+PASS inbound domain-committed recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: domain-committed; original operation 913b4602-6622-4c10-8a32-5d52ec4b3017; Succeeded
+
+1133-win-squid.log 2027-01-02T09:16:01.114374+08:00
+PASS Squid host reconciliation validates both configurations in running and stopped states.
+PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).
+PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.
+PASS Squid fixed observation request, private IPC shape and malformed responses.
+PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.
+PASS Squid service entry, package default, process conflicts and observation continuity.
+PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.
+PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.
+PASS Squid isolated validator command, package ownership, failure states and post-parse drift.
+PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.
+PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.
+PASS Squid native graph order, byte ranges, identity, revision, gaps, limits and cancellation.
+PASS Squid Kestrel anonymous 401, status and full apply 404, denied lifecycle receipt and single execution.
+PASS Squid old status retired, maintenance recovery retained, account and lifecycle admission refused, accepted account replayed once.
+Squid gateway configuration, injection, ACL ordering, wire and Helper boundary checks passed.

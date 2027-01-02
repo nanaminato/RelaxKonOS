@@ -21,8 +21,10 @@ internal static class ProxyServerTransportChecks
 {
     public static async Task RunAsync()
     {
-        var session = DispatchProxy.Create<IAuthSession, ProxyServerTransportAuthFixture>();
-        var auth = (ProxyServerTransportAuthFixture)(object)session;
+        var session = WorkspaceRecoveryChecks.Login();
+        var auth = (WorkspaceLoginFixture)(object)session;
+        auth.AccessToken = "fixture-access";
+        auth.Address = "https://fixture.invalid/";
         using var handler = new Handler();
         using var http = new HttpClient(handler);
         var client = new RemoteProxyServerClient(http, session);
@@ -50,7 +52,16 @@ internal static class ProxyServerTransportChecks
             throw new InvalidOperationException("Typed Proxy Server operations must preserve verb, route, and idempotency keys.");
 
         await RejectAsync<ArgumentOutOfRangeException>(() => client.RunLifecycleAsync(ProxyServerAction.Install, "install", default));
-        auth.Endpoint = "https://replacement.invalid/";
+        auth.OnToken = () => auth.Role = DeviceRole.Observer;
+        await RejectAsync<InvalidOperationException>(() => client.DeletePrincipalAsync(id, new(true, new string('A', 64)), "lost", default));
+        await RejectAsync<InvalidOperationException>(() => client.ExportFormatsAsync(id, default));
+        await RejectAsync<InvalidOperationException>(() => client.ReadRetirementReceiptAsync("uplan-" + Guid.NewGuid().ToString("N"), default));
+        auth.Role = DeviceRole.Controller;
+        auth.ServiceId += "/other";
+        await RejectAsync<InvalidOperationException>(() => client.StatusAsync(default));
+        Console.WriteLine("PASS Proxy Server control lost at token acquisition, observer export and receipt, stale service blocked.");
+        auth.ServiceId = "http://fixture.invalid";
+        auth.Address = "https://replacement.invalid/";
         await RejectAsync<InvalidOperationException>(() => client.DeletePrincipalAsync(id, new(true, new string('A', 64)), "delete", default));
         if (handler.Requests.Count != 6)
             throw new InvalidOperationException("An unsupported action or replaced endpoint reached the transport.");
@@ -74,13 +85,15 @@ internal static class ProxyServerTransportChecks
         var transport = DispatchProxy.Create<IServerProxyServer, ProxyServerScopeTransport>();
         using var lifetime = new CancellationTokenSource();
         var scoped = new ServerProxyServerCapability(id, permissions, new ExternalServerConnection(memory.Capture(session)),
-            () => transport, lifetime.Token);
+            () => { permissions.Revision++; return transport; }, lifetime.Token);
         var credential = Guid.NewGuid();
 
         permissions.Granted.Add(AppPermissions.ServerProxyRead);
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReadAsync(default));
         permissions.Granted.Add(AppPermissions.ServerProxyServerRead);
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.ReadAsync(default));
         await scoped.ReadAsync(default);
+        Console.WriteLine("PASS Proxy Server revision change during client initialization invalidates original grant.");
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ApplyAsync("key", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ExportAsync(credential, "uri", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewRetirementAsync(default));
@@ -309,7 +322,7 @@ internal static class ProxyServerTransportChecks
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 
-    private sealed class ExportHandler(ProxyServerTransportAuthFixture auth) : HttpMessageHandler
+    private sealed class ExportHandler(WorkspaceLoginFixture auth) : HttpMessageHandler
     {
         private int calls;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -322,7 +335,7 @@ internal static class ProxyServerTransportChecks
             };
             if (calls == 1) response.Headers.Location = new Uri("https://other.invalid/export");
             if (calls == 2) response.RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://other.invalid/export");
-            if (calls == 3) auth.Endpoint = "https://other.invalid/";
+            if (calls == 3) auth.Address = "https://other.invalid/";
             return Task.FromResult(response);
         }
     }
@@ -792,23 +805,6 @@ internal static class ProxyServerTransportChecks
             };
         }
     }
-}
-
-public class ProxyServerTransportAuthFixture : DispatchProxy
-{
-    private readonly SessionDto _login = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-        DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, default, Guid.NewGuid(), "test", DateTimeOffset.UtcNow);
-
-    public string Endpoint { get; set; } = "https://fixture.invalid/";
-
-    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
-    {
-        "get_CurrentSession" => _login,
-        "get_State" => AuthSessionState.Authenticated,
-        "get_EffectiveBaseUrl" => Endpoint,
-        "GetAccessTokenAsync" => Task.FromResult("fixture-access"),
-        _ => throw new NotSupportedException(method?.Name),
-    };
 }
 
 public class ProxyServerScopeAuthFixture : EventAlertsAuthFixture

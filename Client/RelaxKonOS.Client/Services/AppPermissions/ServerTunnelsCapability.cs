@@ -96,12 +96,14 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         var token = linked.Token;
+        var revision = Revision(manage);
         CheckAccess(manage, token);
         using var observation = connection.ObserveInvalidation(linked.Cancel);
-        token.ThrowIfCancellationRequested();
-        var result = await operation(token);
-        CheckAccess(manage, token);
-        return result;
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(() =>
+        {
+            CheckAccess(manage, token);
+            if (revision != Revision(manage)) throw new UnauthorizedAccessException();
+        }, () => operation(token));
     }
 
     private Task InvokeAsync(Func<CancellationToken, Task> operation, bool manage, CancellationToken cancellationToken) =>
@@ -111,13 +113,17 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
             return true;
         }, manage, cancellationToken);
 
+    private (long, long) Revision(bool manage) =>
+        (permissions.GetRevision(appId, CoreAppPermissions.ServerTunnelsRead),
+            manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerTunnelsManage) : 0);
+
     private void CheckAccess(bool manage, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!connection.IsCurrent)
             throw new InvalidOperationException("The application's tunnel connection has changed.");
         if (!permissions.IsGranted(appId, CoreAppPermissions.ServerTunnelsRead)
-            || manage && !permissions.IsGranted(appId, CoreAppPermissions.ServerTunnelsManage))
+            || manage && (!connection.IsController || !permissions.IsGranted(appId, CoreAppPermissions.ServerTunnelsManage)))
             throw new UnauthorizedAccessException();
     }
 }

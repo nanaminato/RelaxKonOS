@@ -60,7 +60,7 @@ public sealed partial class DockerProxyStatusViewModel(IServerDockerResources re
         catch (Exception exception)
         {
             _status = null;
-            _loadError = exception.Message;
+            _loadError = text.Error(exception);
         }
         finally
         {
