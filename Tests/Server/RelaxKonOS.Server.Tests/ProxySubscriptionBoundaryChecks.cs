@@ -11,10 +11,10 @@ internal static class ProxySubscriptionBoundaryChecks
         foreach (var kind in Enum.GetValues<ProxySubscriptionOperation>())
         {
             await using var f = new Fixture();
-            var id = Guid.NewGuid();
+            var id = kind == ProxySubscriptionOperation.RefreshAll ? Guid.Empty : Guid.NewGuid();
             using var request = new CancellationTokenSource();
             Check(f.State.Created == 0, "The root provider does not construct the subscription execution graph");
-            f.Operation = (await f.EnqueueAsync("once", kind, id, "actor", request.Token)).OperationId;
+            f.Operation = (await f.EnqueueAsync("once", kind, id, request.Token)).OperationId;
             request.Cancel();
             await f.State.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Check(f.State.Created == 1 && f.State.Disposed == 0 && !f.State.Token.CanBeCanceled
@@ -23,7 +23,13 @@ internal static class ProxySubscriptionBoundaryChecks
             for (var i = 0; i < 10 && f.Acceptance!.IsAlive; i++)
             { await Task.Delay(20); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
             Check(!f.Acceptance!.IsAlive, "In-flight subscription work does not retain the request acceptance object");
-            var replay = await f.EnqueueAsync("once", kind, id, "actor", default);
+            if (kind != ProxySubscriptionOperation.RefreshAll)
+            {
+                try { await f.EnqueueAsync("once", kind, Guid.NewGuid(), default); throw new Exception("Target changed on replay."); }
+                catch (ProxyOperationValidationException error) when (error.ProblemCode == ProxyProblemCodes.IdempotencyConflict) { }
+                Check(f.State.Created == 1, "Reusing a key for another subscription is refused: " + kind);
+            }
+            var replay = await f.EnqueueAsync("once", kind, id, default);
             Check(replay.OperationId == f.Operation && f.State.Created == 1, "Idempotent replay neither constructs nor executes another scope");
             f.State.Release.TrySetResult();
             await f.State.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -31,7 +37,7 @@ internal static class ProxySubscriptionBoundaryChecks
             Check(!stop.IsCompleted && (await f.Store.GetAsync(f.Operation, default))!.State == ProxyOperationState.Running
                 && File.ReadAllText(f.Audit).Contains("succeeded", StringComparison.Ordinal),
                 "Audit completes but terminal success and shutdown wait for asynchronous service disposal");
-            try { await f.EnqueueAsync("late", kind, id, "actor", default); throw new Exception("Stopping store admitted work"); }
+            try { await f.EnqueueAsync("late", kind, id, default); throw new Exception("Stopping store admitted work"); }
             catch (ProxyOperationValidationException) { }
             f.State.ReleaseDisposal.TrySetResult();
             await stop.WaitAsync(TimeSpan.FromSeconds(5));
@@ -45,7 +51,7 @@ internal static class ProxySubscriptionBoundaryChecks
         {
             await using var f = new Fixture(); f.State.Failure = failure;
             if (failure == "audit") Directory.CreateDirectory(f.Audit);
-            var accepted = await f.EnqueueAsync("fail", ProxySubscriptionOperation.Refresh, Guid.NewGuid(), "actor", default);
+            var accepted = await f.EnqueueAsync("fail", ProxySubscriptionOperation.Refresh, Guid.NewGuid(), default);
             f.State.Release.TrySetResult(); f.State.ReleaseDisposal.TrySetResult();
             try { await f.Store.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5)); }
             catch (ProxyOperationCleanupException) when (failure == "dispose") { }
@@ -54,7 +60,7 @@ internal static class ProxySubscriptionBoundaryChecks
                 "Failure is terminal only after scope cleanup and never silently succeeds: " + failure);
             if (failure == "dispose")
             {
-                try { await f.EnqueueAsync("after-cleanup-failure", ProxySubscriptionOperation.RefreshAll, Guid.Empty, "actor", default); throw new Exception("Failed cleanup owner accepted more work"); }
+                try { await f.EnqueueAsync("after-cleanup-failure", ProxySubscriptionOperation.RefreshAll, Guid.Empty, default); throw new Exception("Failed cleanup owner accepted more work"); }
                 catch (ProxyOperationValidationException) { Check((await f.Store.InspectResponsibilitiesAsync(default)).Count != 0, "Failed cleanup retains the scope and blocks new execution rather than retrying partial disposal"); }
             }
             if (failure is "domain" or "exception")
@@ -64,12 +70,12 @@ internal static class ProxySubscriptionBoundaryChecks
         {
             using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
             try { await f.Store.StopAsync(cancelled.Token); } catch (OperationCanceledException) { }
-            try { await f.EnqueueAsync("after-expired-stop", ProxySubscriptionOperation.RefreshAll, Guid.Empty, "actor", default); throw new Exception("Expired shutdown budget left admission open"); }
+            try { await f.EnqueueAsync("after-expired-stop", ProxySubscriptionOperation.RefreshAll, Guid.Empty, default); throw new Exception("Expired shutdown budget left admission open"); }
             catch (ProxyOperationValidationException) { Check(f.State.Created == 0, "Even an already-cancelled shutdown wait closes new admission without constructing work"); }
         }
         await using (var f = new Fixture())
         {
-            var accepted = await f.EnqueueAsync("timeout", ProxySubscriptionOperation.Activate, Guid.NewGuid(), "actor", default);
+            var accepted = await f.EnqueueAsync("timeout", ProxySubscriptionOperation.Activate, Guid.NewGuid(), default);
             await f.State.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using var timeout = new CancellationTokenSource();
             var stop = f.Store.StopAsync(timeout.Token); timeout.Cancel();
@@ -90,7 +96,7 @@ internal static class ProxySubscriptionBoundaryChecks
         await using (var f = new Fixture())
         {
             f.State.Failure = "dispose";
-            var accepted = await f.EnqueueAsync("persist", ProxySubscriptionOperation.RefreshAll, Guid.Empty, "actor", default);
+            var accepted = await f.EnqueueAsync("persist", ProxySubscriptionOperation.RefreshAll, Guid.Empty, default);
             await f.State.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Directory.CreateDirectory(Path.Combine(f.Paths.GetStateDirectory(), "proxy-operations.json.new"));
             f.State.Release.TrySetResult(); f.State.ReleaseDisposal.TrySetResult();
@@ -99,7 +105,7 @@ internal static class ProxySubscriptionBoundaryChecks
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             Check(f.State.Disposed == 1 && f.State.Reference!.IsAlive,
                 "Combined disposal and terminal persistence failures retain the unresolved business scope");
-            try { await f.EnqueueAsync("after-loss", ProxySubscriptionOperation.RefreshAll, Guid.Empty, "actor", default); throw new Exception("Unconfirmed owner accepted more work"); }
+            try { await f.EnqueueAsync("after-loss", ProxySubscriptionOperation.RefreshAll, Guid.Empty, default); throw new Exception("Unconfirmed owner accepted more work"); }
             catch (ProxyOperationValidationException) { count++; }
             var reopened = new ProxyOperationStore(f.Paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases());
             var ledger = Path.Combine(f.Paths.GetStateDirectory(), "proxy-operations.json");
@@ -129,11 +135,21 @@ internal static class ProxySubscriptionBoundaryChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("boundary").AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, Authentication>("boundary", _ => { });
-        builder.Services.AddAuthorization(options => options.AddPolicy("ProxyManage", policy => policy.RequireAuthenticatedUser()));
+        var denyOn = 0;
+        builder.Services.AddAuthorization(options =>
+        {
+            options.AddPolicy("ProxyManage", policy => policy.RequireAuthenticatedUser().RequireRole("manager")
+                .RequireAssertion(_ => denyOn == 0 || --denyOn > 0));
+            options.AddPolicy("ProxyDangerous", policy => policy.RequireRole("manager")
+                .RequireAssertion(_ => denyOn == 0 || --denyOn > 0));
+            options.AddPolicy("ProxyRead", policy => policy.RequireAuthenticatedUser()
+                .RequireAssertion(_ => denyOn == 0 || --denyOn > 0));
+        });
         builder.Services.AddSingleton<IProxyPlatformPaths>(new TestProxyPaths(root));
         builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>(); builder.Services.AddSingleton<ProxyOperationStore>(); builder.Services.AddSingleton<ProxyAuditStore>();
         builder.Services.AddSingleton<RelaxKonOS.Server.Residency.IResidentModuleWorkLeaseSource, TestResidentBackgroundLeases>();
         builder.Services.AddScoped<ProxySubscriptionOperations>();
+        builder.Services.AddScoped<ProxyLifecycleOperations>();
         builder.Services.AddHostedService(services => services.GetRequiredService<ProxyOperationStore>());
         builder.Services.AddScoped<IProxySubscriptionService>(_ => throw new NotSupportedException());
         builder.Services.AddScoped<IProxySubscriptionActions>(_ => new Subscription(state));
@@ -141,6 +157,9 @@ internal static class ProxySubscriptionBoundaryChecks
         Microsoft.AspNetCore.Builder.AuthAppBuilderExtensions.UseAuthentication(app);
         Microsoft.AspNetCore.Builder.AuthorizationAppBuilderExtensions.UseAuthorization(app);
         RelaxKonOS.Server.Endpoints.ProxyEndpoints.MapSubscriptionOperationEndpoints(app);
+        RelaxKonOS.Server.Endpoints.ProxyEndpoints.MapProxyOperationReadEndpoint(app);
+        RelaxKonOS.Server.Endpoints.ProxyEndpoints.MapProxyLifecycleEndpoint(app);
+        RelaxKonOS.Server.Endpoints.ProxyEndpoints.MapTunQueueEndpoints(app);
         try
         {
             await app.StartAsync();
@@ -150,24 +169,69 @@ internal static class ProxySubscriptionBoundaryChecks
             using var denied = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
             check(denied.StatusCode == HttpStatusCode.Unauthorized && state.Created == 0,
                 "The production subscription route rejects unauthenticated requests without constructing a service");
-            client.DefaultRequestHeaders.Add("X-Boundary-Actor", "http-actor");
+            var actor = Guid.NewGuid().ToString("D");
+            client.DefaultRequestHeaders.Add("X-Boundary-Actor", actor);
             using var missing = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
             check(missing.StatusCode == HttpStatusCode.BadRequest && state.Created == 0,
                 "Missing idempotency key is rejected before allocating a business scope");
             client.DefaultRequestHeaders.Add("Idempotency-Key", "http-once");
+            var ledger = Path.Combine(new TestProxyPaths(root).GetStateDirectory(), ProxyOperationStore.LedgerFileName);
+            foreach (var path in new[] { ProxyApiRoutes.Lifecycle.Replace("{action}", "start"),
+                ProxyApiRoutes.TunEnable, ProxyApiRoutes.TunDisable, ProxyApiRoutes.TunEmergencyDisable })
+            {
+                denyOn = 2;
+                using var body = path == ProxyApiRoutes.TunEnable
+                    ? System.Net.Http.Json.JsonContent.Create(new ProxyTunRequest(Guid.NewGuid())) : null;
+                using var blocked = await client.PostAsync(path, body);
+                check(blocked.StatusCode == HttpStatusCode.Forbidden && !File.Exists(ledger + ".new") &&
+                    (!File.Exists(ledger) || !File.ReadAllText(ledger).Contains("http-once")),
+                    "Revocation before queue commit refused " + path);
+            }
+            denyOn = 2;
+            using var revoked = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
+            check(revoked.StatusCode == HttpStatusCode.Forbidden && !File.Exists(ledger + ".new") &&
+                (!File.Exists(ledger) || !File.ReadAllText(ledger).Contains("http-once")) && state.Created == 0,
+                "Loss of control at durable admission leaves no subscription work or staged record");
+            denyOn = 3;
+            using var hidden = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
+            check(hidden.StatusCode == HttpStatusCode.Forbidden && hidden.Headers.Location == null &&
+                (await hidden.Content.ReadAsByteArrayAsync()).Length == 0, "Late loss of control withholds the accepted operation ID");
+            await state.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var changed = await client.PostAsync($"{ProxyApiRoutes.Subscriptions}/{Guid.NewGuid():D}/activate", null);
+            check(changed.StatusCode == HttpStatusCode.Conflict, "Batch key cannot authorize activation");
+            client.DefaultRequestHeaders.Add("X-Boundary-Workspace", Guid.NewGuid().ToString());
+            using var moved = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
+            client.DefaultRequestHeaders.Remove("X-Boundary-Workspace");
+            client.DefaultRequestHeaders.Remove("X-Boundary-Actor");
+            client.DefaultRequestHeaders.Add("X-Boundary-Actor", Guid.NewGuid().ToString());
+            using var foreign = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
+            client.DefaultRequestHeaders.Remove("X-Boundary-Actor");
+            client.DefaultRequestHeaders.Add("X-Boundary-Actor", actor);
+            check(moved.StatusCode == HttpStatusCode.Conflict && foreign.StatusCode == HttpStatusCode.Conflict &&
+                moved.Headers.Location == null && foreign.Headers.Location == null, "Another workspace or actor cannot replay the receipt");
             using var accepted = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
             check(accepted.StatusCode == HttpStatusCode.Accepted, "The production route retains HTTP 202 acceptance");
             await state.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using var replay = await client.PostAsync(ProxyApiRoutes.SubscriptionsRefresh, null);
-            check(replay.StatusCode == HttpStatusCode.Accepted && state.Created == 1,
+            check(replay.StatusCode == HttpStatusCode.Accepted && accepted.Headers.Location != null &&
+                replay.Headers.Location == accepted.Headers.Location && replay.Headers.CacheControl?.NoStore == true && state.Created == 1,
                 "A completed HTTP request and its replay leave exactly one independent task scope");
+            client.DefaultRequestHeaders.Add("X-Observer", "yes");
+            using var read = await client.GetAsync(accepted.Headers.Location);
+            check(read.StatusCode == HttpStatusCode.OK && read.Headers.CacheControl?.NoStore == true &&
+                (await read.Content.ReadAsStringAsync()).Contains("subscription.refresh_all"),
+                "A current read-only observer can poll the accepted host operation on a new device");
+            denyOn = 3;
+            using var withdrawn = await client.GetAsync(accepted.Headers.Location);
+            check(withdrawn.StatusCode == HttpStatusCode.Forbidden &&
+                (await withdrawn.Content.ReadAsByteArrayAsync()).Length == 0, "Read revocation after ledger lookup withheld the operation");
             var stop = app.StopAsync();
             state.Release.TrySetResult();
             await state.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(5));
             check(!stop.IsCompleted, "The actual host waits for subscription asynchronous cleanup on shutdown");
             state.ReleaseDisposal.TrySetResult(); await stop.WaitAsync(TimeSpan.FromSeconds(5));
             var audit = File.ReadAllText(Path.Combine(new TestProxyPaths(root).GetStateDirectory(), "proxy-audit.jsonl"));
-            check(audit.Contains("http-actor", StringComparison.Ordinal) && audit.Contains("subscription.refresh_all", StringComparison.Ordinal),
+            check(audit.Contains(actor, StringComparison.Ordinal) && audit.Contains("subscription.refresh_all", StringComparison.Ordinal),
                 "The background audit retains the actor value after the HTTP context ends");
         }
         finally
@@ -185,7 +249,11 @@ internal static class ProxySubscriptionBoundaryChecks
         {
             var actor = Request.Headers["X-Boundary-Actor"].ToString();
             if (actor.Length == 0) return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.NoResult());
-            var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, actor)], Scheme.Name));
+            var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, actor),
+                new Claim(ClaimTypes.Role, Request.Headers.ContainsKey("X-Observer") ? "observer" : "manager"),
+                new Claim("sid", Guid.NewGuid().ToString()), new Claim("device_id", Guid.NewGuid().ToString()),
+                new Claim("workspace_id", Request.Headers["X-Boundary-Workspace"].FirstOrDefault() ??
+                    "00000000-0000-0000-0000-000000000001")], Scheme.Name));
             return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.Success(new(principal, Scheme.Name)));
         }
     }
@@ -208,12 +276,13 @@ internal static class ProxySubscriptionBoundaryChecks
             services.AddScoped<IProxySubscriptionActions>(_ => new Subscription(State));
             Provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         }
-        public async Task<ProxyOperationDto> EnqueueAsync(string key, ProxySubscriptionOperation kind, Guid id, string actor, CancellationToken ct)
+        private readonly Guid _actor = Guid.NewGuid(), _workspace = Guid.NewGuid();
+        public async Task<ProxyOperationDto> EnqueueAsync(string key, ProxySubscriptionOperation kind, Guid id, CancellationToken ct)
         {
             await using var scope = Provider.CreateAsyncScope();
             var queue = scope.ServiceProvider.GetRequiredService<ProxySubscriptionOperations>();
             Acceptance = new(queue);
-            return await queue.EnqueueAsync(key, kind, id, actor, ct);
+            return await queue.EnqueueAsync(key, kind, id, _actor, _workspace, static () => Task.FromResult(true), ct);
         }
         public async ValueTask DisposeAsync()
         {

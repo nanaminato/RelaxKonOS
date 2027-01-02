@@ -7,7 +7,7 @@ public interface IMihomoApplicationConfigurationPublisher
 {
     Task<MihomoPublicationResult> PublishUnderGateAsync(Guid operationId, long expectedPublicationRevision,
         RuntimeConfigurationPlan plan, MihomoPublishedRuntime candidate, CancellationToken ct,
-        MihomoSettingsPublication? settings = null, MihomoProfilePublication? profile = null);
+        MihomoSettingsPublication? settings = null, MihomoProfilePublication? profile = null, Func<Task>? requireCurrent = null);
 }
 
 /// <summary>Recovery of a previously accepted configuration publication under its original identity.</summary>

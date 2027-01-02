@@ -15,8 +15,48 @@ internal static class ManagedFrpsChecks
         using var server = new ManagedFrpsService(environment, protection, runtime, container.GetRequiredService<IServiceScopeFactory>(), windows);
         var request = new UpdateManagedFrpsConfigurationRequest(true, "127.0.0.1", 7000, [new(6000, 6010)], null, null, true,
             "saved-token", true, "127.0.0.1", 7500, "admin", "saved-dashboard-password", 0);
-        var saved = await server.UpdateAsync(request, "actor", default);
+        var saved = await server.UpdateAsync(request, "actor", () => Task.FromResult(true), default);
         TestAssert.Assert(saved.Token == request.Token && saved.DashboardPassword == request.DashboardPassword, "Save omitted configured credentials.");
+        var directory = Path.Combine(root, "data", "runtimes", "frp", "frps");
+        var before = await File.ReadAllBytesAsync(Path.Combine(directory, "config.json"));
+        try
+        {
+            await server.UpdateAsync(request with { ExpectedRevision = 1, Token = "denied" }, "actor", () => Task.FromResult(false), default);
+            throw new InvalidOperationException("Revoked FRPS configuration committed.");
+        }
+        catch (TunnelAccessDeniedException) { }
+        var after = await File.ReadAllBytesAsync(Path.Combine(directory, "config.json"));
+        TestAssert.Assert(before.SequenceEqual(after) &&
+            !Directory.EnumerateFiles(directory, "*.tmp").Any(), "Denied FRPS publication changed the file or leaked staging.");
+        Console.WriteLine("PASS FRPS revoked publication retained encrypted bytes and removed staging.");
+        using (var unavailable = new ManagedFrpsService(environment, new EphemeralDataProtectionProvider(),
+            runtime, container.GetRequiredService<IServiceScopeFactory>(), windows))
+        {
+            var redacted = await unavailable.GetAsync(false, default);
+            TestAssert.Assert(redacted.TokenConfigured && redacted.DashboardPasswordConfigured && redacted.Token == null &&
+                redacted.DashboardPassword == null, "Observer needed the unavailable key.");
+            foreach (var action in new Func<Task>[]
+            {
+                () => unavailable.GetForEditingAsync("actor", default),
+                () => unavailable.UpdateAsync(request with { ExpectedRevision = 1, Token = null }, "actor", () => Task.FromResult(true), default),
+                () => unavailable.UpdateAsync(request with { ExpectedRevision = 1, DashboardPassword = null }, "actor", () => Task.FromResult(true), default)
+            })
+            {
+                try { await action(); throw new Exception("Unreadable FRPS secret accepted."); }
+                catch (SecretValidationException ex) when (ex.ProblemCode == "tunnel.secret_unavailable") { }
+            }
+        }
+        var unchanged = await File.ReadAllBytesAsync(Path.Combine(directory, "config.json"));
+        TestAssert.Assert(before.SequenceEqual(unchanged), "Failed FRPS key recovery modified protected data.");
+        using (var restored = new ManagedFrpsService(environment,
+            DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "values-keys"))),
+            runtime, container.GetRequiredService<IServiceScopeFactory>(), windows))
+        {
+            var recovered = await restored.GetForEditingAsync("actor", default);
+            TestAssert.Assert(recovered.Token == saved.Token && recovered.DashboardPassword == saved.DashboardPassword &&
+                recovered.Revision == 1, "Reopening FRPS with original key failed.");
+        }
+        Console.WriteLine("PASS FRPS wrong key refused both partial edits, retained bytes and recovered credentials with original key ring.");
         var observer = await server.GetAsync(false, default);
         TestAssert.Assert(observer.Token is null && observer.DashboardPassword is null &&
             observer.TokenConfigured && observer.DashboardPasswordConfigured, "Observer received FRPS credentials or lost status.");
@@ -24,8 +64,14 @@ internal static class ManagedFrpsChecks
         var editing = await server.GetForEditingAsync("actor", default);
         TestAssert.Assert(refreshed.Token == saved.Token && refreshed.DashboardPassword == saved.DashboardPassword
             && editing.Token == saved.Token && editing.DashboardPassword == saved.DashboardPassword, "Refresh or reopening hid configured credentials.");
-        var retained = await server.UpdateAsync(request with { ExpectedRevision = 1, Token = null, DashboardPassword = null }, "actor", default);
+        var retained = await server.UpdateAsync(request with { ExpectedRevision = 1, Token = null, DashboardPassword = null }, "actor", () => Task.FromResult(true), default);
         TestAssert.Assert(retained.Token == saved.Token && retained.DashboardPassword == saved.DashboardPassword, "Blank updates did not retain and return credentials.");
+        using var reopened = new ManagedFrpsService(environment, protection, runtime, container.GetRequiredService<IServiceScopeFactory>(), windows);
+        var edited = await reopened.UpdateAsync(request with { ExpectedRevision = retained.Revision, Token = null,
+            DashboardPassword = null }, "actor", () => Task.FromResult(true), default);
+        TestAssert.Assert(saved.State == ManagedFrpsState.Stopped && edited.State == ManagedFrpsState.Unknown &&
+            edited.Revision == retained.Revision + 1, "Saving after reopen invented runtime state.");
+        Console.WriteLine("PASS FRPS reopen and edit preserved unknown service state until native status read.");
         var persisted = await File.ReadAllTextAsync(Path.Combine(root, "data", "runtimes", "frp", "frps", "config.json"));
         TestAssert.Assert(!persisted.Contains("saved-token") && !persisted.Contains("saved-dashboard-password"), "Configuration persisted plaintext credentials.");
     }
@@ -46,12 +92,18 @@ internal static class ManagedFrpsChecks
         var request = new UpdateManagedFrpsConfigurationRequest(true, "127.0.0.1", FreePort(), [new(6000, 6010)], null, null, true,
             "private-fixture-token", false, "127.0.0.1", null, null, null, 0);
         var server = new ManagedFrpsService(environment, protector, runtime, container.GetRequiredService<IServiceScopeFactory>(), operations);
-        await server.UpdateAsync(request, "actor", default);
-        TestAssert.Assert((await server.StartAsync("actor", default)).Succeeded, "Independent frps did not start.");
+        await server.UpdateAsync(request, "actor", () => Task.FromResult(true), default);
+        try
+        {
+            await server.StartAsync("actor", () => Task.FromResult(false), default);
+            throw new InvalidOperationException("Revoked FRPS start was accepted.");
+        }
+        catch (TunnelAccessDeniedException) { }
+        TestAssert.Assert((await server.StartAsync("actor", () => Task.FromResult(true), default)).Succeeded, "Independent frps did not start.");
         TestAssert.Assert((await server.GetAsync(false, default)).AppliedRevision == 1, "Independent service did not persist applied revision.");
-        await server.UpdateAsync(request with { ExpectedRevision = 1, Token = null, ForceTls = false }, "actor", default);
+        await server.UpdateAsync(request with { ExpectedRevision = 1, Token = null, ForceTls = false }, "actor", () => Task.FromResult(true), default);
         TestAssert.Assert((await server.GetAsync(false, default)).AppliedRevision == 1, "Saving a configuration falsely applied it.");
-        var unchanged = await server.StartAsync("actor", default);
+        var unchanged = await server.StartAsync("actor", () => Task.FromResult(true), default);
         TestAssert.Assert(!unchanged.Succeeded && unchanged.ProblemCode == "tunnel.frps_restart_required", "Running service silently accepted another revision.");
         server.Dispose();
         TestAssert.Assert(transport.FrpsState.Running, "Disposing Server stopped the independent component.");
@@ -60,16 +112,24 @@ internal static class ManagedFrpsChecks
         TestAssert.Assert(restored.State == ManagedFrpsState.Running && restored.Revision == 2 && restored.AppliedRevision == 1,
             "Reopened Server lost the running service or its applied revision.");
         TestAssert.Assert((await reopened.GetForEditingAsync("actor", default)).Token == request.Token, "Reopened Server lost saved credentials.");
-        var stopped = await reopened.StopAsync("actor", default);
+        try
+        {
+            await reopened.StopAsync("actor", () => Task.FromResult(false), default);
+            throw new InvalidOperationException("Revoked FRPS stop was accepted.");
+        }
+        catch (TunnelAccessDeniedException) { }
+        TestAssert.Assert((await reopened.GetAsync(false, default)).AppliedRevision == 1, "Revoked stop disturbed FRPS.");
+        Console.WriteLine("PASS FRPS denied start and stop on independent runtime fixture.");
+        var stopped = await reopened.StopAsync("actor", () => Task.FromResult(true), default);
         TestAssert.Assert(stopped.Succeeded && !transport.FrpsState.Running && (await reopened.GetAsync(false, default)).AppliedRevision is null,
             "Explicit stop failed to stop the independent service.");
-        TestAssert.Assert((await reopened.StartAsync("actor", default)).Succeeded && (await reopened.GetAsync(false, default)).AppliedRevision == 2,
+        TestAssert.Assert((await reopened.StartAsync("actor", () => Task.FromResult(true), default)).Succeeded && (await reopened.GetAsync(false, default)).AppliedRevision == 2,
             "Reapplication did not commit the saved revision.");
-        await reopened.StopAsync("actor", default);
+        await reopened.StopAsync("actor", () => Task.FromResult(true), default);
         using (var occupied = new TcpListener(IPAddress.Loopback, request.BindPort))
         {
             occupied.Start();
-            TestAssert.Assert(!(await reopened.StartAsync("actor", default)).Succeeded, "Occupied bind port was accepted.");
+            TestAssert.Assert(!(await reopened.StartAsync("actor", () => Task.FromResult(true), default)).Succeeded, "Occupied bind port was accepted.");
         }
         var persisted = await File.ReadAllTextAsync(Path.Combine(root, "data", "runtimes", "frp", "frps", "config.json"));
         TestAssert.Assert(!persisted.Contains(request.Token!), "FRPS credentials were persisted in plaintext.");
@@ -79,10 +139,10 @@ internal static class ManagedFrpsChecks
             "FRPS secret audit was missing or exposed credentials.");
     }
     private static int FreePort() { using var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); return ((IPEndPoint)listener.LocalEndpoint).Port; }
-    private sealed class FixtureRuntime(string path) : IRuntimeManager
+    internal sealed class FixtureRuntime(string path) : IRuntimeManager
     {
         public Task<TunnelRuntimeDto> GetManagedFrpsStatusAsync(CancellationToken ct) => Task.FromResult(new TunnelRuntimeDto("frp", TunnelRuntimeMode.Managed, TunnelRuntimeState.Available, "fixture", path));
-        public Task<TunnelRuntimeDto> GetManagedFrpcStatusAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<TunnelRuntimeDto> GetManagedFrpcStatusAsync(CancellationToken ct) => GetManagedFrpsStatusAsync(ct);
         public Task<TunnelRuntimeDto> DetectExternalFrpcAsync(string path, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelRuntimeDownloadDto?> GetManagedFrpcDownloadAsync(string version, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelOperationResultDto> InstallManagedFrpcAsync(string version, IInstallationProgress progress, CancellationToken ct) => throw new NotSupportedException();

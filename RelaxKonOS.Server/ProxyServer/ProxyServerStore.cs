@@ -282,7 +282,7 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
         return (bytes, Authority.Protect(SHA256.HashData(bytes)));
     }
 
-    public async Task WriteAsync(ProxyServerState state, CancellationToken ct)
+    public async Task WriteAsync(ProxyServerState state, CancellationToken ct, Func<Task<bool>>? canCommit = null)
     {
         _ = Authority;
         // Even a direct writer must not replace a foreign or unverifiable
@@ -301,7 +301,23 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
         // Afterwards a crash is repaired only from staging with the exact committed digest.
         await WriteAtomicAsync(StagedPath, protectedState, ct);
         var digest = SHA256.HashData(protectedState);
-        await WriteAtomicAsync(HeadPath, head, ct);
+        // A rejected head must never leave a staged first generation behind.
+        // Once the rename starts the head may already point to staging, even on an I/O failure.
+        var publishing = false;
+        try
+        {
+            await WriteAtomicAsync(HeadPath, head, ct, async () =>
+            {
+                if (canCommit != null && !await canCommit())
+                    throw new ProxyOperationValidationException(RelaxKonOS.Protocol.Proxy.ProxyProblemCodes.PermissionDenied);
+                ct.ThrowIfCancellationRequested();
+                publishing = true;
+            });
+        }
+        finally
+        {
+            if (!publishing) File.Delete(StagedPath);
+        }
         Promote();
         if (archive != null) await ReadArchiveAsync(CancellationToken.None);
         await TryWriteIndexAsync(new ExpiryIndex(Convert.ToHexString(digest), BuildExpirySchedule(state)), CancellationToken.None);
@@ -319,7 +335,7 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or RuntimePolicyException) { }
     }
 
-    private static async Task WriteAtomicAsync(string path, byte[] bytes, CancellationToken ct)
+    private static async Task WriteAtomicAsync(string path, byte[] bytes, CancellationToken ct, Func<Task>? beforeMove = null)
     {
         RuntimeSourceStore.RequireNoLinks(path);
         var temporary = path + ".new";
@@ -334,6 +350,7 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
                 file.Flush(true);
             }
             ct.ThrowIfCancellationRequested();
+            if (beforeMove != null) await beforeMove();
             File.Move(temporary, path, true);
             if (OperatingSystem.IsLinux()) RelaxKonOS.Protocol.Privileged.LinuxDirectorySync.Flush(Path.GetDirectoryName(path)!);
         }

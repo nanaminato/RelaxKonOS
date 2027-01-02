@@ -1,5 +1,5 @@
 using RelaxKonOS.Server.Startup;
-using System.Security.Claims;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.Proxy;
@@ -23,28 +23,28 @@ public static class ProxyServerEndpoints
     {
         InboundRemovalEndpoints.Map(app, ManagePolicy);
         app.MapGet(ProxyServerRoutes.Capabilities, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static (service, _) => Task.FromResult<IResult>(Results.Ok(service.Capabilities()))))
+            ExecuteAsync(context, coordinator, ReadPolicy, static (service, _) => Task.FromResult<IResult>(Results.Ok(service.Capabilities()))))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");
         app.MapGet(ProxyServerRoutes.Status, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static async (service, ct) => Results.Ok(await service.StatusAsync(ct))))
+            ExecuteAsync(context, coordinator, ReadPolicy, static async (service, ct) => Results.Ok(await service.StatusAsync(ct))))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");
         app.MapGet(ProxyServerRoutes.Configuration, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static async (service, ct) => Results.Ok(await service.ReadAsync(ct))))
+            ExecuteAsync(context, coordinator, ReadPolicy, static async (service, ct) => Results.Ok(await service.ReadAsync(ct))))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");
         app.MapGet(ProxyServerRoutes.Principals, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static async (service, ct) => Results.Ok((await service.ReadAsync(ct)).Principals)))
+            ExecuteAsync(context, coordinator, ReadPolicy, static async (service, ct) => Results.Ok((await service.ReadAsync(ct)).Principals)))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");
         app.MapGet(ProxyServerRoutes.Credentials, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static async (service, ct) => Results.Ok((await service.ReadAsync(ct)).Credentials)))
+            ExecuteAsync(context, coordinator, ReadPolicy, static async (service, ct) => Results.Ok((await service.ReadAsync(ct)).Credentials)))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");
         app.MapGet(ProxyServerRoutes.Subscriptions, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static async (service, ct) => Results.Ok(await service.SubscriptionsAsync(ct))))
+            ExecuteAsync(context, coordinator, ReadPolicy, static async (service, ct) => Results.Ok(await service.SubscriptionsAsync(ct))))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");
         app.MapGet(ProxyServerRoutes.RuntimeReleases, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static async (service, ct) => Results.Ok(await service.ReleasesAsync(ct))))
+            ExecuteAsync(context, coordinator, ReadPolicy, static async (service, ct) => Results.Ok(await service.ReleasesAsync(ct))))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");
         app.MapGet(ProxyServerRoutes.OperationPattern, (Guid id, HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
+            ProxyRequestAccess.RunVerifiedAsync(context, coordinator, ReadPolicy, async (_, services, ct) =>
             {
                 var operation = await services.GetRequiredService<ProxyOperationStore>().GetAsync(id, ct);
                 return operation is null || !operation.Kind.StartsWith("proxy_server.", StringComparison.Ordinal)
@@ -61,7 +61,7 @@ public static class ProxyServerEndpoints
             .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
 
         app.MapPost(ProxyServerRoutes.Validate, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, static async (service, ct) =>
+            ExecuteAsync(context, coordinator, ManagePolicy, static async (service, ct) =>
             {
                 try { return Results.Ok(await service.ValidateAsync(ct)); }
                 catch (ProxyServerException ex) { return Problem(ex.Message); }
@@ -160,7 +160,7 @@ public static class ProxyServerEndpoints
             .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
 
         app.MapGet(Route(ProxyServerRoutes.CredentialExportFormatsPattern), (Guid id, HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, async (service, ct) =>
+            ExecuteAsync(context, coordinator, ExportPolicy, async (service, ct) =>
             {
                 try { return Results.Ok(await service.ExportFormatsAsync(id, ct)); }
                 catch (ProxyServerException ex) { return Problem(ex.Message); }
@@ -169,24 +169,23 @@ public static class ProxyServerEndpoints
         app.MapPost(Route(ProxyServerRoutes.CredentialExportPattern), (Guid id, ProxyServerExportRequest? request,
                 HttpContext context, ModuleResidencyCoordinator coordinator) =>
             {
-                context.Response.Headers.CacheControl = "no-store";
-                return ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
+                return ProxyRequestAccess.RunVerifiedAsync(context, coordinator, ExportPolicy, async (access, services, ct) =>
                 {
                     if (request is null || request.CredentialId != id) return Problem("proxy_server.request_invalid");
                     var service = services.GetRequiredService<ProxyServerService>();
                     var audit = services.GetRequiredService<ProxyAuditStore>();
-                    var actor = Actor(context);
+                    var actor = access.Login.UserId.ToString("D");
                     try
                     {
                         var export = await service.ExportAsync(request, ct);
-                        await audit.RecordAsync(actor, "proxy_server.credential.export", "succeeded", null, ct);
+                        await audit.RecordAsync(actor, "proxy_server.credential.export", "succeeded", null, CancellationToken.None);
                         return Results.Ok(export);
                     }
                     catch (Exception error) when (error is ProxyServerException || ProxyServerStore.RequiresRecovery(error))
                     {
                         var code = error is ProxyServerException ? error.Message : "proxy_server.recovery_required";
-                        await audit.RecordAsync(actor, "proxy_server.credential.export", "failed", code, ct);
-                        return Problem(code);
+                        await audit.RecordAsync(actor, "proxy_server.credential.export", "failed", code, CancellationToken.None);
+                        return code == ProxyProblemCodes.PermissionDenied ? Results.Forbid() : Problem(code);
                     }
                 });
             })
@@ -195,24 +194,28 @@ public static class ProxyServerEndpoints
         app.MapPost(ProxyServerRoutes.Subscriptions, (IssueProxyServerSubscription? request, HttpContext context,
                 ModuleResidencyCoordinator coordinator) =>
             {
-                context.Response.Headers.CacheControl = "no-store";
-                return ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
+                return ProxyRequestAccess.RunVerifiedAsync(context, coordinator, ExportPolicy, async (access, services, ct) =>
                 {
                     if (request is null) return Problem("proxy_server.request_invalid");
                     var service = services.GetRequiredService<ProxyServerService>();
                     var audit = services.GetRequiredService<ProxyAuditStore>();
-                    var actor = Actor(context);
+                    var actor = access.Login.UserId.ToString("D");
                     try
                     {
-                        var issued = await service.IssueSubscriptionAsync(request, actor, context.Request.Headers["Idempotency-Key"].ToString(), ct);
-                        await audit.RecordAsync(actor, "proxy_server.subscription.issue", "succeeded", null, ct);
+                        var issued = await service.IssueSubscriptionAsync(request, actor, context.Request.Headers["Idempotency-Key"].ToString(), access.CurrentAsync, ct);
+                        await audit.RecordAsync(actor, "proxy_server.subscription.issue", "succeeded", null, CancellationToken.None);
                         return Results.Created(ProxyServerRoutes.Subscriptions + "/" + issued.Subscription.Id, issued);
+                    }
+                    catch (ProxyOperationValidationException denied) when (denied.ProblemCode == ProxyProblemCodes.PermissionDenied)
+                    {
+                        await audit.RecordAsync(actor, "proxy_server.subscription.issue", "failed", denied.ProblemCode, CancellationToken.None);
+                        return Results.Forbid();
                     }
                     catch (Exception error) when (error is ProxyServerException || ProxyServerStore.RequiresRecovery(error))
                     {
                         var code = error is ProxyServerException ? error.Message : "proxy_server.recovery_required";
-                        await audit.RecordAsync(actor, "proxy_server.subscription.issue", "failed", code, ct);
-                        return Problem(code);
+                        await audit.RecordAsync(actor, "proxy_server.subscription.issue", "failed", code, CancellationToken.None);
+                        return code == ProxyProblemCodes.PermissionDenied ? Results.Forbid() : Problem(code);
                     }
                 });
             })
@@ -258,9 +261,9 @@ public static class ProxyServerEndpoints
         return app;
     }
 
-    private static Task ExecuteAsync(HttpContext context, ModuleResidencyCoordinator coordinator,
+    private static Task ExecuteAsync(HttpContext context, ModuleResidencyCoordinator coordinator, string policy,
         Func<ProxyServerService, CancellationToken, Task<IResult>> execute) =>
-        ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
+        ProxyRequestAccess.RunVerifiedAsync(context, coordinator, policy, async (_, services, ct) =>
         {
             try { return await execute(services.GetRequiredService<ProxyServerService>(), ct); }
             catch (Exception error) when (ProxyServerStore.RequiresRecovery(error))
@@ -277,7 +280,12 @@ public static class ProxyServerEndpoints
         string kind, object request, Func<ProxyServerService, Guid, CancellationToken, Task<string?>> action, CancellationToken ct,
         bool recoverPublication = false)
     {
-        var actor = Actor(context);
+        context.Response.Headers.CacheControl = "no-store";
+        var principal = context.User;
+        if (BusinessRemovalScope.From(principal) is not { } login) return Results.Unauthorized();
+        var access = new WorkspaceRequestAccess(context, principal, login, ManagePolicy);
+        if (!await access.CurrentAsync()) return Results.Forbid();
+        var actor = login.UserId.ToString("D");
         var scopes = context.RequestServices.GetRequiredService<IServiceScopeFactory>();
         try
         {
@@ -289,14 +297,18 @@ public static class ProxyServerEndpoints
                 }, token);
             var item = await queue.EnqueueIdentifiedAsync(actor, context.Request.Headers["Idempotency-Key"].ToString(), kind, request, operations,
                 Run, recoverPublication ? (id, token) => ProxyOperationScope.RunAsync(scopes, actor, "proxy_server.recovery",
-                    (services, executionToken) => services.GetRequiredService<ProxyServerService>().RecoverQueuedPublicationAsync(id, executionToken), token) : null, ct);
-            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyServerRoutes.Root + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
+                    (services, executionToken) => services.GetRequiredService<ProxyServerService>().RecoverQueuedPublicationAsync(id, executionToken), token) : null, access.CurrentAsync, ct);
+            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyServerRoutes.Root + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)), access.CurrentAsync);
         }
-        catch (ProxyServerException ex) { return Problem(ex.Message); }
-        catch (ProxyOperationValidationException ex) { return Problem(ex.ProblemCode); }
+        catch (ProxyServerException ex) { return await access.CurrentAsync() ? Problem(ex.Message) : Results.Forbid(); }
+        catch (ProxyOperationValidationException ex)
+        {
+            return ex.ProblemCode == ProxyProblemCodes.PermissionDenied || !await access.CurrentAsync()
+                ? Results.Forbid() : Problem(ex.ProblemCode);
+        }
         catch (Exception error) when (ProxyServerStore.RequiresRecovery(error))
         {
-            return Problem("proxy_server.recovery_required");
+            return await access.CurrentAsync() ? Problem("proxy_server.recovery_required") : Results.Forbid();
         }
     }
 
@@ -308,9 +320,6 @@ public static class ProxyServerEndpoints
     };
 
     private static string Route(string pattern) => pattern;
-
-    private static string Actor(HttpContext context) =>
-        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue("sub") ?? "unknown";
 
     private static IResult BadRequest(string code) => Problem(code);
 

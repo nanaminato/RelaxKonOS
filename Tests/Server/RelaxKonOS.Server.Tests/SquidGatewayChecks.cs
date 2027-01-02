@@ -4,8 +4,11 @@ using RelaxKonOS.Server.GatewayProxy;
 using RelaxKonOS.Server.Privileged;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authentication;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Hosting;
+using System.Net.Http.Json;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.Endpoints;
@@ -223,6 +226,17 @@ internal static class SquidGatewayChecks
     private static async Task VerifyEndpointMetadataAsync()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var revokeAfter = 0;
+        var login = new[] { "sub", "sid", "workspace_id", "device_id" }
+            .Select(type => new Claim(type, Guid.NewGuid().ToString("D"))).ToArray();
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", scheme => scheme.ClaimsIssuer = login[0].Value);
+        builder.Services.AddAuthorization(options =>
+        {
+            foreach (var name in new[] { "ProxyRead", "ProxyManage" })
+                options.AddPolicy(name, p => p.RequireAuthenticatedUser().RequireAssertion(_ => revokeAfter == 0 || --revokeAfter > 0));
+        });
         builder.Services.Configure<RelaxKonOS.Server.Identity.JwtOptions>(options => options.Secret = new string('q', 48));
         var helper = new RecordingHelper();
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(helper);
@@ -240,9 +254,33 @@ internal static class SquidGatewayChecks
         var directory = Path.Combine(Path.GetTempPath(), "squid-route-check-" + Guid.NewGuid().ToString("N"));
         builder.Services.AddSingleton<IProxyPlatformPaths>(new TestProxyPaths(directory));
         await using var app = builder.Build();
+        app.UseAuthentication();
+        app.Use(async (context, next) =>
+        {
+            if (context.User.Identity is ClaimsIdentity { IsAuthenticated: true } identity)
+                identity.AddClaims(login);
+            await next(context);
+        });
+        app.UseAuthorization();
         app.MapGatewayProxyEndpoints();
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()), Timeout = TimeSpan.FromSeconds(10) };
+        using (var anonymous = await client.GetAsync(GatewayProxyRoutes.Configuration))
+            Check((int)anonymous.StatusCode == 401, "Anonymous maintenance read must be rejected.");
+        client.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        Check((await InvokeAsync(GatewayProxyRoutes.Root + "/status", null)).Status == 404 &&
+            (await InvokeAsync(GatewayProxyRoutes.Root + "/configuration/apply", new SquidConfiguration())).Status == 404,
+            "A retired Squid HTTP endpoint still responds.");
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
-        Check(endpoints.Length == 7, "Every gateway route must be registered.");
+        Check(endpoints.Length == 6 && endpoints.All(e => e.RoutePattern.RawText != GatewayProxyRoutes.Root + "/status"),
+            "The retired status route must not be registered.");
+        var expected = new SquidStatus(true, true, true, true, true, "revision", true, true);
+        helper.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(expected)));
+        var snapshot = await InvokeAsync(GatewayProxyRoutes.Configuration, null);
+        Check(snapshot.Status == 200 && JsonSerializer.Deserialize<SquidConfigurationSnapshot>(snapshot.Body, RelaxKonOsJsonOptions.Default)?.Status == expected,
+            "The maintenance snapshot must retain package recovery state.");
+        revokeAfter = 3;
+        Check(await InvokeAsync(GatewayProxyRoutes.Configuration, null) == (403, ""), "Late denial leaked a configuration snapshot.");
         foreach (var endpoint in endpoints)
         {
             var isStatus = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET");
@@ -261,13 +299,20 @@ internal static class SquidGatewayChecks
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(!validating.IsCompleted && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is { ActiveLeases: 1 },
+            // Helper entry may precede disposal of the short admission lease on the Kestrel thread.
+            using var settling = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: > 1 })
+                await Task.Delay(10, settling.Token);
+            Check(!validating.IsCompleted && coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: 1 },
                 "Squid native validation must retain the management lease while the Helper response is pending.");
         }
         finally { release.TrySetResult(); }
         var native = await validating;
         helper.AwaitReply = null;
-        Check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId) is { ActiveLeases: 0 },
+        using var draining = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: > 0 })
+            await Task.Delay(10, draining.Token);
+        Check(coordinator.Describe(ServerModules.ProxyId) is { ActiveLeases: 0 },
             "Squid native validation must release the management lease after the response and scope cleanup.");
         Check(native.Status == 200 && JsonSerializer.Deserialize<SquidNativeValidation>(native.Body, RelaxKonOsJsonOptions.Default) is { Valid: false, Diagnostics: "native parse error" },
             "Native parse failure must preserve structured diagnostics for client editors.");
@@ -281,6 +326,13 @@ internal static class SquidGatewayChecks
             "Invalid account data must be rejected before queueing.");
         Check((await InvokeAsync(GatewayProxyRoutes.Accounts, accountRequest)).Status == 400,
             "Account mutations require an idempotency key.");
+        revokeAfter = 3;
+        Check(await InvokeAsync(GatewayProxyRoutes.Accounts, accountRequest, "account-create") == (403, "") &&
+            !helper.Requests.Any(x => x.Operation == PrivilegedOperationKind.SquidAccountMutate),
+            "Account command dispatched after admission denial.");
+        revokeAfter = 4;
+        Check(await InvokeAsync(GatewayProxyRoutes.Accounts, accountRequest, "account-create") == (403, ""),
+            "Accepted account task leaked a receipt after access loss.");
         var created = await InvokeAsync(GatewayProxyRoutes.Accounts, accountRequest, "account-create");
         var replayAccount = await InvokeAsync(GatewayProxyRoutes.Accounts, accountRequest, "account-create");
         var changedPassword = await InvokeAsync(GatewayProxyRoutes.Accounts,
@@ -299,9 +351,24 @@ internal static class SquidGatewayChecks
         Check(operation?.State == ProxyOperationState.Succeeded, "Account creation must complete in the operation ledger.");
         var lifecycle = new SquidLifecycleRequest(SquidServiceAction.Stop);
         Check((await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle)).Status == 400, "Mutations require a request key.");
+        revokeAfter = 3;
+        Check(await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle, "same-key") == (403, "") &&
+            !helper.Requests.Any(x => x.Operation == PrivilegedOperationKind.SquidTrackedLifecycle),
+            "Lifecycle action dispatched after revocation.");
+        revokeAfter = 4;
+        Check(await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle, "same-key") == (403, ""),
+            "Lifecycle acceptance leaked its receipt after revocation.");
         var first = await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle, "same-key");
         var second = await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle, "same-key");
         Check(first.Status == 202 && second.Status == 202 && first.Body == second.Body, "Replaying a request key must return the original operation.");
+        var lifecycleId = JsonSerializer.Deserialize<ProxyOperationAcceptedDto>(first.Body, RelaxKonOsJsonOptions.Default)!.OperationId;
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (await operations.GetAsync(lifecycleId, budget.Token) is { State: ProxyOperationState.Queued or ProxyOperationState.Running })
+            await Task.Delay(10, budget.Token);
+        Check((await operations.GetAsync(lifecycleId, budget.Token))?.State == ProxyOperationState.Succeeded &&
+            helper.Requests.Count(x => x.Operation == PrivilegedOperationKind.SquidTrackedLifecycle) == 1,
+            "Reauthorization must find the same completed lifecycle task.");
+        Console.WriteLine("PASS Squid Kestrel anonymous 401, status and full apply 404, denied lifecycle receipt and single execution.");
         var changed = await InvokeAsync(GatewayProxyRoutes.Lifecycle, new SquidLifecycleRequest(SquidServiceAction.Restart), "same-key");
         Check(changed.Status == 400 && changed.Body.Contains(ProxyProblemCodes.IdempotencyConflict),
             "A reused key with changed lifecycle intent must be refused.");
@@ -311,29 +378,25 @@ internal static class SquidGatewayChecks
             && helper.Requests.Count(x => x.Operation == PrivilegedOperationKind.SquidAccountMutate) == 1
             && helper.Requests.Any(x => x.SquidAccount?.Username == "test-proxy"), "Account creation must execute once through the closed Helper boundary.");
         helper.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new[] { new SquidAccount("test-proxy", true) })));
+        revokeAfter = 3;
+        Check(await InvokeAsync(GatewayProxyRoutes.Accounts, null) == (403, ""), "Late denial leaked account data.");
+        Console.WriteLine("PASS Squid old status retired, maintenance recovery retained, account and lifecycle admission refused, accepted account replayed once.");
         var accountRead = await InvokeAsync(GatewayProxyRoutes.Accounts, null);
         Check(accountRead.Status == 200 && accountRead.Body.Contains("test-proxy") && !accountRead.Body.Contains("password", StringComparison.OrdinalIgnoreCase),
             "Account reads return metadata only.");
+        await app.StopAsync();
         Directory.Delete(directory, recursive: true);
 
         async Task<(int Status, string Body)> InvokeAsync(string route, object? body, string? key = null)
         {
-            var endpoint = endpoints.Single(item => item.RoutePattern.RawText == route
-                && item.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(body is null ? "GET" : "POST"));
-            var context = new DefaultHttpContext { RequestServices = app.Services };
-            context.Request.Method = body is null ? "GET" : "POST";
-            context.Request.Path = route;
-            if (body is not null)
-            {
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(body, RelaxKonOsJsonOptions.Default);
-                context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>(new SquidBodyDetection());
-                context.Request.Body = new MemoryStream(bytes); context.Request.ContentLength = bytes.Length; context.Request.ContentType = "application/json";
-            }
-            if (key is not null) context.Request.Headers["Idempotency-Key"] = key;
-            context.Response.Body = new MemoryStream();
-            await endpoint.RequestDelegate!(context);
-            context.Response.Body.Position = 0;
-            return (context.Response.StatusCode, await new StreamReader(context.Response.Body).ReadToEndAsync());
+            using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, route);
+            if (body != null) request.Content = JsonContent.Create(body, body.GetType(), options: RelaxKonOsJsonOptions.Default);
+            if (key != null) request.Headers.Add("Idempotency-Key", key);
+            using var response = await client.SendAsync(request);
+            if ((int)response.StatusCode == 403)
+                Check(response.Headers.CacheControl?.NoStore == true && response.Headers.Location == null && revokeAfter == 0,
+                    "Squid revocation response leaked a location or cacheable data.");
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
         }
     }
 
@@ -386,7 +449,6 @@ internal static class SquidGatewayChecks
     }
 
     private static void Check(bool valid, string message) { if (!valid) throw new InvalidOperationException(message); }
-    private sealed class SquidBodyDetection : Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature { public bool CanHaveBody => true; }
     private sealed class RecordingHelper : IPrivilegedOperationTransport
     {
         public List<PrivilegedOperationRequest> Requests { get; } = [];
@@ -396,6 +458,10 @@ internal static class SquidGatewayChecks
         {
             Requests.Add(request);
             if (AwaitReply is { } awaitReply) await awaitReply(cancellationToken);
+            if (Result.Success && request is { Operation: PrivilegedOperationKind.SquidTrackedLifecycle,
+                OperationId: { } id, SquidServiceAction: { } action })
+                return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(
+                    JsonSerializer.SerializeToUtf8Bytes(new SquidLifecycleReceipt(id, action))));
             if (Result.Success && request is { Operation: PrivilegedOperationKind.SquidAccountMutate,
                 OperationId: { } accountId, SquidAccountRequestIdentity: { } identity })
                 return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(

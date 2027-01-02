@@ -1,0 +1,114 @@
+2027-01-02 +08:00 | Windows loopback and isolated Linux, simulated controller and runtime
+PowerShell
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1077-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1077-build.log -Tail 6;if($c){exit $c};foreach($case in 'proxy-configuration-only','proxy-observation-lease-only','proxy-subscription-boundary-only','subscription-recovery-only','host-storage-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1077-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1077-$case.log" -Tail 8;if($c){exit $c}};foreach ($case in 'proxy-configuration-only','proxy-observation-lease-only','proxy-subscription-boundary-only','subscription-recovery-only','host-storage-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1077-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1077-linux-$case.log" -Tail 4;if($c){exit $c}};dotnet build Tests/ManagedRuntimes --no-restore -v quiet *> artifacts/1077-managed.log;$c=$LASTEXITCODE;Get-Content artifacts/1077-managed.log -Tail 5;if($c){exit $c};dotnet Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> artifacts/1077-publish.log;$c=$LASTEXITCODE;Get-Content artifacts/1077-publish.log -Tail 7;if($c){exit $c}
+$runner=(Resolve-Path Tests/ManagedRuntimes/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> "artifacts/1077-linux-publish.log";$c=$LASTEXITCODE;Get-Content "artifacts/1077-linux-publish.log" -Tail 4;if($c){exit $c}
+
+SHA256
+2499a044d1328b11db51af02038a99725fc8294d28d6d11fd1e42ce401447ad7  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+058113405b423399bcd293f3063edc45bdcc8cd4a243dbe8045f544de648a792  RelaxKonOS.Server/Proxy/ProxyConfigurationTransactionService.cs
+b3173a7ddcddae816844d958849af675830dd1a72176d4d056b151fcf0c6a50f  RelaxKonOS.Server/Proxy/ProxySubscriptionService.cs
+06a67e8408c1d38259e11672cb9f8beab4c107b5f3474416d226166fec37530d  RelaxKonOS.Server/Proxy/Mihomo/MihomoPublicationStore.cs
+3fb5ba6be9bc11896d4fb6ce75400b6200a287fa418bc8f02b62aa0016cfbf2f  RelaxKonOS.Server/Proxy/Mihomo/MihomoConfigurationPublicationService.cs
+163aee211db1ec8a62bebd6405318c6cd37047b8c9fa768258d8d5157ab5e672  Tests/Server/RelaxKonOS.Server.Tests/ProxyObservationLeaseChecks.cs
+a6d579a1d1c5a95f586b0988da9c6ee01b0289653ca5fde2752477d458cdc420  Tests/Server/RelaxKonOS.Server.Tests/ProxyConfigurationChecks.cs
+9978c88e600f685acf9e24a691ed234ea1c155af928c0f9ea8b55c9ef8f109ef  Tests/ManagedRuntimes/MihomoPublicationTransactionChecks.cs
+c4c586397662bba9c880fd7f5334a40b2b4a536bfcee2ee09e9e86dad028babc  Tests/ManagedRuntimes/MihomoServerPublicationAcceptance.cs
+6471ab7a36f6abebd592fcb62fcf17a74724d5117afe0c34378b24981d49453c  Tests/ManagedRuntimes/ProxyAuthenticatedPublicationChecks.DirectFixtures.cs
+134319fe47b9ec6bbf7b3a84a88168548691678424f4a57727613c639dccdc62  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+7ee7495f3964745730aebbfec1e825d2553c12182709ec645c83043b17fe8499  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+c0f54e9c81f88f9cda93bab47bb80b03d009d7249af0a5f5f03694c1a25f379a  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll
+134319fe47b9ec6bbf7b3a84a88168548691678424f4a57727613c639dccdc62  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.Server.dll
+cf5475a52b4e2fdb9fa1c26daea01a11f868e4358e1c796c3944379da6a724de  artifacts/1077-build.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1077-host-storage-only.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1077-linux-host-storage-only.log
+122ec43d7418d1665e82135a3df643027205200a861c45464e8f0c2d1b33d23d  artifacts/1077-linux-proxy-configuration-only.log
+8903c833067a10512f4b026cfdb4d67e10c6431ec117068f3eab80acfe30d8d2  artifacts/1077-linux-proxy-observation-lease-only.log
+fc456841906cbba2f7fed56764493ac0f245f0a836d7ff3a6fab2c1447d4d421  artifacts/1077-linux-proxy-subscription-boundary-only.log
+465ff33163e19552b78d5e3ddc8870ed24949df80e5f7c258943b0eb331951b2  artifacts/1077-linux-publish.log
+71e450006675a780c8763d4bdf91cbb9fa61e17ead77a4fde910c71256146ff0  artifacts/1077-linux-subscription-recovery-only.log
+fec4a65ca9304d462e0d5710b21b030a8c7cd6d67dac4ff45c75b494ab4846ea  artifacts/1077-managed.log
+122ec43d7418d1665e82135a3df643027205200a861c45464e8f0c2d1b33d23d  artifacts/1077-proxy-configuration-only.log
+8903c833067a10512f4b026cfdb4d67e10c6431ec117068f3eab80acfe30d8d2  artifacts/1077-proxy-observation-lease-only.log
+52a21b58d73c102df3bbe2e25e6817dd6801990b690d1bbd5e61c81a9d27db41  artifacts/1077-proxy-subscription-boundary-only.log
+201d57253c1d3bf776f70a305b6752903dfa76c4ed56ab3cd9adc0487e8336f1  artifacts/1077-publish.log
+98885947db59d3a88ef8b5167e21f5e0894f657efc4e6f909e12d122b5bfac5f  artifacts/1077-subscription-recovery-only.log
+
+1077-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.78
+
+1077-host-storage-only.log
+PASS subscription draft preserved across writer change, slot drift, missing table and missing claim.
+PASS subscription restart rejects a moved receipt and refuses stage cleanup by a changed writer.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1077-linux-host-storage-only.log
+PASS subscription draft preserved across writer change, slot drift, missing table and missing claim.
+PASS subscription restart rejects a moved receipt and refuses stage cleanup by a changed writer.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1077-linux-proxy-configuration-only.log
+PASS overlapping profile writer waited through activation and changed only the next draft.
+PASS profile draft and direct activation refused on control loss, no backup, active YAML, selection or journal drift.
+Proxy configuration activation and rollback checks passed.
+
+1077-linux-proxy-observation-lease-only.log
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile apply HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile activation HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1077-linux-proxy-subscription-boundary-only.log
+Proxy task responsibility checks passed: 49
+Subscription background boundary checks passed: 56
+
+1077-linux-publish.log
+Mihomo Server publication transaction checks passed: 117
+
+1077-linux-subscription-recovery-only.log
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1077-managed.log
+    28 个警告
+    0 个错误
+
+已用时间 00:00:05.98
+
+1077-proxy-configuration-only.log
+PASS overlapping profile writer waited through activation and changed only the next draft.
+PASS profile draft and direct activation refused on control loss, no backup, active YAML, selection or journal drift.
+Proxy configuration activation and rollback checks passed.
+
+1077-proxy-observation-lease-only.log
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile apply HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile activation HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1077-proxy-subscription-boundary-only.log
+Proxy task responsibility checks passed: 48
+Subscription background boundary checks passed: 56
+
+1077-publish.log
+Mihomo Server publication transaction checks passed: 116
+
+1077-subscription-recovery-only.log
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

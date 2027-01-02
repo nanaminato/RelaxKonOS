@@ -6,15 +6,11 @@ namespace RelaxKonOS.Server.Proxy.Mihomo;
 public sealed class MihomoEngine(
     IMihomoControllerClient controller,
     IMihomoConfigurationValidator validator,
-    IProxyPlatformPaths paths,
     IProxyRecoveryService? tunSafety = null) : IProxyEngine
 {
     public const string Id = "mihomo";
     internal static readonly ProxyEngineCapabilities Capabilities = new(true, true, true, true, true, true);
     public string EngineId => Id;
-
-    public Task<ProxyEngineCapabilities> GetCapabilitiesAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(Capabilities);
 
     public async Task<ProxyHealthDto> GetHealthAsync(CancellationToken cancellationToken)
     {
@@ -42,13 +38,6 @@ public sealed class MihomoEngine(
 
     public Task<string?> ValidateConfigurationAsync(string configurationPath, CancellationToken cancellationToken) => validator.ValidateAsync(configurationPath, cancellationToken);
     public Task<string?> ReloadAsync(CancellationToken cancellationToken) => controller.ReloadAsync(cancellationToken);
-    public Task<IReadOnlyList<ProxyGroupDto>> GetGroupsAsync(CancellationToken cancellationToken) =>
-        MihomoProxyGroupOrder.ReadGroupsAsync(controller, paths, cancellationToken);
-    public Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken) => controller.SelectGroupAsync(groupName, proxyName, cancellationToken);
-    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken) => controller.SetRoutingModeAsync(mode, cancellationToken);
-    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken) =>
-        controller.TestProxyDelayAsync(proxyName, url, timeoutMilliseconds, cancellationToken);
-    public Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken) => controller.CloseConnectionAsync(connectionId, cancellationToken);
 }
 
 /// <summary>Goal 3 supplies the service-owned implementation; Goal 2 deliberately has no CLI or shell fallback.</summary>

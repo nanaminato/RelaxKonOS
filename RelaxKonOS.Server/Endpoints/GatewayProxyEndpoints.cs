@@ -1,5 +1,5 @@
 using RelaxKonOS.Server.Startup;
-using System.Security.Claims;
+using RelaxKonOS.Server.Stateless;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,19 +18,15 @@ public static class GatewayProxyEndpoints
     public static IEndpointRouteBuilder MapGatewayProxyEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(GatewayProxyRoutes.Configuration, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, async (service, ct) =>
+            ExecuteAsync(context, coordinator, "ProxyRead", async (service, ct) =>
                 await service.GetConfigurationAsync(ct) is { } snapshot ? Results.Ok(snapshot) : Results.Problem(statusCode: 503, title: "squid.helper.unavailable")))
             .RequireAuthorization("ProxyRead").WithTags("Gateway Proxy");
-        app.MapGet(GatewayProxyRoutes.Status, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, async (service, ct) =>
-                await service.GetStatusAsync(ct) is { } status ? Results.Ok(status) : Results.Problem(statusCode: 503, title: "squid.helper.unavailable")))
-            .RequireAuthorization("ProxyRead").WithTags("Gateway Proxy");
         app.MapPost(GatewayProxyRoutes.Preview, (SquidConfiguration configuration, HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, (_, _) =>
+            ProxyRequestAccess.RunVerifiedAsync(context, coordinator, "ProxyManage", (_, _, _) =>
                 Task.FromResult<IResult>(Results.Ok(SquidConfigurationRenderer.Preview(configuration)))))
             .RequireAuthorization("ProxyManage").WithTags("Gateway Proxy");
         app.MapPost(GatewayProxyRoutes.Validate, (SquidConfiguration configuration, HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, async (service, ct) => Results.Ok(await service.ValidateAsync(configuration, ct))))
+            ExecuteAsync(context, coordinator, "ProxyManage", async (service, ct) => Results.Ok(await service.ValidateAsync(configuration, ct))))
             .RequireAuthorization("ProxyManage").WithTags("Gateway Proxy");
         app.MapPost(GatewayProxyRoutes.Lifecycle, (SquidLifecycleRequest request, HttpContext context,
             ProxyOperationStore operations, CancellationToken ct) =>
@@ -39,35 +35,39 @@ public static class GatewayProxyEndpoints
                 : Task.FromResult<IResult>(Results.BadRequest(new { problemCode = "squid.action.invalid" })))
             .RequireAuthorization("ProxyManage").WithTags("Gateway Proxy");
         app.MapGet(GatewayProxyRoutes.Accounts, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ExecuteAsync(context, coordinator, async (service, ct) =>
+            ExecuteAsync(context, coordinator, "ProxyRead", async (service, ct) =>
                 await service.GetAccountsAsync(ct) is { } accounts ? Results.Ok(accounts) : Results.Problem(statusCode: 503, title: "squid.helper.unavailable")))
             .RequireAuthorization("ProxyRead").WithTags("Gateway Proxy");
         app.MapPost(GatewayProxyRoutes.Accounts, (SquidAccountMutation request, HttpContext context,
             ProxyOperationStore operations, CancellationToken ct) =>
             SquidAccountValidation.Valid(request)
-                ? QueueAsync(context, operations, "accounts." + request.Action.ToString().ToLowerInvariant(), (execution, id, stage, identity, token) => execution.MutateAccountAsync(id, identity!, request, stage, token), ct, request)
+                ? QueueAsync(context, operations, "accounts." + request.Action.ToString().ToLowerInvariant(), (execution, id, stage, identity, token) => execution.MutateAccountAsync(id, identity, request, stage, token), ct, request)
                 : Task.FromResult<IResult>(Results.BadRequest(new { problemCode = "squid.accounts.invalid" })))
             .RequireAuthorization("ProxyManage").WithTags("Gateway Proxy");
         return app;
     }
 
-    private static Task ExecuteAsync(HttpContext context, ModuleResidencyCoordinator coordinator,
+    private static Task ExecuteAsync(HttpContext context, ModuleResidencyCoordinator coordinator, string policy,
         Func<SquidGatewayService, CancellationToken, Task<IResult>> execute) =>
-        ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, (services, ct) =>
+        ProxyRequestAccess.RunVerifiedAsync(context, coordinator, policy, (_, services, ct) =>
             execute(services.GetRequiredService<SquidGatewayService>(), ct));
 
     private static async Task<IResult> QueueAsync(HttpContext context, ProxyOperationStore store,
-        string kind, Func<SquidGatewayService, Guid, ProxyOperationStageReporter, string?, CancellationToken, Task<string?>> action,
-        CancellationToken ct, object? identifiedRequest = null)
+        string kind, Func<SquidGatewayService, Guid, ProxyOperationStageReporter, string, CancellationToken, Task<string?>> action,
+        CancellationToken ct, object identifiedRequest)
     {
+        context.Response.Headers.CacheControl = "no-store";
+        var principal = context.User;
+        if (BusinessRemovalScope.From(principal) is not { } login) return Results.Unauthorized();
+        var access = new WorkspaceRequestAccess(context, principal, login, "ProxyManage");
+        if (!await access.CurrentAsync()) return Results.Forbid();
         var key = context.Request.Headers["Idempotency-Key"].ToString();
         if (string.IsNullOrWhiteSpace(key) || key.Length > 160)
             return Results.BadRequest(new { problemCode = "squid.idempotency_key.required_or_too_long" });
-        var actor = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue("sub") ?? "unknown";
+        var actor = login.UserId.ToString("D");
         var scopes = context.RequestServices.GetRequiredService<IServiceScopeFactory>();
         var requestIdentity = identifiedRequest switch
         {
-            null => null,
             SquidAccountMutation account => AccountIdentity(context, actor, account),
             _ => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { actor, publication = identifiedRequest })))
         };
@@ -76,10 +76,14 @@ public static class GatewayProxyEndpoints
             var item = await store.EnqueueIdentifiedAsync("squid:" + key, "squid." + kind, (id, stage, _, token) =>
                 ProxyOperationScope.RunAsync(scopes, actor, "squid." + kind,
                     (services, execution) => action(services.GetRequiredService<SquidGatewayService>(), id, stage, requestIdentity, execution), token),
-                ct, requestIdentity);
-            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)));
+                ct, requestIdentity, access.CurrentAsync);
+            return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.ProxyId, Results.Accepted(ProxyApiRoutes.Proxy + "/operations/" + item.OperationId, new ProxyOperationAcceptedDto(item.OperationId)), access.CurrentAsync);
         }
-        catch (ProxyOperationValidationException error) { return Results.BadRequest(new { problemCode = error.ProblemCode }); }
+        catch (ProxyOperationValidationException error)
+        {
+            return error.ProblemCode == ProxyProblemCodes.PermissionDenied || !await access.CurrentAsync()
+                ? Results.Forbid() : Results.BadRequest(new { problemCode = error.ProblemCode });
+        }
     }
 
     private static string AccountIdentity(HttpContext context, string actor, SquidAccountMutation account)

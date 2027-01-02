@@ -33,8 +33,8 @@ internal static class MihomoProfilePublicationChecks
         try
         {
             var repository = await CreateAsync(root);
-            var first = await repository.UpsertAsync(null, "first", "mihomo", null, default);
-            var second = await repository.UpsertAsync(null, "second", "mihomo", null, default);
+            var first = await repository.UpsertAsync(null, "first", "mihomo", null, static () => Task.FromResult(true), default);
+            var second = await repository.UpsertAsync(null, "second", "mihomo", null, static () => Task.FromResult(true), default);
             var selection = new MihomoProfilePublication(first.Id, first.Revision, null, null, first.CreatedAt, null);
             var operation = Guid.NewGuid(); var identity = new string('A', 64);
             await repository.ValidatePublicationAsync(selection, default);
@@ -52,10 +52,10 @@ internal static class MihomoProfilePublicationChecks
             Check((await repository.GetAsync(first.Id, default))!.IsActive, "Rejected operation leaves the previous active selection intact");
 
             var stale = new MihomoProfilePublication(second.Id, second.Revision, first.Id, committed.Revision, second.CreatedAt, first.CreatedAt);
-            committed = await repository.UpsertAsync(first.Id, "edited first", "mihomo", committed.Revision, default);
+            committed = await repository.UpsertAsync(first.Id, "edited first", "mihomo", committed.Revision, static () => Task.FromResult(true), default);
             await Denied("profile_selection_conflict", () => repository.CommitPublicationAsync(Guid.NewGuid(), stale, identity, default));
             await Denied("profile_selection_conflict", () => repository.CommitPublicationAsync(operation, selection, identity, default));
-            var deleted = await repository.UpsertAsync(null, "deleted", "mihomo", null, default);
+            var deleted = await repository.UpsertAsync(null, "deleted", "mihomo", null, static () => Task.FromResult(true), default);
             await using var database = new SqliteConnection("Data Source=" + Path.Combine(root, "profiles.db"));
             await database.OpenAsync();
             async Task Sql(string sql) { await using var command = database.CreateCommand(); command.CommandText = sql; await command.ExecuteNonQueryAsync(); }
@@ -87,7 +87,7 @@ internal static class MihomoProfilePublicationChecks
             var outcomes = await Task.WhenAll(Task.Run(CommitConcurrent), Task.Run(CommitConcurrent));
             Check(outcomes.Count(x => x) == 1 && (await repository.GetAsync(first.Id, default))!.Revision == committed.Revision + 1,
                 "Concurrent distinct operations cannot both claim one frozen selection");
-            var recycled = await repository.UpsertAsync(null, "recycled", "mihomo", null, default);
+            var recycled = await repository.UpsertAsync(null, "recycled", "mihomo", null, static () => Task.FromResult(true), default);
             var currentActive = (await repository.GetAsync(first.Id, default))!;
             var recycleSelection = new MihomoProfilePublication(recycled.Id, recycled.Revision, first.Id,
                 currentActive.Revision, recycled.CreatedAt, first.CreatedAt);
@@ -105,7 +105,7 @@ internal static class MihomoProfilePublicationChecks
             var subscriptions = new SqliteProxySubscriptionRepository(new Environment(root),
                 Options.Create(new StorageOptions { DatabasePath = Path.Combine(root, "profiles.db") }), new EphemeralDataProtectionProvider());
             var subscription = await subscriptions.CreateAsync("test feed", recreated.Id, "https://feed.example.test",
-                RelaxKonOS.Protocol.Proxy.ProxySubscriptionDownloadRoute.Direct, default);
+                RelaxKonOS.Protocol.Proxy.ProxySubscriptionDownloadRoute.Direct, static () => Task.FromResult(true), default);
             var beforeRefresh = (await subscriptions.GetAsync(subscription.Id, default))!.Subscription;
             var active = (await repository.GetAsync(recreated.Id, default))!;
             var refresh = new MihomoSubscriptionRefresh(subscription.Id, DateTimeOffset.UtcNow);

@@ -110,8 +110,15 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         });
         app.UseAuthorization();
         Guid? generation = null;
+        var replaceBefore = false;
+        var replaceDuring = false;
         app.MapSquidObservation((_, _) => Task.FromResult(generation),
-            async (context, execute) => await (await execute(context.RequestServices, context.RequestAborted)).ExecuteAsync(context));
+            async (context, execute) =>
+            {
+                if (replaceBefore) context.User = new ClaimsPrincipal(context.User);
+                if (replaceDuring) host.during = () => context.User = new ClaimsPrincipal(context.User);
+                await (await execute(context.RequestServices, context.RequestAborted)).ExecuteAsync(context);
+            });
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -151,6 +158,10 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         await Read(HttpStatusCode.Forbidden);
         await Status(HttpStatusCode.Forbidden);
         host.Mode = ServerMode.System;
+        replaceBefore = true;
+        await Read(HttpStatusCode.Forbidden);
+        await Status(HttpStatusCode.Forbidden);
+        replaceBefore = false;
         if (host.calls != 0) throw new Exception("Denied observation reached the system Helper");
         var valid = new SquidNativeSample(SquidServiceState.Stopped, SquidAuthenticationSource.Undeclared,
             [new(1, 1, 1, SquidDirectiveKind.Listener, "http_port", 3128),
@@ -267,6 +278,11 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         Console.WriteLine("PASS Squid authenticated listener submission, explicit confirmation, immutable receipt after generation change.");
         await Post(GatewayProxyRoutes.ListenerValidate, review, HttpStatusCode.Conflict);
         Console.WriteLine("PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.");
+        replaceDuring = true;
+        await Read(HttpStatusCode.Forbidden);
+        await Status(HttpStatusCode.Forbidden);
+        replaceDuring = false;
+        Console.WriteLine("PASS Squid principal replacement denied before Helper dispatch and after native read.");
         host.during = () => generation = Guid.NewGuid();
         await Read(HttpStatusCode.Forbidden);
         await Status(HttpStatusCode.Forbidden);

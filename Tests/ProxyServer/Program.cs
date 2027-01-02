@@ -195,18 +195,30 @@ try
     Check(!encrypted.Contains(state.Credentials.Single().Value) && !encrypted.Contains("Phone"), "Persisted state protected");
 
     // Subscriptions: only the issuing response ever carries the token.
-    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", Guid.NewGuid().ToString("N"), default), "proxy_server.subscription_base_invalid");
+    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", Guid.NewGuid().ToString("N"), static () => Task.FromResult(true), default), "proxy_server.subscription_base_invalid");
     var draft = (await service.ReadAsync(default)).Configuration;
     Check(await service.SaveAsync(new(draft.Revision, [reality], "https://subs.example.com/"), default) is null, "Record the share host");
-    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(Guid.NewGuid(), ["uri"]), "actor", Guid.NewGuid().ToString("N"), default), "proxy_server.credential_not_found");
-    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["openvpn"]), "actor", Guid.NewGuid().ToString("N"), default), "proxy_server.export_unsupported");
-    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["uri"], DateTimeOffset.UtcNow.AddMinutes(-1)), "actor", Guid.NewGuid().ToString("N"), default),
+    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(Guid.NewGuid(), ["uri"]), "actor", Guid.NewGuid().ToString("N"), static () => Task.FromResult(true), default), "proxy_server.credential_not_found");
+    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["openvpn"]), "actor", Guid.NewGuid().ToString("N"), static () => Task.FromResult(true), default), "proxy_server.export_unsupported");
+    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["uri"], DateTimeOffset.UtcNow.AddMinutes(-1)), "actor", Guid.NewGuid().ToString("N"), static () => Task.FromResult(true), default),
         "proxy_server.subscription_expiry_invalid");
-    var issued = await service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", default);
-    var issuedReplay = await service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", default);
+    var originalState = await store.ReadAsync(default);
+    await QueueBoundaryChecks.VerifySecretResponsesAsync(root, originalState, helper, phone.Id);
+    try
+    {
+        await service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", static () => Task.FromResult(false), default);
+        throw new Exception("Revoked subscription was issued.");
+    }
+    catch (ProxyOperationValidationException denied) when (denied.ProblemCode == ProxyProblemCodes.PermissionDenied) { }
+    var afterDenial = await store.ReadAsync(default);
+    Check(afterDenial.Subscriptions.Length == originalState.Subscriptions.Length && afterDenial.Receipts.Count == originalState.Receipts.Count,
+        "Revoked issuance committed a token or receipt.");
+    Console.WriteLine("PASS protected inbound subscription head refused without a token or receipt.");
+    var issued = await service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", static () => Task.FromResult(true), default);
+    var issuedReplay = await service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", static () => Task.FromResult(true), default);
     Check(issuedReplay.Subscription.Id == issued.Subscription.Id && issuedReplay.Token == "" && issuedReplay.Urls.Count == 0,
         "Subscription retry returns the original resource without reissuing or exposing its token");
-    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["sing-box"]), "actor", "subscription-key", default),
+    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["sing-box"]), "actor", "subscription-key", static () => Task.FromResult(true), default),
         "proxy_server.idempotency_conflict");
     Check(issued.Token.Length is >= 40 and <= 64, "Subscription token length");
     Check(issued.Urls.Single() == "https://subs.example.com" + ProxyServerRoutes.PublicSubscriptionRoot + "/" + issued.Token + "/uri",
@@ -356,7 +368,7 @@ try
 
     Check(await service.SaveCredentialAsync(new(null, alice, "Laptop", [realityId]), default) is null, "Create a second credential");
     var laptop = (await service.ReadAsync(default)).Credentials.Single(c => c.Name == "Laptop");
-    var laptopSubscription = await service.IssueSubscriptionAsync(new(laptop.Id, ["uri", "sing-box"]), "actor", Guid.NewGuid().ToString("N"), default);
+    var laptopSubscription = await service.IssueSubscriptionAsync(new(laptop.Id, ["uri", "sing-box"]), "actor", Guid.NewGuid().ToString("N"), static () => Task.FromResult(true), default);
     Check(laptopSubscription.Urls.Count == 2, "Every requested format gets a url");
     var liveRow = (await store.ReadAsync(default)).Subscriptions.Single(s => s.Id == laptopSubscription.Subscription.Id);
     var liveRevision = ProxyServerService.SubscriptionRevision(liveRow);
@@ -397,7 +409,7 @@ try
     var afterDelete = await store.ReadAsync(default);
     Check(afterDelete.Subscriptions.Single().Id == retired.Id && afterDelete.Credentials.Any(c => c.Id == phone.Id) &&
         afterDelete.Receipts.Count == revokedState.Receipts.Count, "Subscription deletion exceeded its scope");
-    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", default),
+    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", static () => Task.FromResult(true), default),
         "proxy_server.subscription_not_found");
     await ThrowsAsync(() => service.SubscriptionContentAsync(issued.Token, "uri", default), "proxy_server.subscription_invalid");
     Console.WriteLine("PASS revoked subscription exact deletion, duplicate and active refusal, issue replay denied and sibling retained");
@@ -525,11 +537,30 @@ try
 
     var operations = new ProxyOperationStore(new Paths(root), NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases());
     var count = 0;
-    var first = await queue.EnqueueAsync("actor", "same-key", "check", new { Value = 1 }, operations, _ => { Interlocked.Increment(ref count); return Task.FromResult<string?>(null); }, default);
-    var replay = await queue.EnqueueAsync("actor", "same-key", "check", new { Value = 1 }, operations, _ => throw new Exception("Must not run twice"), default);
+    using (var cancel = new CancellationTokenSource())
+    {
+        var admissionChecks = 0;
+        var beforeCancel = await store.ReadAsync(default);
+        try
+        {
+            await queue.EnqueueAsync("actor", "same-key", "check", new { Value = 0 }, operations,
+                _ => throw new Exception("A cancelled request executed."), () =>
+                {
+                    if (++admissionChecks == 2) cancel.Cancel();
+                    return Task.FromResult(true);
+                }, cancel.Token);
+            throw new Exception("Cancellation at operation commit was ignored.");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        Check(admissionChecks == 2 && await store.MatchesAsync(beforeCancel, default),
+            "Cancellation left an inbound reservation.");
+        Console.WriteLine("PASS cancelled operation commit released its unpublished key without changing protected business state.");
+    }
+    var first = await queue.EnqueueAsync("actor", "same-key", "check", new { Value = 1 }, operations, _ => { Interlocked.Increment(ref count); return Task.FromResult<string?>(null); }, static () => Task.FromResult(true), default);
+    var replay = await queue.EnqueueAsync("actor", "same-key", "check", new { Value = 1 }, operations, _ => throw new Exception("Must not run twice"), static () => Task.FromResult(true), default);
     Check(first.OperationId == replay.OperationId && count == 1, "Idempotent replay");
-    await ThrowsAsync(() => queue.EnqueueAsync("actor", "same-key", "check", new { Value = 2 }, operations, _ => Task.FromResult<string?>(null), default), "proxy_server.idempotency_conflict");
-    await ThrowsAsync(() => queue.EnqueueAsync("actor", " ", "check", new { Value = 1 }, operations, _ => Task.FromResult<string?>(null), default), "proxy_server.idempotency_key_required");
+    await ThrowsAsync(() => queue.EnqueueAsync("actor", "same-key", "check", new { Value = 2 }, operations, _ => Task.FromResult<string?>(null), static () => Task.FromResult(true), default), "proxy_server.idempotency_conflict");
+    await ThrowsAsync(() => queue.EnqueueAsync("actor", " ", "check", new { Value = 1 }, operations, _ => Task.FromResult<string?>(null), static () => Task.FromResult(true), default), "proxy_server.idempotency_key_required");
 
     var beforeUninstall = await store.ReadAsync(default);
     Check(beforeUninstall.Published != null && beforeUninstall.Configuration.Revision > 0 && beforeUninstall.Credentials.Length == 1 &&
@@ -548,7 +579,7 @@ try
         var beforeRemoval = await store.ReadAsync(default);
         var calls = helper.UninstallCalls;
         Task<ProxyOperationDto> RemoveRuntime() => queue.EnqueueAsync("actor", "runtime-remove-" + keepData,
-            "runtime.uninstall", new { keepData }, operations, ct => service.UninstallAsync(keepData, ct), default);
+            "runtime.uninstall", new { keepData }, operations, ct => service.UninstallAsync(keepData, ct), static () => Task.FromResult(true), default);
         var request = await RemoveRuntime();
         using var uninstallTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while ((await operations.GetAsync(request.OperationId, uninstallTimeout.Token))?.State is

@@ -83,7 +83,7 @@ internal static class MihomoServerInstallationAcceptance
                 "Ordinary runtime authority becomes available only after the actual installation is confirmed");
             Check((await restarted.Install.InstallAsync(operationId, 0, plan, material, default)).Outcome == MihomoPublicationOutcome.Confirmed
                 && transport.InstallCalls == 1, "Real first-install replay returns its verified result without another installation");
-            var replay = coordinator.Start(InstallationServiceId.Mihomo, InstallationOperationKind.Install,
+            var replay = coordinator.StartInteractive(static () => { }, InstallationServiceId.Mihomo, InstallationOperationKind.Install,
                 JsonSerializer.SerializeToElement(request, new JsonSerializerOptions(JsonSerializerDefaults.Web)), "native-ledger", plan.Request.IdempotencyKey);
             Check(replay.OperationId == operationId && transport.InstallCalls == 1, "Ledger replay retains operation identity and never repeats real install");
             foreach (var change in new[] { RuntimeChange.Repair, RuntimeChange.Update, RuntimeChange.Rollback, RuntimeChange.Uninstall, RuntimeChange.Install })
@@ -101,7 +101,7 @@ internal static class MihomoServerInstallationAcceptance
                     RuntimeChange.Rollback => InstallationOperationKind.Rollback, RuntimeChange.Uninstall => InstallationOperationKind.Uninstall,
                     _ => InstallationOperationKind.Install
                 };
-                var operation = coordinator.Start(InstallationServiceId.Mihomo, kind,
+                var operation = coordinator.StartInteractive(static () => { }, InstallationServiceId.Mihomo, kind,
                     JsonSerializer.SerializeToElement(new ManagedRuntimeInstallationRequest(true, nextPlan), new JsonSerializerOptions(JsonSerializerDefaults.Web)), "native-ledger", key);
                 var terminal = await ManagedRuntimeLedgerFixture.TerminalAsync(coordinator, operation.OperationId);
                 var after = await lifecycle.QueryAsync(default, operation.OperationId);

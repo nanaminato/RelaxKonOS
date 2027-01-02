@@ -1,0 +1,127 @@
+2027-01-02 +08:00 Windows loopback and isolated Linux. Temporary databases, test identity, synthetic downloader and engine. No installed mode verified.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1078-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1078-build.log -Tail 6;if($c){exit $c};dotnet build Tests/ManagedRuntimes --no-restore -v quiet *> artifacts/1078-managed.log;$c=$LASTEXITCODE;Get-Content artifacts/1078-managed.log -Tail 5;if($c){exit $c}
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1078-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1078-build.log -Tail 6;if($c){exit $c};foreach($case in 'subscription-recovery-only','business-transfer-only','proxy-configuration-only','proxy-observation-lease-only','proxy-subscription-boundary-only','host-storage-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1078-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1078-$case.log" -Tail 8;if($c){exit $c}}
+foreach ($case in 'subscription-recovery-only','business-transfer-only','proxy-configuration-only','proxy-observation-lease-only','proxy-subscription-boundary-only','host-storage-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1078-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1078-linux-$case.log" -Tail 4;if($c){exit $c}}
+dotnet Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> artifacts/1078-publish.log;$c=$LASTEXITCODE;Get-Content artifacts/1078-publish.log -Tail 7;if($c){exit $c}
+$runner=(Resolve-Path Tests/ManagedRuntimes/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> "artifacts/1078-linux-publish.log";$c=$LASTEXITCODE;Get-Content "artifacts/1078-linux-publish.log" -Tail 4;if($c){exit $c}
+$env:ANDROID_USER_HOME='D:\environments\Android\.android'; & {Get-Date -Format o;Get-Service -Name '*RelaxKon*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table;Get-Process -Name '*RelaxKon*' -ErrorAction SilentlyContinue | Select-Object ProcessName,Id |Format-Table;"Remote configuration present: $(Test-Path .codex-scratch/remote-acceptance/connections.local.md)";adb devices | ForEach-Object {$_ -replace '^\S+\s+(device|offline|unauthorized)$','[redacted] $1'}} |Tee-Object artifacts/1078-probe.log
+
+SHA256
+c6efe4d49f8507452b2a7e9d90398b7e9992a43cedbb27f957559710bffc43d4  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+6be83a639dafb44cacc8930e4e8b802a3118464805a5aa7ba256b00a2944ea94  RelaxKonOS.Server/Proxy/ProxyConfigurationTransactionService.cs
+bb02b35e2449c6fd6fb7376829c1bede0b5cefc12a01c4494fb9dd3c5bf30c10  RelaxKonOS.Server/Proxy/ProxySubscriptionService.cs
+607da6c5d5c790f8bae8cce8f0ec07a433847e90d71cb9f1634620e66c3f9d2c  RelaxKonOS.Server/Proxy/ProxySubscriptionRepository.cs
+510ac6a76fd0f69dfe8b507b7d139ae4e7c93dfe4b1adcbc9ef5c23b6eb45bce  RelaxKonOS.Server/Proxy/ProxyProfileRepository.cs
+a084ed4d4f3ca02f702633e2d156c4bef3e633153b8c19b17eda162b74de210e  Shared/RelaxKonOS.Protocol/Proxy/ProxyContracts.cs
+e4c7844083ac1fab6ac2608679ddf35edfb89f5bc2d5ff35bd62e52a48cb6bcb  Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs
+8e6c24cc59ea3cf7381bdb69b727c8c5759bef224d5183120016897f06246af2  Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs
+da2620d75bc003f22c94780d4c7a4e77c5978fb30b15c37d7da55260ef3ce228  Tests/Server/RelaxKonOS.Server.Tests/ProxyObservationLeaseChecks.cs
+b203c65ec03a7feb516cde28c856521f6e36f56bcb6f117f7c5c6a784874004c  Tests/Server/RelaxKonOS.Server.Tests/ProxyConfigurationChecks.cs
+fbb22af5c3659ee81499e438a69b8ff79c86f35922ddf92f6d8fba7b5190bee3  Tests/ManagedRuntimes/MihomoPublicationTransactionChecks.cs
+e6a1d5c1922a28577497645f5ecc42e53261d836ad0c0431aee8c8ddad5bc5e5  Tests/ManagedRuntimes/MihomoProfilePublicationChecks.cs
+03cb4d4d32b053076a99705419dd55e7b6acd773a97cb439b15ac44e4c76ce51  Tests/ManagedRuntimes/MihomoServerPublicationAcceptance.cs
+ac40eb63c1c21df6df129e8cc92fcde7ea882c38f3d1e8e0557ae2d006da3faa  Tests/ManagedRuntimes/ProxyAuthenticatedPublicationChecks.DirectFixtures.cs
+a543e2ae1223c36eed1192eb9e36b7e64e004a6c79fd9a95ba9c2e8c85d166cd  Tests/ManagedRuntimes/ProxyAuthenticatedPublicationChecks.DirectReload.cs
+9d572411c4957de5a0526526eb9127fcaaac1e896f17feccc2807d17d76db8cf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+48328fcd61da93019be0dc1a007c57fccdefe1c4847826e225d25861ff1c3f74  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+13127c5cfd68adc21283be7bd7976eab8a4a8a35b3facdacebcb908e09038c1a  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll
+da4fc63db9dbda2a1ae676c68cc194a38a9bc30b37b9d98815939a97bd33fd42  artifacts/1078-build.log
+4bc7891183cf7dda15e8f71b120d7399f903fb7a96932500870eba0cc80b04af  artifacts/1078-business-transfer-only.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1078-host-storage-only.log
+928e6e4c263b032afb0527befdd32db98e82d93ea2004bb0af47f1e7306c6a87  artifacts/1078-linux-business-transfer-only.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1078-linux-host-storage-only.log
+122ec43d7418d1665e82135a3df643027205200a861c45464e8f0c2d1b33d23d  artifacts/1078-linux-proxy-configuration-only.log
+8903c833067a10512f4b026cfdb4d67e10c6431ec117068f3eab80acfe30d8d2  artifacts/1078-linux-proxy-observation-lease-only.log
+fc456841906cbba2f7fed56764493ac0f245f0a836d7ff3a6fab2c1447d4d421  artifacts/1078-linux-proxy-subscription-boundary-only.log
+465ff33163e19552b78d5e3ddc8870ed24949df80e5f7c258943b0eb331951b2  artifacts/1078-linux-publish.log
+0ac674a64fb002c19fa8bb0a918c643147abbc4dfc4c5f53c7ec6c1e12cbf930  artifacts/1078-linux-subscription-recovery-only.log
+dfeeff91433196b4f135a3f8af1825e385bc0f2eda2f3cc9792e780f50402b01  artifacts/1078-managed.log
+d0648d1874d99abb6805634e59b0de487bca58ab0f5b5f7364f350f329249aa9  artifacts/1078-probe.log
+122ec43d7418d1665e82135a3df643027205200a861c45464e8f0c2d1b33d23d  artifacts/1078-proxy-configuration-only.log
+8903c833067a10512f4b026cfdb4d67e10c6431ec117068f3eab80acfe30d8d2  artifacts/1078-proxy-observation-lease-only.log
+52a21b58d73c102df3bbe2e25e6817dd6801990b690d1bbd5e61c81a9d27db41  artifacts/1078-proxy-subscription-boundary-only.log
+201d57253c1d3bf776f70a305b6752903dfa76c4ed56ab3cd9adc0487e8336f1  artifacts/1078-publish.log
+def9ffbe91c806b455506ae3dae42027615e2cfa3f41284e83b3a457f1f8cb65  artifacts/1078-subscription-recovery-only.log
+
+1078-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.32
+
+1078-business-transfer-only.log
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1078-host-storage-only.log
+Host storage migrations, profile repository and subscription receipts passed.
+
+1078-linux-business-transfer-only.log
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1078-linux-host-storage-only.log
+Host storage migrations, profile repository and subscription receipts passed.
+
+1078-linux-proxy-configuration-only.log
+Proxy configuration activation and rollback checks passed.
+
+1078-linux-proxy-observation-lease-only.log
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1078-linux-proxy-subscription-boundary-only.log
+Subscription background boundary checks passed: 56
+
+1078-linux-publish.log
+Mihomo Server publication transaction checks passed: 117
+
+1078-linux-subscription-recovery-only.log
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1078-managed.log
+    148 个警告
+    0 个错误
+
+已用时间 00:00:07.95
+
+1078-probe.log
+2027-01-02T02:28:10.7468291+08:00
+
+Name                                                                     Status
+----                                                                     ------
+RelaxKonOSPersonalHelper-[SID] Running
+
+
+ProcessName                    Id
+-----------                    --
+RelaxKonOS.PrivilegedHelper  5680
+RelaxKonOS.Server           18760
+
+Remote configuration present: False
+List of devices attached
+
+
+1078-proxy-configuration-only.log
+Proxy configuration activation and rollback checks passed.
+
+1078-proxy-observation-lease-only.log
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1078-proxy-subscription-boundary-only.log
+Subscription background boundary checks passed: 56
+
+1078-publish.log
+Mihomo Server publication transaction checks passed: 116
+
+1078-subscription-recovery-only.log
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

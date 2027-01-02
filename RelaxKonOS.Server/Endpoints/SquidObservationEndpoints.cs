@@ -5,6 +5,7 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Server.GatewayProxy;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Stateless;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -34,18 +35,26 @@ internal static class SquidObservationEndpoints
         void Map(string path, Route route)
         {
             bool management = route is Route.Preview or Route.Validate or Route.Apply or Route.Receipt;
-            Task ExecuteAsync(HttpContext context) => executeScoped(context, (services, ct) => HandleAsync(context,
+            Task ExecuteAsync(HttpContext context)
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                var principal = context.User;
+                if (BusinessRemovalScope.From(principal) is not { } login)
+                    return Results.Forbid().ExecuteAsync(context);
+                var access = new WorkspaceRequestAccess(context, principal, login, management ? "ProxyManage" : policy.ReadPolicy);
+                return executeScoped(context, (services, ct) => HandleAsync(context, access,
                     services.GetRequiredService<ObservationScopeFactory>(),
                     services.GetRequiredService<SquidNativeReader>(),
                     services.GetRequiredService<IAuthorizationService>(), route, ct));
+            }
             app.MapMethods(path, [management ? "POST" : "GET"], ExecuteAsync)
                 .RequireAuthorization(management ? "ProxyManage" : policy.ReadPolicy);
         }
 
-        async Task<IResult> HandleAsync(HttpContext context, ObservationScopeFactory scopes,
+        async Task<IResult> HandleAsync(HttpContext context, WorkspaceRequestAccess access, ObservationScopeFactory scopes,
             SquidNativeReader reader, IAuthorizationService authorization, Route route, CancellationToken ct)
         {
-            context.Response.Headers.CacheControl = "no-store";
+            if (!await access.CurrentAsync()) return Results.Forbid();
             if (context.Request.Query.Count != 0) return Results.BadRequest();
             var scope = await scopes.CreateAsync(context.User, policy, ct);
             if (scope == null || !reader.SupportsRead) return Results.Forbid();
@@ -53,8 +62,10 @@ internal static class SquidObservationEndpoints
             if (generation == null || generation == Guid.Empty) return Results.Forbid();
             async Task<bool> MayManage() => (await authorization.AuthorizeAsync(context.User, null, "ProxyManage")).Succeeded;
             var manage = await MayManage();
-            async Task<bool> Current() => reader.SupportsRead && await scopes.CreateAsync(context.User, policy, ct) == scope &&
-                await currentGeneration(scope, ct) == generation && await MayManage() == manage;
+            if (!access.Matches()) return Results.Forbid();
+            async Task<bool> Current() => access.Matches() && reader.SupportsRead &&
+                await scopes.CreateAsync(context.User, policy, ct) == scope &&
+                await currentGeneration(scope, ct) == generation && await MayManage() == manage && await access.CurrentAsync();
             async Task<bool> Authorized() => manage && await Current();
             try
             {

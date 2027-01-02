@@ -15,7 +15,7 @@ internal static class ProxyTunBoundaryChecks
             Check(activation.Enabled && activation.RouteExclusions.Contains("192.0.2.20/32") && f.Devices.Calls == 1,
                 "Activation preserves the captured management path and requires adapter observation");
             var writer = f.Writer();
-            Check(await writer.UpdateAsync(Request((await f.Reader.GetAsync(default)) with { MixedPort = 8123 }), default) is null,
+            Check(await writer.UpdateAsync(Request((await f.Reader.GetAsync(default)) with { MixedPort = 8123 }), static () => Task.FromResult(true), default) is null,
                 "An independent settings writer can update the live configuration");
             var rewritten = MihomoManagedConfiguration.ReadTunActivation(await File.ReadAllTextAsync(f.Active));
             Check(rewritten.Enabled && rewritten.RouteExclusions.SequenceEqual(activation.RouteExclusions),
@@ -145,7 +145,7 @@ internal static class ProxyTunBoundaryChecks
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             f.BlockReload = async ct => { started.TrySetResult(); await release.Task.WaitAsync(ct); };
-            var write = f.Writer().UpdateAsync(Request((await f.Reader.GetAsync(default)) with { MixedPort = 8123 }), default);
+            var write = f.Writer().UpdateAsync(Request((await f.Reader.GetAsync(default)) with { MixedPort = 8123 }), static () => Task.FromResult(true), default);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using var cancelled = new CancellationTokenSource();
             var tun = f.Safety.EnableAsync(Guid.NewGuid(), null, cancelled.Token);
@@ -164,7 +164,7 @@ internal static class ProxyTunBoundaryChecks
             f.BlockReload = async ct => { started.TrySetResult(); await release.Task.WaitAsync(ct); };
             var enable = f.Safety.EnableAsync(Guid.NewGuid(), null, default);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            var write = f.Writer().UpdateAsync(Request((await f.Reader.GetAsync(default)) with { MixedPort = 8123 }), default);
+            var write = f.Writer().UpdateAsync(Request((await f.Reader.GetAsync(default)) with { MixedPort = 8123 }), static () => Task.FromResult(true), default);
             var disable = f.Safety.EmergencyDisableAsync(default);
             try { Check(!write.IsCompleted && !disable.IsCompleted,
                 "A live activation protects both publication writes and safety teardown from concurrent execution"); }

@@ -39,8 +39,7 @@ internal sealed class ProxySubscriptionRecovery(IProxySubscriptionRepository sub
         StateRestoreResult<Intent> result;
         try
         {
-            result = EncryptedBusinessStateVault.Restore<Intent>(EncryptedBusinessStateVault.Decode(request.Data),
-                Domain, scope.HostId, scope.SubjectId, 0, scope.Key);
+            result = scope.RestoreDefinition<Intent>(request.Data, Domain);
         }
         catch (JsonException) { throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid); }
         if (result.Outcome == StateRestoreOutcome.KeyUnavailable)

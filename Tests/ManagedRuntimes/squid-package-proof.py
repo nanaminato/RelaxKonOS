@@ -220,7 +220,7 @@ def run():
     worker, pid = server(initial_phase)
     token = login()
     if recovery_cut:
-        assert value(api + "/gateway-proxy/squid/status", token)["recoveryRequired"] is False
+        assert value(api + "/gateway-proxy/squid/configuration", token)["status"]["recoveryRequired"] is False
     component = api + "/components/squid"
     state = value(component + "/state", token)
     if install:
@@ -309,7 +309,7 @@ def run():
             helper.kill()
             helper.wait(timeout=10)
         else:
-            assert value(api + "/gateway-proxy/squid/status", token)["recoveryRequired"] is False
+            assert value(api + "/gateway-proxy/squid/configuration", token)["status"]["recoveryRequired"] is False
             (root / "drop-package-reply").touch()
 
         def completed_live():
@@ -369,7 +369,7 @@ def run():
     if live_loss:
         assert complete == live_terminal and server_ledger.read_bytes() == original_ledger
     if reply_drop or recovery_cut:
-        assert value(api + "/gateway-proxy/squid/status", token)["recoveryRequired"] is False
+        assert value(api + "/gateway-proxy/squid/configuration", token)["status"]["recoveryRequired"] is False
     elevate(token)
     assert value(submit, token, data=payload, key=key, status=202) == complete
     assert value(path, token) == complete and request(api + "/installations/active?service=squid", token)[0] == 404
@@ -405,7 +405,7 @@ def run():
                      change="Uninstall", requestedVersion=None)
         blocked = value(component + "/plan", token, data=fresh)
         assert "component.recovery_required" in blocked["problems"], blocked
-        proxy = value(api + "/gateway-proxy/squid/status", token)
+        proxy = value(api + "/gateway-proxy/squid/configuration", token)["status"]
         assert proxy["recoveryRequired"]
         assert receipt.read_bytes() == native and (dpkg_log.read_bytes(), apt_ledger()) == ledger
         outcome = "REPLY DROP UNKNOWN" if reply_drop_unknown else "NATIVE UNKNOWN"

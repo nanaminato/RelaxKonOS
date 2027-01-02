@@ -5,13 +5,26 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     var databasePath = Path.Combine(root, "proxy-configuration.db");
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     var profiles = new SqliteProxyProfileRepository(new TestHostEnvironment(root), Options.Create(new StorageOptions { DatabasePath = databasePath }));
-    var profile = await profiles.UpsertAsync(null, "Transaction", MihomoEngine.Id, null, CancellationToken.None);
+    var profile = await profiles.UpsertAsync(null, "Transaction", MihomoEngine.Id, null, static () => Task.FromResult(true), CancellationToken.None);
     var engine = new TransactionTestEngine();
     var paths = new TestProxyPaths(Path.Combine(root, "proxy-configuration-files"));
     var publication = new MihomoPublicationStore(paths, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
     var service = new ProxyConfigurationTransactionService(paths, new ProxyEngineRegistry([engine]), profiles, new StaticProxySecretStore(), new MihomoControllerOptions(), publication);
-    TestAssert.Assert(await service.ApplyAsync(profile.Id, "mode: rule\ngeodata-mode: true\ngeo-auto-update: true\ngeox-url:\n  geoip: https://untrusted.example/geoip.dat\n\"external-controller\": 192.0.2.4:9090\n\"secret\": stale-secret\n", CancellationToken.None) is null,
+    Task<string?>? competing = null;
+    var admission = 0;
+    Task<bool> DuringApply()
+    {
+        if (++admission == 2)
+            competing = service.StoreAsync(profile.Id, "mode: global\n", default);
+        return Task.FromResult(competing?.IsCompleted != true);
+    }
+    TestAssert.Assert(await service.ApplyAsync(profile.Id, "mode: rule\ngeodata-mode: true\ngeo-auto-update: true\ngeox-url:\n  geoip: https://untrusted.example/geoip.dat\n\"external-controller\": 192.0.2.4:9090\n\"secret\": stale-secret\n", DuringApply, CancellationToken.None) is null,
         "Valid Proxy YAML was not applied.");
+    TestAssert.Assert(competing != null && await competing.WaitAsync(TimeSpan.FromSeconds(5)) == null &&
+        (await service.ReadStoredAsync(profile.Id, default))?.Contains("mode: global") == true &&
+        (await File.ReadAllTextAsync(Path.Combine(paths.GetProtectedConfigurationDirectory(), "active.yaml"))).Contains("mode: rule"),
+        "An overlapping draft write changed the submitted activation.");
+    Console.WriteLine("PASS overlapping profile writer waited through activation and changed only the next draft.");
     TestAssert.Assert(engine.ValidatedConfigurations.FirstOrDefault() is { } validated
         && validated.Contains("geodata-mode: false\n", StringComparison.Ordinal)
         && validated.Contains("geo-auto-update: false\n", StringComparison.Ordinal)
@@ -20,14 +33,37 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     var appliedProfile = await profiles.GetAsync(profile.Id, CancellationToken.None);
     TestAssert.Assert(appliedProfile is { IsActive: true } && appliedProfile.Revision == profile.Revision + 1,
         "Successful configuration application did not update active profile metadata exactly once.");
-    var second = await profiles.UpsertAsync(null, "Second", MihomoEngine.Id, null, CancellationToken.None);
+    var second = await profiles.UpsertAsync(null, "Second", MihomoEngine.Id, null, static () => Task.FromResult(true), CancellationToken.None);
     TestAssert.Assert(await service.StoreAsync(second.Id, "mode: global\n", CancellationToken.None) is null,
         "Second profile configuration was not stored.");
-    var stale = await profiles.UpsertAsync(null, "Stale", MihomoEngine.Id, null, default);
+    var draftBefore = await service.ReadStoredAsync(second.Id, default);
+    var permissionChecks = 0;
+    TestAssert.Assert(await service.ApplyAsync(second.Id, "mode: direct\n", () => Task.FromResult(++permissionChecks < 2), default)
+        == ProxyProblemCodes.PermissionDenied && await service.ReadStoredAsync(second.Id, default) == draftBefore,
+        "Revoked manual apply overwrote the previous draft.");
+    var directory = paths.GetProtectedConfigurationDirectory();
+    var beforeYaml = await File.ReadAllTextAsync(Path.Combine(directory, "active.yaml"));
+    var beforeBackups = Directory.GetFiles(directory, "backup-*.yaml").Order().ToArray();
+    var beforeRevision = (await publication.ReadAsync(default)).Revision;
+    foreach (var at in new[] { 1, 2, 3, 4 })
+    {
+        var checks = 0;
+        var problem = await service.ActivateStoredAsync(second.Id, () => Task.FromResult(++checks < at), default);
+        var unchanged = await publication.ReadAsync(default);
+        TestAssert.Assert(problem == ProxyProblemCodes.PermissionDenied && checks == at &&
+            unchanged.Revision == beforeRevision && unchanged.DirectReload == null &&
+            await File.ReadAllTextAsync(Path.Combine(directory, "active.yaml")) == beforeYaml &&
+            Directory.GetFiles(directory, "backup-*.yaml").Order().SequenceEqual(beforeBackups) &&
+            (await profiles.GetActiveAsync(default))?.Id == profile.Id, "Revoked profile activation changed state at " + at);
+    }
+    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, null, default) == ProxyProblemCodes.PermissionDenied,
+        "Manual activation without authority entered the queue path.");
+    Console.WriteLine("PASS profile draft and direct activation refused on control loss, no backup, active YAML, selection or journal drift.");
+    var stale = await profiles.UpsertAsync(null, "Stale", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
     TestAssert.Assert(await service.StoreAsync(stale.Id, "mode: rule\n", default) is null, "Stale fixture failed.");
     await publication.Gate.WaitAsync();
     var save = service.StoreAsync(stale.Id, "mode: global\n", default);
-    var activate = service.ActivateStoredAsync(stale.Id, default);
+    var activate = service.ActivateStoredAsync(stale.Id, static () => Task.FromResult(true), default);
     try
     {
         using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath}");
@@ -46,7 +82,7 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     {
         var reloads = engine.ReloadCalls;
         engine.BeforeNextReload = caller.Cancel;
-        TestAssert.Assert(await service.ActivateStoredAsync(second.Id, caller.Token) == ProxyProblemCodes.ConfigApplyFailed
+        TestAssert.Assert(await service.ActivateStoredAsync(second.Id, static () => Task.FromResult(true), caller.Token) == ProxyProblemCodes.ConfigApplyFailed
             && caller.IsCancellationRequested && engine.ReloadCalls == reloads + 2,
             "The accepted failed activation must complete one candidate reload and one compensation despite caller cancellation.");
     }
@@ -68,7 +104,7 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     {
         var reloads = engine.ReloadCalls;
         engine.BeforeNextReload = caller.Cancel;
-        TestAssert.Assert(await service.ActivateStoredAsync(second.Id, caller.Token) is null
+        TestAssert.Assert(await service.ActivateStoredAsync(second.Id, static () => Task.FromResult(true), caller.Token) is null
             && caller.IsCancellationRequested && engine.ReloadCalls == reloads + 1
             && await profiles.GetAsync(second.Id, CancellationToken.None) is { IsActive: true } activeSecond
             && activeSecond.Revision == second.Revision + 1
@@ -81,23 +117,23 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     TestAssert.Assert((await subscriptions.ListAsync(default)).Count == 0,
         "An active profile and controller reload cannot manufacture subscription provenance.");
     var subscription = await subscriptions.CreateAsync("second-feed", second.Id, "https://feed.example.test",
-        ProxySubscriptionDownloadRoute.Direct, default);
+        ProxySubscriptionDownloadRoute.Direct, static () => Task.FromResult(true), default);
     TestAssert.Assert((await subscriptions.ListAsync(default)) is [var recorded] && recorded.Id == subscription.Id,
         "Only an explicitly registered subscription may appear in the host catalog.");
     var refreshedAt = DateTimeOffset.UtcNow;
     var refresh = new ProxyQueuedSubscriptionRefresh(Guid.NewGuid(), new(subscription.Id, refreshedAt), "mode: global\n");
-    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, default, refresh) is null
+    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, null, default, refresh) is null
         && (await subscriptions.GetAsync(subscription.Id, default))!.Subscription.LastUpdatedAt == refreshedAt,
         "A queued refresh recognizes its own stored GEO-normalized draft and commits its timestamp.");
     var beforePending = await File.ReadAllTextAsync(Path.Combine(paths.GetProtectedConfigurationDirectory(), "active.yaml"));
     var activationReloads = engine.ReloadCalls;
-    TestAssert.Assert(await service.ActivateStoredAsync(profile.Id, default,
+    TestAssert.Assert(await service.ActivateStoredAsync(profile.Id, null, default,
             activation: new(Guid.NewGuid(), subscription.Id)) == ProxyProblemCodes.RecoveryRequired
         && engine.ReloadCalls == activationReloads && (await publication.ReadAsync(default)).DirectReload is null,
         "A queued activation must validate its original subscription/profile binding before reloading.");
     var failedActivation = Guid.NewGuid();
     engine.FailNextReload = true;
-    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, default, activation: new(failedActivation, subscription.Id))
+    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, null, default, activation: new(failedActivation, subscription.Id))
         == ProxyProblemCodes.ConfigApplyFailed && engine.ReloadCalls == activationReloads + 2
         && (await publication.ReadAsync(default)).SubscriptionActivationCompletions?.GetValueOrDefault(failedActivation) is { Confirmed: false }
         && (await subscriptions.GetAsync(subscription.Id, default))!.Subscription.LastUpdatedAt == refreshedAt,
@@ -108,7 +144,7 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
         && failure.OperationId == failedActivation && engine.ReloadCalls == activationReloads + 2,
         "Named recovery of the original failed activation must return the saved outcome without touching the runtime.");
     var staleRefresh = new ProxyQueuedSubscriptionRefresh(Guid.NewGuid(), new(Guid.NewGuid(), DateTimeOffset.UtcNow), "mode: direct\n");
-    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, default, staleRefresh) == ProxyProblemCodes.ConfigApplyFailed
+    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, null, default, staleRefresh) == ProxyProblemCodes.ConfigApplyFailed
         && await File.ReadAllTextAsync(Path.Combine(paths.GetProtectedConfigurationDirectory(), "active.yaml")) == beforePending,
         "A queued refresh cannot activate a different draft under its original identity.");
     var pendingMaterial = new RelaxKonOS.Protocol.ManagedRuntimes.MihomoPublishedRuntime("# pending publication\n", [], 9090,
@@ -116,7 +152,7 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     var managed = Guid.NewGuid();
     await publication.BeginAsync(managed, (await publication.ReadAsync(default)).Revision, pendingMaterial, default);
     TestAssert.Assert(await service.StoreAsync(second.Id, "mode: direct\n", default) == ProxyProblemCodes.RecoveryRequired
-        && await service.ActivateStoredAsync(profile.Id, default) == ProxyProblemCodes.RecoveryRequired
+        && await service.ActivateStoredAsync(profile.Id, static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired
         && await File.ReadAllTextAsync(Path.Combine(paths.GetProtectedConfigurationDirectory(), "active.yaml")) == beforePending,
         "Direct profile writes bypassed a pending managed publication.");
     await publication.AbortAsync(managed, null, notStarted: true, default);
@@ -124,13 +160,13 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     var reloadsBeforeUnknown = engine.ReloadCalls;
     var unknownActivation = Guid.NewGuid();
     engine.NextReloadProblem = ProxyProblemCodes.RecoveryRequired;
-    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, default, activation: new(unknownActivation, subscription.Id)) == ProxyProblemCodes.RecoveryRequired
+    TestAssert.Assert(await service.ActivateStoredAsync(second.Id, null, default, activation: new(unknownActivation, subscription.Id)) == ProxyProblemCodes.RecoveryRequired
         && engine.ReloadCalls == reloadsBeforeUnknown + 1 && await profiles.GetAsync(second.Id, default) == beforeUnknown
         && await File.ReadAllTextAsync(Path.Combine(paths.GetProtectedConfigurationDirectory(), "active.yaml")) == beforePending,
         "Unknown profile reload must preserve the prior file and metadata without another controller mutation.");
     var checkpoint = (await publication.ReadAsync(default)).DirectReload;
     TestAssert.Assert(checkpoint?.OperationId == unknownActivation && checkpoint.Profile?.ActivationSubscriptionId == subscription.Id
-        && await service.ActivateStoredAsync(profile.Id, default) == ProxyProblemCodes.RecoveryRequired
+        && await service.ActivateStoredAsync(profile.Id, static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired
         && engine.ReloadCalls == reloadsBeforeUnknown + 1 && (await publication.ReadAsync(default)).DirectReload == checkpoint,
         "The original direct checkpoint must block a subsequent activation without dispatching.");
     var queue = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases(), publication);
@@ -140,7 +176,7 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     await File.WriteAllTextAsync(receiptPath, JsonSerializer.Serialize(new[] { new { IdempotencyKey = "activation", Operation = running } }));
     var pendingActivation = await queue.GetAsync(unknownActivation, default);
     TestAssert.Assert(pendingActivation is { State: ProxyOperationState.Interrupted, Stage: "publication_pending", CompletedAt: null }
-        && await queue.EnqueueAsync("activation", running.Kind, (_, _) => throw new Exception("Replayed activation"), default) == pendingActivation
+        && await queue.EnqueueIdentifiedAsync("activation", running.Kind, (_, _, _, _) => throw new Exception("Replayed activation"), default) == pendingActivation
         && await activationRecovery.RetryAsync(unknownActivation, default) is
             { Outcome: RelaxKonOS.Protocol.ManagedRuntimes.RuntimeSwitchOutcome.RecoveryRequired } unresolved
         && unresolved.OperationId == unknownActivation && engine.ReloadCalls == reloadsBeforeUnknown + 1,

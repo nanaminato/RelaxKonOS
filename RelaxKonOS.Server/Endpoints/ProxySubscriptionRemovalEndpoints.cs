@@ -1,5 +1,3 @@
-using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.Proxy;
@@ -98,26 +96,19 @@ public static partial class ProxyEndpoints
 
     private static Task RemovalAsync(HttpContext context, ModuleResidencyCoordinator coordinator, RemovalPolicy policy,
         Func<ProxyRecordRemoval, Guid, string, Func<bool>, ProxyAuditStore, CancellationToken, Task<IResult>> execute) =>
-        ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
+        WithProxyControlAsync(context, coordinator, async (access, services, ct) =>
         {
-            context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            var user = context.User;
-            if (!Guid.TryParse(Actor(user), out var actor) || actor == Guid.Empty ||
-                !Guid.TryParse(user.FindFirstValue("sid"), out var session) || session == Guid.Empty ||
-                !Guid.TryParse(user.FindFirstValue("workspace_id"), out var workspace) || workspace == Guid.Empty ||
-                !Guid.TryParse(user.FindFirstValue("device_id"), out var device) || device == Guid.Empty)
-                return Results.Unauthorized();
-
+            var (actor, workspace, device, session) = access.Login;
             var store = services.GetService<ProxyRecordRemoval>();
             if (store == null) return Problem(policy.Unavailable, 503);
-            var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
-            bool Authorized() => authorization.AuthorizeAsync(user, null, "ProxyManage").GetAwaiter().GetResult().Succeeded;
+            bool Authorized() => access.CurrentAsync().GetAwaiter().GetResult();
             try
             {
-                return await execute(store, actor, $"{actor:D}/{session:D}/{workspace:D}/{device:D}", Authorized,
+                var result = await execute(store, actor, $"{actor:D}/{session:D}/{workspace:D}/{device:D}", Authorized,
                     services.GetRequiredService<ProxyAuditStore>(), ct);
+                return await access.CurrentAsync() ? result : Results.Forbid();
             }
             catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or
                 UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or

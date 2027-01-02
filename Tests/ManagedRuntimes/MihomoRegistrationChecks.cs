@@ -322,9 +322,9 @@ internal static class MihomoRegistrationChecks
         var files = services.GetRequiredService<InstallationFileReferenceStore>();
         const string actor = "official-install-scope";
         const string version = "v1.19.31";
-        var source = Path.Combine(builder.Environment.ContentRootPath, "official-install.fixture");
-        await File.WriteAllTextAsync(source, "the fixture cancels before copying", ct);
-        var file = files.RegisterStaged(domain.Id, actor, source, "fixture", () => File.Delete(source));
+        using var upload = new MemoryStream("the fixture cancels before copying"u8.ToArray());
+        var file = await files.StageUploadAsync(domain.Id, actor, "fixture", upload, upload.Length, ct);
+        var uploads = Path.Combine(builder.Environment.ContentRootPath, "data", "installation-packages");
         var request = new MihomoInstallationRequest(true, Version: version, FileReferenceId: file.Id);
         var options = JsonSerializer.SerializeToElement(request, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var entry = store.Create(domain.Id, InstallationOperationKind.Install, actor, actor,
@@ -347,7 +347,7 @@ internal static class MihomoRegistrationChecks
             original = await File.ReadAllBytesAsync(marker, ct);
             await domain.RequestCancelAsync(operation, ct);
             await cleanup.Entered.Task.WaitAsync(ct);
-            check(dispatches == 1 && !running.IsCompleted && File.Exists(source),
+            check(dispatches == 1 && !running.IsCompleted && InstallationUploadProbe.Held(uploads),
                 "The dispatched install retains its operation and source through asynchronous scope cleanup.");
         }
         finally
@@ -362,13 +362,13 @@ internal static class MihomoRegistrationChecks
         await coordinator.StartAsync(ct);
         var recovered = coordinator.Get(operation.OperationId)?.Operation;
         if (OperatingSystem.IsWindows())
-            check(coordinator.Start(domain.Id, operation.Kind, options, actor, actor) == recovered,
+            check(coordinator.StartInteractive(static () => { }, domain.Id, operation.Kind, options, actor, actor) == recovered,
                 "The Windows official install key returns the original interrupted result.");
         else
         {
             try
             {
-                coordinator.Start(domain.Id, operation.Kind, options, actor, "new-official-install");
+                coordinator.StartInteractive(static () => { }, domain.Id, operation.Kind, options, actor, "new-official-install");
                 throw new InvalidOperationException("Linux accepted an official archive without a signed plan.");
             }
             catch (InstallationException error) when (error.ProblemCode == InstallationProblemCodes.InvalidRequest) { }
@@ -378,7 +378,7 @@ internal static class MihomoRegistrationChecks
             && dispatches == 1
             && (!OperatingSystem.IsLinux() || helper.OriginalQueries.SequenceEqual([operation.OperationId]))
             && original.SequenceEqual(recoveredMarker)
-            && !File.Exists(source) && !Directory.Exists(official.VersionDirectory(version)),
+            && !InstallationUploadProbe.Held(uploads) && !Directory.Exists(official.VersionDirectory(version)),
             "The original install marker recovers without resolving a second installer or activating a release.");
         Console.WriteLine($"PASS MIHOMO OFFICIAL INSTALL SCOPE: original={operation.OperationId}; one installer scope; interrupted and recovered without redispatch");
     }

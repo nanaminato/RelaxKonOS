@@ -1,0 +1,118 @@
+Windows + Linux x64 Docker. Real external FRP v0.71.0, isolated loopback, no systemd. Tests invoke production provider, not installed Core. No application traffic sent outside container.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1085-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1085-build.log -Tail 6;if($c){exit $c};foreach ($case in 'observations-only','configuration-values-only','frps-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1085-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1085-$case.log" -Tail 8;if($c){exit $c}};foreach ($case in 'observations-only','configuration-values-only','frps-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$hostPath=(Resolve-Path .codex-scratch/guardian-agent-live-linux/runner/RelaxKonOS.Server.Tests).Path;$stage=if($case -like 'frpc-*'){'mkdir /tmp/runner; cp -R /test/. /tmp/runner/; cp /apphost /tmp/runner/RelaxKonOS.Server.Tests; chmod 700 /tmp/runner/RelaxKonOS.Server.Tests; exec dotnet /tmp/runner/RelaxKonOS.Server.Tests.dll "$1"'}else{'exec dotnet /test/RelaxKonOS.Server.Tests.dll "$1"'};docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" -v "${hostPath}:/apphost:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec $stage sh "--$case" *> "artifacts/1085-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1085-linux-$case.log" -Tail 4;if($c){exit $c}};foreach ($n in 1..2){$ErrorActionPreference="Stop";& ./Tests/Server/run-frpc-external-linux.ps1 *> "artifacts/1085-live-$n.log"; Get-Content "artifacts/1085-live-$n.log" -Tail 6}
+
+Environment probe from 1084
+SHA256
+2fc921497cb4746948eb587cf58c6d889e688d61a0ae83eaf10d4dc285bd1f59  RelaxKonOS.Server/Endpoints/TunnelEndpoints.cs
+dc04524afa635621a954c5169b4e823246099778aa5bbe8a27ab32627b93dea3  RelaxKonOS.Server/Tunnels/FrpTunnelProvider.cs
+221a7c7055e2099c67df9835210eb2dcfcff21a40d6b0019dbe78b77cf2f86d8  RelaxKonOS.Server/Tunnels/ManagedFrpsService.cs
+97de464f9677b36e59be54670f9c0e9a71754e14315fba433bafe8fcb006e913  RelaxKonOS.Server/Tunnels/FrpcChildSource.cs
+5869b3bb6a19777773726fa5aa7b6b4e1b1b893ff9730c79ad416e50ddceaaba  RelaxKonOS.Server/Tunnels/FrpcAccessStore.cs
+42dca664d1c5aeac97d238e3562c6b8b5e0bfbeb7a53fa92943758540443ed57  Tests/Server/RelaxKonOS.Server.Tests/FrpcHttpChecks.cs
+1476b03ac0b5243df64935c206aa29b49486ca067a90cd0ba335f8e860b4dd17  Tests/Server/RelaxKonOS.Server.Tests/ManagedFrpsChecks.cs
+a5faf7c56e07788e180dec7c6b5844d04731708585c2c2f23f11cf9fd54e2a12  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+64f0e2f16fc7740a3e1cad642cf3dc090e1561d1b74e24f8a81d7573844caa00  Tests/Server/run-frpc-external-linux.ps1
+7d0563a0b18cac3ef139ef21c9d8c1519c5376fe4a702a5fc7c42b69c66e6f22  Tests/Server/RelaxKonOS.Server.Tests/FrpcExternalLiveChecks.cs
+dec9fd36019175df17aa09df3ce064d83b641ff999ed6f15d1d543d1a1b85b34  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+f982ea1dd40adf8069f310a22758eff663bea8f78c80dd22a8aab31302f66147  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+84f27e39f11169f7adcef8e8b70c9329de17747b1f14dad9fb95eef5682ea716  .codex-scratch/frp-live/frp.tar.gz
+00bc9d8bd5533b73be72ab22d2b8bb9ee8e3788d63c3231e82767ec59268b026  artifacts/1084-probe.log
+7ba0cddea654804a7f6454e755bbcbba5866a7da6fbdff4ea5cf3d8384c53244  artifacts/1085-build.log
+da30a960d8135f301d77c4ddf3580a03142165c95e270d83c937e8585358e9ad  artifacts/1085-configuration-values-only.log
+dfa71380232cab62219768e64562279d4dc84fe3c23d557e90b62b0fe3a39d9c  artifacts/1085-frps-only.log
+da30a960d8135f301d77c4ddf3580a03142165c95e270d83c937e8585358e9ad  artifacts/1085-linux-configuration-values-only.log
+dfa71380232cab62219768e64562279d4dc84fe3c23d557e90b62b0fe3a39d9c  artifacts/1085-linux-frps-only.log
+e93b27b967c8da2bb22828eeb82e8b11baf05f9bee8cc511f4416b9ac3057414  artifacts/1085-linux-observations-only.log
+858147778960a3d3e38a0fbb5721efc6d715493493c3241e4278c778494e232b  artifacts/1085-live-1.log
+858147778960a3d3e38a0fbb5721efc6d715493493c3241e4278c778494e232b  artifacts/1085-live-2.log
+f6c05e0a70eef283ddae35451701cf0026d5ba976e9262546903dcb159d6ae04  artifacts/1085-observations-only.log
+2027-01-02T03:14:16.9010311+08:00
+sha256:b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f
+RelaxKonOSPersonalHelper-[SID] Running
+RelaxKonOS.PrivilegedHelper
+RelaxKonOS.Server
+Remote configuration present: False
+List of devices attached
+
+1085-build.log 2027-01-02T03:20:23.040175+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:10.52
+
+1085-configuration-values-only.log 2027-01-02T03:20:31.080619+08:00
+PASS FRPC denied profile, credential and definition writes rolled back with audit.
+PASS conditional token rotation across contexts, stale token and profile rejection, unchanged audit count.
+PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.
+PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.
+PASS FRPS revoked publication retained encrypted bytes and removed staging.
+PASS FRPS wrong key refused both partial edits, retained bytes and recovered credentials with original key ring.
+PASS FRPS reopen and edit preserved unknown service state until native status read.
+FRP saved credential reads, refresh, reopening, retention and encrypted persistence checks passed.
+
+1085-frps-only.log 2027-01-02T03:20:32.094678+08:00
+PASS FRPS denied start and stop on independent runtime fixture.
+Managed frps revision, secret, process, and audit checks passed.
+
+1085-linux-configuration-values-only.log 2027-01-02T03:20:38.500121+08:00
+PASS FRPC denied profile, credential and definition writes rolled back with audit.
+PASS conditional token rotation across contexts, stale token and profile rejection, unchanged audit count.
+PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.
+PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.
+PASS FRPS revoked publication retained encrypted bytes and removed staging.
+PASS FRPS wrong key refused both partial edits, retained bytes and recovered credentials with original key ring.
+PASS FRPS reopen and edit preserved unknown service state until native status read.
+FRP saved credential reads, refresh, reopening, retention and encrypted persistence checks passed.
+
+1085-linux-frps-only.log 2027-01-02T03:20:39.926774+08:00
+PASS FRPS denied start and stop on independent runtime fixture.
+Managed frps revision, secret, process, and audit checks passed.
+
+1085-linux-observations-only.log 2027-01-02T03:20:36.745931+08:00
+PASS tunnel wrong-key HTTP detail 503, observer read 200 with configured flag only.
+PASS tunnel removal receipt 404 for missing id, 403 after equivalent principal replacement.
+PASS tunnel Kestrel observer write denied, revocation at audit 403 with rollback, retry 201, replaced reader 403.
+PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.
+Observation authorization and revocation checks passed.
+
+1085-live-1.log 2027-01-02T03:20:42.805307+08:00
+/frp.tar.gz: OK
+f79fff8de3089ec711ff8bdd4b73e00dfe491a1c3d754983c8b0f8d58c21b068  frpc
+b95dee2bf29a021c562565cdf2116376b9fa7590361bd36ef57041a04d0e6654  frps
+0.71.0
+0.71.0
+PASS bidirectional random payload through real frpc and frps.
+PASS pinned external frpc with encrypted draft token, connected state, native projection and stable reference.
+PASS bidirectional random payload through real frpc and frps.
+PASS observation revoked while traffic continued.
+PASS bidirectional random payload through real frpc and frps.
+PASS explicit stop closed port, reapply restored traffic and rejected prior reference.
+PASS unrelated key ring blocked FRPC launch despite retained native file.
+PASS bidirectional random payload through real frpc and frps.
+PASS fresh provider reopened encrypted FRPC draft with original keys and restored traffic.
+PASS independent loopback frps remained alive after provider shutdown.
+
+1085-live-2.log 2027-01-02T03:20:45.702632+08:00
+/frp.tar.gz: OK
+f79fff8de3089ec711ff8bdd4b73e00dfe491a1c3d754983c8b0f8d58c21b068  frpc
+b95dee2bf29a021c562565cdf2116376b9fa7590361bd36ef57041a04d0e6654  frps
+0.71.0
+0.71.0
+PASS bidirectional random payload through real frpc and frps.
+PASS pinned external frpc with encrypted draft token, connected state, native projection and stable reference.
+PASS bidirectional random payload through real frpc and frps.
+PASS observation revoked while traffic continued.
+PASS bidirectional random payload through real frpc and frps.
+PASS explicit stop closed port, reapply restored traffic and rejected prior reference.
+PASS unrelated key ring blocked FRPC launch despite retained native file.
+PASS bidirectional random payload through real frpc and frps.
+PASS fresh provider reopened encrypted FRPC draft with original keys and restored traffic.
+PASS independent loopback frps remained alive after provider shutdown.
+
+1085-observations-only.log 2027-01-02T03:20:29.565237+08:00
+PASS tunnel wrong-key HTTP detail 503, observer read 200 with configured flag only.
+PASS tunnel removal receipt 404 for missing id, 403 after equivalent principal replacement.
+PASS tunnel Kestrel observer write denied, revocation at audit 403 with rollback, retry 201, replaced reader 403.
+PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.
+Observation authorization and revocation checks passed.

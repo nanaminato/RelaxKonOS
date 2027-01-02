@@ -7,7 +7,6 @@ public static class GatewayProxyRoutes
 {
     public const string Root = $"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/gateway-proxy/squid";
     public const string Configuration = Root + "/configuration";
-    public const string Status = Root + "/status";
     public const string Preview = Root + "/configuration/preview";
     public const string Validate = Root + "/configuration/validate";
     public const string Lifecycle = Root + "/lifecycle";

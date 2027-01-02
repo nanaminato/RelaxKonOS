@@ -70,7 +70,7 @@ internal static async Task VerifyMihomoControllerSafetyAsync()
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
     });
     var client = new MihomoControllerClient(new HttpClient(handler), new StaticProxySecretStore(), new MihomoControllerOptions { Endpoint = new Uri("http://127.0.0.1:9090/") });
-    TestAssert.Assert(string.IsNullOrEmpty(await client.SetRoutingModeAsync(ProxyRoutingMode.Direct, default))
+    TestAssert.Assert(string.IsNullOrEmpty(await client.SetRoutingModeAsync(ProxyRoutingMode.Direct, () => Task.FromResult(true), default))
         && routingMethod == HttpMethod.Patch && routingPayload == "{\"mode\":\"direct\"}",
         "Routing mode must send only a native config patch and avoid a full Mihomo reload.");
     TestAssert.Assert(await client.GetTunEnabledAsync(default) is { Succeeded: true, Value: false },
@@ -373,8 +373,7 @@ internal static async Task VerifyMihomoProxyGroupOrderingAsync(string root)
         new ProxyGroupDto("ChatGPT", "select", null, []),
         new ProxyGroupDto("节点选择", "select", null, []),
     ]);
-    var engine = new MihomoEngine(controller, new UnavailableMihomoConfigurationValidator(), paths);
-    var groups = await engine.GetGroupsAsync(CancellationToken.None);
+    var groups = await MihomoProxyGroupOrder.ReadGroupsAsync(controller, paths, CancellationToken.None);
     TestAssert.Assert(groups.Select(group => group.Name).SequenceEqual(["节点选择", "自动选择", "ChatGPT"]),
         "Mihomo proxy groups did not retain the order from active.yaml.");
 }
@@ -462,6 +461,8 @@ internal static void VerifyFrpTomlSafety()
 
 internal static async Task VerifyFrpRuntimeInstallAndRollbackAsync(string root)
 {
+    if (OperatingSystem.IsWindows())
+        await VerifyFrpApplyLifecycleAsync(root, new TestHostEnvironment(root), new ManagedFrpsChecks.FixtureRuntime("fixture"));
     if (!OperatingSystem.IsLinux()) return;
     var archive = CreateFrpFixtureArchive();
     var secondArchive = CreateFrpFixtureArchive("0.71.1");
@@ -554,7 +555,8 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
     var services = new ServiceCollection();
     services.AddDbContext<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={path}"));
     services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "frp-apply-keys")));
-    services.AddScoped<ISecretStore, DataProtectionSecretStore>();
+    services.AddScoped<DataProtectionSecretStore>();
+    services.AddScoped<ISecretStore>(sp => sp.GetRequiredService<DataProtectionSecretStore>());
     services.AddScoped<ITunnelAudit, TunnelAudit>();
     services.AddScoped<ITunnelService, TunnelService>();
     using var execution = new CollectibleTunnelExecution();
@@ -567,12 +569,55 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
     {
         var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>(); await db.Database.EnsureCreatedAsync();
         var service = scope.ServiceProvider.GetRequiredService<ITunnelService>();
-        var profile = await service.UpsertProfileAsync(null, new UpsertTunnelServerProfileRequest("managed", "frps.example.test", 7000, TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), "apply-user", CancellationToken.None);
-        await service.UpsertTunnelAsync(null, new UpsertTunnelDefinitionRequest(profile.Id, "ssh", TunnelProtocol.Tcp, "127.0.0.1", 22, 6000, null, true, false, false), "apply-user", CancellationToken.None);
+        var profile = await service.UpsertProfileAsync(null, new UpsertTunnelServerProfileRequest("managed", "frps.example.test", 7000, TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), "apply-user", () => Task.FromResult(true), CancellationToken.None);
+        await service.UpsertTunnelAsync(null, new UpsertTunnelDefinitionRequest(profile.Id, "ssh", TunnelProtocol.Tcp, "127.0.0.1", 22, 6000, null, true, false, false), "apply-user", () => Task.FromResult(true), CancellationToken.None);
         var provider = scope.ServiceProvider.GetRequiredService<ITunnelProvider>();
+        static Task<bool> Managed(TunnelRuntimeMode mode) => Task.FromResult(mode == TunnelRuntimeMode.Managed);
+        static async Task Denied(Task<TunnelOperationResultDto> action)
+        {
+            try { await action; throw new Exception("Provider accepted revoked dispatch."); }
+            catch (TunnelAccessDeniedException) { }
+        }
+        var allowed = true;
+        Task<TunnelOperationResultDto> waiting;
+        using (var held = await ((FrpTunnelProvider)provider).HoldStoppedAsync(profile.Id, TunnelRuntimeMode.Managed, default))
+        {
+            TestAssert.Assert(held != null, "Unable to lock stopped profile.");
+            waiting = provider.ApplyAsync(profile.Id, "apply-user", _ => Task.FromResult(allowed), default);
+            TestAssert.Assert(!waiting.IsCompleted, "Apply bypassed profile removal lock.");
+            allowed = false;
+        }
+        await Denied(waiting);
+        TestAssert.Assert(independentTransport.Starts == 0, "Queued request retained revoked authority.");
+        Console.WriteLine("PASS FRPC revocation while waiting on stopped-profile lease.");
+        var checks = 0;
+        await Denied(provider.ApplyAsync(profile.Id, "apply-user", _ => Task.FromResult(++checks < 2), default));
+        TestAssert.Assert(checks == 2 && independentTransport.Starts == 0, "Revoked request reached Helper.");
+        checks = 0;
         try
         {
-            var applied = await provider.ApplyAsync(profile.Id, "apply-user", CancellationToken.None);
+            await provider.ApplyAsync(profile.Id, "apply-user", async _ =>
+            {
+                if (++checks == 2)
+                    await db.TunnelDefinitions.Where(d => d.ServerProfileId == profile.Id)
+                        .ExecuteUpdateAsync(update => update.SetProperty(d => d.Revision, d => d.Revision + 1));
+                return true;
+            }, default);
+            throw new Exception("Stale FRPC dispatch accepted.");
+        }
+        catch (TunnelRevisionConflictException) { }
+        TestAssert.Assert(independentTransport.Starts == 0, "Drift reached Helper.");
+        Console.WriteLine("PASS FRPC revocation after runtime lookup and concurrent definition edit blocked Helper dispatch.");
+        try
+        {
+            using var disconnected = new CancellationTokenSource();
+            independentTransport.OnDispatch = disconnected.Cancel;
+            var applied = await provider.ApplyAsync(profile.Id, "apply-user", Managed, disconnected.Token);
+            independentTransport.OnDispatch = null;
+            await Denied(provider.StopAsync(profile.Id, "apply-user", _ => Task.FromResult(false), default));
+            TestAssert.Assert(disconnected.IsCancellationRequested && independentTransport.Starts == 1 &&
+                independentTransport.Stops == 0 && await db.TunnelAuditEntries.CountAsync(a => a.Action == "profile.apply") == 1,
+                "Disconnect lost dispatch or denied stop reached Helper.");
             TestAssert.Assert(applied.Succeeded && applied.State == TunnelConnectionState.Connected,
                 $"Managed FRP did not report the fixture Helper connection: {applied.State}, {applied.ProblemCode}.");
             IReadOnlyList<TunnelDefinitionDto> current = [];
@@ -594,11 +639,11 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
             }
             var original = current.Single();
             await service.UpsertTunnelAsync(original.Id, new UpsertTunnelDefinitionRequest(profile.Id, original.Name, original.Protocol,
-                original.LocalHost, 23, original.RemotePort, null, true, false, false, original.Revision), "apply-user", CancellationToken.None);
+                original.LocalHost, 23, original.RemotePort, null, true, false, false, original.Revision), "apply-user", () => Task.FromResult(true), CancellationToken.None);
             current = await provider.ListAsync("apply-user", CancellationToken.None);
             TestAssert.Assert(current.Single().State == TunnelConnectionState.SavedNotApplied && current.Single().ProblemCode == "tunnel.definition_not_applied",
                 "Live FRP login incorrectly proved a newer desired definition was applied.");
-            TestAssert.Assert((await provider.ApplyAsync(profile.Id, "apply-user", CancellationToken.None)).Succeeded, "Changed desired state could not reapply.");
+            TestAssert.Assert((await provider.ApplyAsync(profile.Id, "apply-user", Managed, CancellationToken.None)).Succeeded, "Changed desired state could not reapply.");
             for (var attempt = 0; attempt < 10; attempt++)
             {
                 current = await provider.ListAsync("apply-user", CancellationToken.None);
@@ -607,12 +652,34 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
             }
             TestAssert.Assert(current.Single().State == TunnelConnectionState.Connected, "Reapplied desired revision did not connect.");
             TestAssert.Assert((await provider.GetLogsAsync(profile.Id, "apply-user", CancellationToken.None))?.All(entry => !entry.Message.Contains("token", StringComparison.OrdinalIgnoreCase)) == true, "Runtime log exposed a token.");
-            TestAssert.Assert((await provider.StopAsync(profile.Id, "apply-user", CancellationToken.None)).Succeeded, "Managed FRP process could not be stopped.");
+            TestAssert.Assert((await provider.StopAsync(profile.Id, "apply-user", Managed, CancellationToken.None)).Succeeded, "Managed FRP process could not be stopped.");
+            TestAssert.Assert(await db.TunnelAuditEntries.CountAsync(a => a.Action == "profile.stop") == 1 &&
+                await db.TunnelAuditEntries.CountAsync(a => a.Action == "profile.apply") == 2, "Wrong FRPC lifecycle audit.");
+            Console.WriteLine("PASS FRPC disconnect after dispatch, denied stop and independent apply/stop audits.");
             using var stopped = await reopened.HoldStoppedAsync(profile.Id, TunnelRuntimeMode.External, default);
             TestAssert.Assert(stopped != null, "A stopped process retained a false removal block.");
             Console.WriteLine("PASS simulated managed instance blocks removal after reopen and draft mode change until stopped.");
         }
-        finally { await provider.StopAsync(profile.Id, "apply-user", CancellationToken.None); }
+        finally { await provider.StopAsync(profile.Id, "apply-user", Managed, CancellationToken.None); }
+        if (OperatingSystem.IsLinux())
+        {
+            var executable = (await runtime.GetManagedFrpcStatusAsync(default)).ExecutablePath!;
+            var external = await service.UpsertProfileAsync(null, new("external", "frps.example.test", 7000,
+                TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.External, executable), "apply-user",
+                () => Task.FromResult(true), default);
+            await service.UpsertTunnelAsync(null, new(external.Id, "external", TunnelProtocol.Tcp,
+                "127.0.0.1", 22, 6001, null, true, false, false), "apply-user", () => Task.FromResult(true), default);
+            var folder = Path.Combine(environment.ContentRootPath, "data", "tunnels", "frp", external.Id.ToString("N"));
+            Directory.CreateDirectory(folder);
+            var existing = Path.Combine(folder, "frpc.toml");
+            await File.WriteAllTextAsync(existing, "previous");
+            checks = 0;
+            await Denied(provider.ApplyAsync(external.Id, "apply-user",
+                mode => Task.FromResult(mode == TunnelRuntimeMode.External && ++checks < 4), default));
+            TestAssert.Assert(checks == 4 && await File.ReadAllTextAsync(existing) == "previous" &&
+                Directory.EnumerateFiles(folder).Single() == existing, "Revoked verification leaked staging or replaced active configuration.");
+            Console.WriteLine("PASS Linux external FRPC revocation after verify kept previous configuration and removed staging.");
+        }
     }
 }
 
@@ -640,29 +707,48 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
         return new(review, TunnelRemovalReview.Profile);
     }
     var created = await service.UpsertProfileAsync(null, new UpsertTunnelServerProfileRequest("edge", "frps.example.test", 7000,
-        TunnelAuthKind.Token, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), user, CancellationToken.None);
+        TunnelAuthKind.Token, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), user, Authorized, CancellationToken.None);
     try
     {
-        await service.UpsertTunnelAsync(null, new UpsertTunnelDefinitionRequest(created.Id, "invalid", TunnelProtocol.Http, "127.0.0.1", 8080, 6000, null, true, false, false), user, CancellationToken.None);
+        await service.UpsertTunnelAsync(null, new UpsertTunnelDefinitionRequest(created.Id, "invalid", TunnelProtocol.Http, "127.0.0.1", 8080, 6000, null, true, false, false), user, Authorized, CancellationToken.None);
         throw new InvalidOperationException("Invalid HTTP tunnel was accepted.");
     }
     catch (TunnelValidationException exception) { TestAssert.Assert(exception.ProblemCode == "tunnel.domain_required", "Invalid tunnel did not return stable problem code."); }
-    await service.SetProfileTokenAsync(created.Id, new("saved-profile-token", created.Revision), user, CancellationToken.None);
+    await service.SetProfileTokenAsync(created.Id, new("saved-profile-token", created.Revision), user, Authorized, CancellationToken.None);
     var safe = await service.GetProfileAsync(created.Id, user, CancellationToken.None) ?? throw new InvalidOperationException("Tunnel profile disappeared.");
     TestAssert.Assert(safe.TokenConfigured && safe.Token == "saved-profile-token", "Profile reads omitted the saved Token.");
+    var auditCount = await db.TunnelAuditEntries.CountAsync();
+    Task<bool> Denied() => Task.FromResult(false);
+    foreach (var write in new Func<Task>[]
+    {
+        () => service.SetProfileTokenAsync(created.Id, new("denied", safe.Revision), user, Denied, default),
+        () => service.UpsertProfileAsync(created.Id, new("edge", "frps.example.test", 7000, TunnelAuthKind.None,
+            TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null, safe.Revision), user, Denied, default),
+        () => service.UpsertTunnelAsync(null, new(created.Id, "denied", TunnelProtocol.Tcp, "127.0.0.1", 22,
+            6000, null, true, false, false), user, Denied, default)
+    })
+    {
+        try { await write(); throw new InvalidOperationException("Revoked tunnel write committed."); }
+        catch (TunnelAccessDeniedException) { }
+        var observed = await service.GetProfileAsync(created.Id, user, default);
+        TestAssert.Assert(observed is not null && observed.Token == safe.Token && observed.Revision == safe.Revision &&
+            !await db.TunnelDefinitions.AnyAsync(x => x.ServerProfileId == created.Id) &&
+            await db.TunnelAuditEntries.CountAsync() == auditCount, "Denied tunnel mutation escaped its transaction.");
+    }
+    Console.WriteLine("PASS FRPC denied profile, credential and definition writes rolled back with audit.");
     var stale = await Review(safe);
     TestAssert.Assert(safe.Revision == 2, "Initial token did not advance the profile revision.");
     await using (var concurrent = new RelaxKonOsDbContext(dbOptions))
     {
         var successor = new TunnelService(concurrent, new DataProtectionSecretStore(concurrent, protection),
             new TunnelAudit(concurrent), execution.Module);
-        await successor.SetProfileTokenAsync(created.Id, new("saved-profile-token", safe.Revision), user, default);
+        await successor.SetProfileTokenAsync(created.Id, new("saved-profile-token", safe.Revision), user, Authorized, default);
     }
     foreach (var expected in new[] { 0, created.Revision, safe.Revision })
     {
         try
         {
-            await service.SetProfileTokenAsync(created.Id, new("unexpected", expected), user, default);
+            await service.SetProfileTokenAsync(created.Id, new("unexpected", expected), user, Authorized, default);
             throw new InvalidOperationException("Stale token overwrote another writer.");
         }
         catch (TunnelRevisionConflictException) { }
@@ -670,7 +756,7 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     try
     {
         await service.UpsertProfileAsync(created.Id, new("edge", "frps.example.test", 7000, TunnelAuthKind.None,
-            TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null, safe.Revision), user, default);
+            TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null, safe.Revision), user, Authorized, default);
         throw new InvalidOperationException("Stale profile disabled token authentication.");
     }
     catch (TunnelRevisionConflictException) { }
@@ -695,7 +781,7 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
                 new TunnelAudit(writer), execution.Module);
             try
             {
-                if (action == "rotate") await rejected.SetProfileTokenAsync(created.Id, new("replacement", safe.Revision), user, default);
+                if (action == "rotate") await rejected.SetProfileTokenAsync(created.Id, new("replacement", safe.Revision), user, Authorized, default);
                 else if (action == "delete")
                 {
                     TestAssert.Assert(await new FrpcAccessStore(writer, TimeProvider.System)
@@ -704,7 +790,7 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
                 }
                 else await rejected.UpsertProfileAsync(created.Id, new UpsertTunnelServerProfileRequest("edge",
                     "frps.example.test", 7000, TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed,
-                    null, safe.Revision), user, default);
+                    null, safe.Revision), user, Authorized, default);
                 if (action != "delete") throw new InvalidOperationException("A profile mutation committed without its audit.");
             }
             catch (DbUpdateException error) when (error.InnerException?.Message.Contains("fixture audit failure") == true) { }
@@ -753,7 +839,7 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     TestAssert.Assert(frpsAudit.Count == 2 && frpsAudit[0].Action == "frps.stop" && frpsAudit[1].Action == "frps.start",
         "FRPS audit history was not returned in descending timestamp order.");
     var updated = await service.UpsertProfileAsync(created.Id, new UpsertTunnelServerProfileRequest("edge", "frps.example.test", 7000,
-        TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null, safe.Revision), user, CancellationToken.None);
+        TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null, safe.Revision), user, Authorized, CancellationToken.None);
     TestAssert.Assert(!updated.TokenConfigured && !await db.TunnelSecrets.AnyAsync(), "Changing auth away from token left an orphan secret.");
     TestAssert.Assert(await store.ApplyRemovalAsync(actor, approved, Lease, Authorized, default) == null,
         "An updated profile matched the old review.");

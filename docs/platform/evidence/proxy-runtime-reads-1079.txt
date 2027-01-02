@@ -1,0 +1,83 @@
+2027-01-02 +08:00 Windows loopback and isolated Linux. No external executable launched.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1079-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1079-build.log -Tail 6;if($c){exit $c};foreach($case in 'proxy-observation-lease-only','subscription-recovery-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1079-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1079-$case.log" -Tail 8;if($c){exit $c}}
+foreach ($case in 'proxy-observation-lease-only','subscription-recovery-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1079-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1079-linux-$case.log" -Tail 4;if($c){exit $c}}
+
+SHA256
+70f64ece86895b6842918d06152b8c93cc79ef219574022943e75f6f3228907e  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+38ea72e00b6ca00b4bd08dd1c8451f94a9b806525dd9818f3f0349f435b99136  Tests/Server/RelaxKonOS.Server.Tests/ProxyObservationLeaseChecks.cs
+7a40f53468a823c6f8f5ac80c979dd9505da06f79178b3742145a6a5abebfd7f  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+31eaf3971c7d47e92b5dbd9db13114df5d49d3fa127d84c73aae9e4da34c88ba  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+f805ce3d7c51726dd7e21c7bb67b1d128cb8d72d8c19904a1ebc2d0ab87c81e6  artifacts/1079-build.log
+4f11731b85d4c219280c053b89dd13d33d0654e0d724e77bf91cfc32a806c108  artifacts/1079-proxy-observation-lease-only.log
+def9ffbe91c806b455506ae3dae42027615e2cfa3f41284e83b3a457f1f8cb65  artifacts/1079-subscription-recovery-only.log
+4f11731b85d4c219280c053b89dd13d33d0654e0d724e77bf91cfc32a806c108  artifacts/1079-linux-proxy-observation-lease-only.log
+0ac674a64fb002c19fa8bb0a918c643147abbc4dfc4c5f53c7ec6c1e12cbf930  artifacts/1079-linux-subscription-recovery-only.log
+
+1079-build.log
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.72
+
+1079-proxy-observation-lease-only.log
+PASS proxy settings, releases and recovery late denial. External detection refused before dispatch and after validation.
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile apply HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile activation HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1079-subscription-recovery-only.log
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1079-linux-proxy-observation-lease-only.log
+PASS proxy settings, releases and recovery late denial. External detection refused before dispatch and after validation.
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile apply HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile activation HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1079-linux-subscription-recovery-only.log
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

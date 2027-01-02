@@ -1,0 +1,342 @@
+2027-01-02 +08:00 Windows loopback and isolated Linux. Synthetic controller transport; temporary state. Final Windows/Linux commands exited 0.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1080-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1080-build.log -Tail 6;if($c){exit $c};foreach($case in 'proxy-observation-lease-only','proxy-controller-only','subscription-recovery-only','proxy-configuration-only','proxy-tun-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1080-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1080-$case.log" -Tail 8;if($c){exit $c}}
+foreach ($case in 'proxy-observation-lease-only','proxy-controller-only','subscription-recovery-only','proxy-configuration-only','proxy-tun-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1080-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1080-linux-$case.log" -Tail 4;if($c){exit $c}}
+dotnet build Tests/ManagedRuntimes --no-restore -v quiet *> artifacts/1080-managed.log;$c=$LASTEXITCODE;Get-Content artifacts/1080-managed.log -Tail 5;if($c){exit $c};dotnet Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> artifacts/1080-publish.log;$c=$LASTEXITCODE;Get-Content artifacts/1080-publish.log -Tail 7;if($c){exit $c}
+$runner=(Resolve-Path Tests/ManagedRuntimes/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> "artifacts/1080-linux-publish.log";$c=$LASTEXITCODE;Get-Content "artifacts/1080-linux-publish.log" -Tail 4;if($c){exit $c}
+$env:ANDROID_USER_HOME='D:\environments\Android\.android'; & {Get-Date -Format o;Get-Service -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {($_.Name -replace 'S-1-5-[0-9-]+','[SID]')+' '+$_.Status};Get-Process -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {$_.ProcessName};"Remote configuration present: $(Test-Path .codex-scratch/remote-acceptance/connections.local.md)";adb devices | ForEach-Object {$_ -replace '^\S+\s+(device|offline|unauthorized)$','[redacted] $1'}} |Tee-Object artifacts/1080-probe.log
+foreach($case in 'terminal-lifecycle-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1080-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1080-$case.log" -Tail 8;if($c){exit $c}}
+
+Save as artifacts/1080-apphost/host.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <Target Name="LinuxTestHost">
+    <CreateAppHost AppHostSourcePath="$(LinuxAppHost)" AppHostDestinationPath="$(MSBuildThisFileDirectory)RelaxKonOS.Server" AppBinaryName="RelaxKonOS.Server.dll" IntermediateAssembly="$(MSBuildThisFileDirectory)../../Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll" WindowsGraphicalUserInterface="false" />
+  </Target>
+</Project>
+$hostPack=(dotnet nuget locals global-packages --list).Split(' ',2)[1];dotnet msbuild artifacts/1080-apphost/host.csproj -t:LinuxTestHost "-p:LinuxAppHost=$hostPack/microsoft.netcore.app.host.linux-x64/10.0.8/runtimes/linux-x64/native/apphost"
+Run with no pre-existing verified-host file in the evidence directory.
+foreach ($case in 'terminal-lifecycle-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$apphost=Join-Path $runner RelaxKonOS.Server;if(Test-Path -LiteralPath $apphost){throw "existing host"};Copy-Item -LiteralPath artifacts/1080-apphost/RelaxKonOS.Server -Destination $apphost;try{docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1080-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1080-linux-$case.log" -Tail 4;if($c){exit $c}}finally{Move-Item -LiteralPath $apphost -Destination artifacts/1080-apphost/verified-host}}
+
+SHA256
+76956af227aa8ebf3d71b49231478fc9a288524234d715bc56454c88adf8b2ef  artifacts/1080-apphost/host.csproj
+843509f75e0bd9c694020f73a53668e1490b9beb1850741fcb27b23e52c57f4a  artifacts/1080-apphost/verified-host
+20c48d02cf02512e5074b82b54b2439e20e74051eab72bd38e96f4fad775ade4  Tests/Server/RelaxKonOS.Server.Tests/TerminalResidencyChecks.cs
+aefe82aa27b7008340daede1565b86166f44cee55d66da90be69d7ce363eea66  Tests/Server/RelaxKonOS.Server.Tests/TerminalAdministratorAuthorizationChecks.cs
+03682e7e7f7badb5b5fb86acc70e142fb21a8a362ff4269fdefaee09d1905d8a  RelaxKonOS.Server/Terminal/LinuxUserTerminalPty.cs
+3981eabef9780da755cc5fe1f00bb15db1d7fb4e8bc0c056ebae25320dc9c241  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+0642f6d5e1732a2af5e8af59d21c764a47b5d9c174a353189ce2db53569d4d37  RelaxKonOS.Server/Proxy/Mihomo/MihomoControllerClient.cs
+61bb317c5b5cf6e40e8590620ea872922fb313a20d02586d535dcda3a8179c45  RelaxKonOS.Server/Proxy/IProxyContracts.cs
+4d844705412f2246b1cba2726e9ed2b1ec348b026a92376af33106e5b6bcdb63  RelaxKonOS.Server/Proxy/Mihomo/MihomoEngine.cs
+712622e2846d37d6d896a5b6472551fd63fcf0a789b61278dd8ea4eaae6bd0cb  Tests/Server/RelaxKonOS.Server.Tests/ProxyObservationLeaseChecks.cs
+14929559f6b130abe501dd506eefba943a1491bb645c23199dce99dce3e118a1  Tests/Server/RelaxKonOS.Server.Tests/TestDoubles.cs
+bb59feb2675aa09fbce60b84beda4b05bfab22b0fb5fda5316a0041327286c3f  Tests/Server/RelaxKonOS.Server.Tests/NetworkProxyTunnelChecks.cs
+0d524a868215044fd19e95580e14ba9601ee0b416f9fc470faf2f2ceb7fc264c  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+ed67e299311ce4143a4754a2a987b48fae18b585a3b6bc645c3869f580d81cfb  Tests/ManagedRuntimes/ProxyAuthenticatedPublicationChecks.DirectFixtures.cs
+ac02c7d7de339a43e5b32444ce9c7c7eab8e1526a953972dc89ce07e82344aa1  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+b2e6209f33ef2e61da008c5c859a101d2ae84d002d063e80b95e74c26376a75d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+7b24780059993c827acba09ca68eccd67803a8b9493c9a85162a57b2ebedbe13  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll
+d58bd919e236ccc2d85480dc46e1315a9f5c31b5c2a2e654e5ecdb536b9653dc  artifacts/1080-build.log
+4d77faddc55c259035609cbd86df4fed54bc85e8969de8728891374d0f6517c6  artifacts/1080-first-linux-tun.log
+122ec43d7418d1665e82135a3df643027205200a861c45464e8f0c2d1b33d23d  artifacts/1080-linux-proxy-configuration-only.log
+5210707670dfd4920e9f9049a06df5899993a2d2db69176d39657f345e9927ba  artifacts/1080-linux-proxy-controller-only.log
+6ed364e9340c1e0858adc55d2344b23b1d69c044f9722e06e93235b11175c18f  artifacts/1080-linux-proxy-observation-lease-only.log
+2271132e7b4cfcd12ec70617c58c0a4550659e064a5744731103160eddd10192  artifacts/1080-linux-proxy-tun-only.log
+465ff33163e19552b78d5e3ddc8870ed24949df80e5f7c258943b0eb331951b2  artifacts/1080-linux-publish.log
+0ac674a64fb002c19fa8bb0a918c643147abbc4dfc4c5f53c7ec6c1e12cbf930  artifacts/1080-linux-subscription-recovery-only.log
+27a1ecd8146147241cf812b878fdc145e97b8f6ffbd562026c87e77b4fbd58b5  artifacts/1080-linux-terminal-lifecycle-only.log
+2f957f7bdc367da185ad8da356f1c898eb4b9033824e53ae87f934e808bc178c  artifacts/1080-managed.log
+1d48dfd587c486cbe9b8fd743dd5e89551306815b3db6a1fbe423d0b6972a55b  artifacts/1080-probe.log
+122ec43d7418d1665e82135a3df643027205200a861c45464e8f0c2d1b33d23d  artifacts/1080-proxy-configuration-only.log
+5210707670dfd4920e9f9049a06df5899993a2d2db69176d39657f345e9927ba  artifacts/1080-proxy-controller-only.log
+6ed364e9340c1e0858adc55d2344b23b1d69c044f9722e06e93235b11175c18f  artifacts/1080-proxy-observation-lease-only.log
+2271132e7b4cfcd12ec70617c58c0a4550659e064a5744731103160eddd10192  artifacts/1080-proxy-tun-only.log
+201d57253c1d3bf776f70a305b6752903dfa76c4ed56ab3cd9adc0487e8336f1  artifacts/1080-publish.log
+def9ffbe91c806b455506ae3dae42027615e2cfa3f41284e83b3a457f1f8cb65  artifacts/1080-subscription-recovery-only.log
+0597ed5cf06128af171a0685388cac09c2d686bb00cb2c00215e32614a24febd  artifacts/1080-terminal-lifecycle-only.log
+
+1080-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.18
+
+1080-first-linux-tun.log
+Initial exit 139 before the TUN tests. Unrelated terminal test requires the Linux apphost.
+Unhandled exception. System.ComponentModel.Win32Exception (2): An error occurred trying to start process '/test/RelaxKonOS.Server' with working directory '/'. No such file or directory
+
+1080-linux-proxy-configuration-only.log
+PASS overlapping profile writer waited through activation and changed only the next draft.
+PASS profile draft and direct activation refused on control loss, no backup, active YAML, selection or journal drift.
+Proxy configuration activation and rollback checks passed.
+
+1080-linux-proxy-controller-only.log
+PASS PROXY OVERVIEW FAILURE COLLECTION: retained Host error does not keep the old read code alive
+Mihomo controller stream and connection checks passed.
+
+1080-linux-proxy-observation-lease-only.log
+PASS proxy settings, releases and recovery late denial. External detection refused before dispatch and after validation.
+PASS shared traffic sample withheld only from the revoked session during cleanup.
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS all seven proxy observations and TUN status withheld after permission loss.
+PASS group.select guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS routing.mode.set guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS connection.close guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS group.proxy.delay guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile apply HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile activation HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1080-linux-proxy-tun-only.log
+PASS TUN BOUNDARY 1: Activation owns the publication gate and persists its safety marker before contacting the engine
+PASS TUN BOUNDARY 2: The real TUN executor activates through the safety service
+PASS TUN BOUNDARY 3: Activation preserves the captured management path and requires adapter observation
+PASS TUN BOUNDARY 4: An independent settings writer can update the live configuration
+PASS TUN BOUNDARY 5: Settings writes preserve the active TUN flag and exact exclusions
+PASS TUN BOUNDARY 6: The running scanner cannot claim a completed live TUN session
+PASS TUN BOUNDARY 7: Disable clears the marker only after runtime and management-route restoration
+PASS TUN BOUNDARY 8: Failed activation compensates through the real executor and safety owner: reload
+PASS TUN BOUNDARY 9: Failed activation compensates through the real executor and safety owner: adapter
+PASS TUN BOUNDARY 10: Failed activation compensates through the real executor and safety owner: route
+PASS TUN BOUNDARY 11: Lost TUN reload reply can be resolved by retrying the flag read and checking the device without another reload
+PASS TUN BOUNDARY 12: Unavailable controller never reloads or discards unresolved recovery responsibility
+PASS TUN BOUNDARY 13: A reopened safety owner retains the same unresolved operation marker
+PASS TUN BOUNDARY 14: Startup recovery retries teardown after the controller becomes available
+PASS TUN BOUNDARY 15: An unobserved engine cannot invalidate the active durable marker
+PASS TUN BOUNDARY 16: Restart recovery retains the marker when the disable result cannot be observed
+PASS TUN BOUNDARY 17: A later observation confirms the original teardown without reloading again
+PASS TUN BOUNDARY 18: Direct TUN transitions cannot bypass pending or confirmed managed publication: False
+PASS TUN BOUNDARY 19: Direct TUN transitions cannot bypass pending or confirmed managed publication: True
+PASS TUN BOUNDARY 20: TUN is live before a direct reload interruption
+PASS TUN BOUNDARY 21: A direct checkpoint blocks TUN activation without dispatch
+PASS TUN BOUNDARY 22: Emergency disable uses the original YAML and leaves the independent direct checkpoint pending
+PASS TUN BOUNDARY 23: Failed route compensation retains the durable recovery marker
+PASS TUN BOUNDARY 24: A persisted off flag cannot substitute for an unknown live state or trigger another reload
+PASS TUN BOUNDARY 25: A live adapter prevents clearing recovery even when the controller reports disabled
+PASS TUN BOUNDARY 26: A reopened safety owner completes route compensation without reloading an already disabled TUN
+PASS TUN BOUNDARY 27: Cancellation after YAML replacement leaves a marker eligible for the running scanner
+PASS TUN BOUNDARY 28: Recovery after cancelled activation reacquires both gates and tears down the runtime
+PASS TUN BOUNDARY 29: TUN waits while an independent settings writer owns the publication gate
+PASS TUN BOUNDARY 30: Cancellation before publication admission creates no marker and later activation remains usable
+PASS TUN BOUNDARY 31: A live activation protects both publication writes and safety teardown from concurrent execution
+PASS TUN BOUNDARY 32: Competing settings and teardown drain without deadlock or stale TUN reactivation
+PASS TUN BOUNDARY 33: A delayed recovery for an old operation cannot tear down a newly established TUN session
+PASS TUN BOUNDARY 34: A new TUN activation has its own durable recovery identity
+PASS TUN BOUNDARY 35: Unknown TUN markers remain blocked without native changes or synthetic success
+PASS TUN BOUNDARY 36: Unknown TUN markers remain blocked without native changes or synthetic success
+PASS TUN BOUNDARY 37: Unknown TUN markers remain blocked without native changes or synthetic success
+PASS TUN BOUNDARY 38: Unknown TUN markers remain blocked without native changes or synthetic success
+TUN execution boundary checks passed: 38
+PASS overlapping profile writer waited through activation and changed only the next draft.
+PASS profile draft and direct activation refused on control loss, no backup, active YAML, selection or journal drift.
+PASS PROXY OVERVIEW FAILURE COLLECTION: retained Host error does not keep the old read code alive
+Proxy TUN activation checks passed.
+
+1080-linux-publish.log
+Mihomo Server publication transaction checks passed: 117
+
+1080-linux-subscription-recovery-only.log
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1080-linux-terminal-lifecycle-only.log
+PASS TERMINAL FRAMES 1: Current output frames preserve arbitrary VT bytes at the 64KiB frame bound
+PASS TERMINAL FRAMES 2: Explicit signed exit confirmation follows output before clean EOF
+PASS TERMINAL FRAMES 3: Cancellable Helper output and exit use the same current wire frames
+PASS TERMINAL FRAMES 4: Cancellation completes an actual blocked output write to an open named pipe
+PASS TERMINAL FRAMES 5: Oversized output is refused before frame construction
+PASS TERMINAL FRAMES 6: Truncated framed output cannot be mistaken for successful process completion
+PASS TERMINAL FRAMES 7: Current 1.18 protocol rejects old unframed output without dual-format parsing
+PASS TERMINAL FRAMES 8: The actual Helper response reader forwards output before accepting explicit cleanup confirmation
+PASS TERMINAL FRAMES 9: Helper EOF without an Exited frame cannot confirm cleanup even after valid output
+PASS TERMINAL FRAMES 10: The actual response reader refuses input-direction control frames
+PASS TERMINAL FRAMES 11: Explicit tree failure reports unknown cleanup and cannot confirm exit
+Terminal frame checks passed: 11
+PASS TERMINAL RESIDENCY 1: Actual manager starts one PTY under a real continuous work lease
+PASS TERMINAL RESIDENCY 2: Detach and reconnect preserve the same protected PTY instead of terminating it
+PASS TERMINAL RESIDENCY 3: Reconnect replays detached output through the tracked sender
+PASS TERMINAL RESIDENCY 4: Confirmed close drains sends, unsubscribes and removes its owner before releasing protection
+PASS TERMINAL RESIDENCY 5: Only the replacement attachment controls the PTY after a late disconnect
+PASS TERMINAL RESIDENCY 6: Queued frames of the previous attachment are discarded and replayed once to its replacement
+PASS TERMINAL RESIDENCY 7: Slow-consumer overflow detaches its connection while retaining the live PTY and ring history
+PASS TERMINAL RESIDENCY 8: Close cannot detach an unfinished typed output send after PTY cleanup
+PASS TERMINAL RESIDENCY 9: Host stop timeout returns normally and preserves the real output task and session lease
+PASS TERMINAL RESIDENCY 10: Actual output completion precedes zero work without replaying overflowed live output
+PASS TERMINAL RESIDENCY 11: Coordinator stopping waits for actual PTY cleanup rather than only requesting stop
+PASS TERMINAL RESIDENCY 12: Confirmed backend cleanup ends the protected session and coordinator drain
+PASS TERMINAL RESIDENCY 13: Closed coordinator cannot be bypassed to create a new PTY
+PASS TERMINAL RESIDENCY 14: Startup failure performs confirmed cleanup before returning the lease and removing the entry
+PASS TERMINAL RESIDENCY 15: Stopped owner refuses new starts before factory access
+PASS TERMINAL RESIDENCY 16: Unknown backend cleanup isolates its runtime and retains fault responsibility and lease without replay
+PASS TERMINAL RESIDENCY 17: Own native Unix PTY waits for its real reader, then confirms and reaps the bound root through pidfd
+Terminal residency checks passed: 17
+Terminal Hub contract checks passed.
+PASS TerminalHub logout isolates concurrent login sessions and refuses expired reattachment.
+PASS ObservationHub logout isolates concurrent login sessions and refuses expired reattachment.
+
+1080-managed.log
+    28 个警告
+    0 个错误
+
+已用时间 00:00:07.22
+
+1080-probe.log
+2027-01-02T02:39:56.1066328+08:00
+RelaxKonOSPersonalHelper-[SID] Running
+RelaxKonOS.PrivilegedHelper
+RelaxKonOS.Server
+Remote configuration present: False
+List of devices attached
+
+
+1080-proxy-configuration-only.log
+PASS overlapping profile writer waited through activation and changed only the next draft.
+PASS profile draft and direct activation refused on control loss, no backup, active YAML, selection or journal drift.
+Proxy configuration activation and rollback checks passed.
+
+1080-proxy-controller-only.log
+PASS PROXY OVERVIEW FAILURE COLLECTION: retained Host error does not keep the old read code alive
+Mihomo controller stream and connection checks passed.
+
+1080-proxy-observation-lease-only.log
+PASS proxy settings, releases and recovery late denial. External detection refused before dispatch and after validation.
+PASS shared traffic sample withheld only from the revoked session during cleanup.
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS all seven proxy observations and TUN status withheld after permission loss.
+PASS group.select guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS routing.mode.set guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS connection.close guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS group.proxy.delay guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile apply HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile activation HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1080-proxy-tun-only.log
+PASS TUN BOUNDARY 1: Activation owns the publication gate and persists its safety marker before contacting the engine
+PASS TUN BOUNDARY 2: The real TUN executor activates through the safety service
+PASS TUN BOUNDARY 3: Activation preserves the captured management path and requires adapter observation
+PASS TUN BOUNDARY 4: An independent settings writer can update the live configuration
+PASS TUN BOUNDARY 5: Settings writes preserve the active TUN flag and exact exclusions
+PASS TUN BOUNDARY 6: The running scanner cannot claim a completed live TUN session
+PASS TUN BOUNDARY 7: Disable clears the marker only after runtime and management-route restoration
+PASS TUN BOUNDARY 8: Failed activation compensates through the real executor and safety owner: reload
+PASS TUN BOUNDARY 9: Failed activation compensates through the real executor and safety owner: adapter
+PASS TUN BOUNDARY 10: Failed activation compensates through the real executor and safety owner: route
+PASS TUN BOUNDARY 11: Lost TUN reload reply can be resolved by retrying the flag read and checking the device without another reload
+PASS TUN BOUNDARY 12: Unavailable controller never reloads or discards unresolved recovery responsibility
+PASS TUN BOUNDARY 13: A reopened safety owner retains the same unresolved operation marker
+PASS TUN BOUNDARY 14: Startup recovery retries teardown after the controller becomes available
+PASS TUN BOUNDARY 15: An unobserved engine cannot invalidate the active durable marker
+PASS TUN BOUNDARY 16: Restart recovery retains the marker when the disable result cannot be observed
+PASS TUN BOUNDARY 17: A later observation confirms the original teardown without reloading again
+PASS TUN BOUNDARY 18: Direct TUN transitions cannot bypass pending or confirmed managed publication: False
+PASS TUN BOUNDARY 19: Direct TUN transitions cannot bypass pending or confirmed managed publication: True
+PASS TUN BOUNDARY 20: TUN is live before a direct reload interruption
+PASS TUN BOUNDARY 21: A direct checkpoint blocks TUN activation without dispatch
+PASS TUN BOUNDARY 22: Emergency disable uses the original YAML and leaves the independent direct checkpoint pending
+PASS TUN BOUNDARY 23: Failed route compensation retains the durable recovery marker
+PASS TUN BOUNDARY 24: A persisted off flag cannot substitute for an unknown live state or trigger another reload
+PASS TUN BOUNDARY 25: A live adapter prevents clearing recovery even when the controller reports disabled
+PASS TUN BOUNDARY 26: A reopened safety owner completes route compensation without reloading an already disabled TUN
+PASS TUN BOUNDARY 27: Cancellation after YAML replacement leaves a marker eligible for the running scanner
+PASS TUN BOUNDARY 28: Recovery after cancelled activation reacquires both gates and tears down the runtime
+PASS TUN BOUNDARY 29: TUN waits while an independent settings writer owns the publication gate
+PASS TUN BOUNDARY 30: Cancellation before publication admission creates no marker and later activation remains usable
+PASS TUN BOUNDARY 31: A live activation protects both publication writes and safety teardown from concurrent execution
+PASS TUN BOUNDARY 32: Competing settings and teardown drain without deadlock or stale TUN reactivation
+PASS TUN BOUNDARY 33: A delayed recovery for an old operation cannot tear down a newly established TUN session
+PASS TUN BOUNDARY 34: A new TUN activation has its own durable recovery identity
+PASS TUN BOUNDARY 35: Unknown TUN markers remain blocked without native changes or synthetic success
+PASS TUN BOUNDARY 36: Unknown TUN markers remain blocked without native changes or synthetic success
+PASS TUN BOUNDARY 37: Unknown TUN markers remain blocked without native changes or synthetic success
+PASS TUN BOUNDARY 38: Unknown TUN markers remain blocked without native changes or synthetic success
+TUN execution boundary checks passed: 38
+PASS overlapping profile writer waited through activation and changed only the next draft.
+PASS profile draft and direct activation refused on control loss, no backup, active YAML, selection or journal drift.
+PASS PROXY OVERVIEW FAILURE COLLECTION: retained Host error does not keep the old read code alive
+Proxy TUN activation checks passed.
+
+1080-publish.log
+Mihomo Server publication transaction checks passed: 116
+
+1080-subscription-recovery-only.log
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1080-terminal-lifecycle-only.log
+PASS TERMINAL FRAMES 1: Current output frames preserve arbitrary VT bytes at the 64KiB frame bound
+PASS TERMINAL FRAMES 2: Explicit signed exit confirmation follows output before clean EOF
+PASS TERMINAL FRAMES 3: Cancellable Helper output and exit use the same current wire frames
+PASS TERMINAL FRAMES 4: Cancellation completes an actual blocked output write to an open named pipe
+PASS TERMINAL FRAMES 5: Oversized output is refused before frame construction
+PASS TERMINAL FRAMES 6: Truncated framed output cannot be mistaken for successful process completion
+PASS TERMINAL FRAMES 7: Current 1.18 protocol rejects old unframed output without dual-format parsing
+PASS TERMINAL FRAMES 8: The actual Helper response reader forwards output before accepting explicit cleanup confirmation
+PASS TERMINAL FRAMES 9: Helper EOF without an Exited frame cannot confirm cleanup even after valid output
+PASS TERMINAL FRAMES 10: The actual response reader refuses input-direction control frames
+PASS TERMINAL FRAMES 11: Explicit tree failure reports unknown cleanup and cannot confirm exit
+Terminal frame checks passed: 11
+PASS TERMINAL RESIDENCY 1: Actual manager starts one PTY under a real continuous work lease
+PASS TERMINAL RESIDENCY 2: Detach and reconnect preserve the same protected PTY instead of terminating it
+PASS TERMINAL RESIDENCY 3: Reconnect replays detached output through the tracked sender
+PASS TERMINAL RESIDENCY 4: Confirmed close drains sends, unsubscribes and removes its owner before releasing protection
+PASS TERMINAL RESIDENCY 5: Only the replacement attachment controls the PTY after a late disconnect
+PASS TERMINAL RESIDENCY 6: Queued frames of the previous attachment are discarded and replayed once to its replacement
+PASS TERMINAL RESIDENCY 7: Slow-consumer overflow detaches its connection while retaining the live PTY and ring history
+PASS TERMINAL RESIDENCY 8: Close cannot detach an unfinished typed output send after PTY cleanup
+PASS TERMINAL RESIDENCY 9: Host stop timeout returns normally and preserves the real output task and session lease
+PASS TERMINAL RESIDENCY 10: Actual output completion precedes zero work without replaying overflowed live output
+PASS TERMINAL RESIDENCY 11: Coordinator stopping waits for actual PTY cleanup rather than only requesting stop
+PASS TERMINAL RESIDENCY 12: Confirmed backend cleanup ends the protected session and coordinator drain
+PASS TERMINAL RESIDENCY 13: Closed coordinator cannot be bypassed to create a new PTY
+PASS TERMINAL RESIDENCY 14: Startup failure performs confirmed cleanup before returning the lease and removing the entry
+PASS TERMINAL RESIDENCY 15: Stopped owner refuses new starts before factory access
+PASS TERMINAL RESIDENCY 16: Unknown backend cleanup isolates its runtime and retains fault responsibility and lease without replay
+PASS TERMINAL RESIDENCY 17: Own native ConPTY root and owned threads complete asynchronous stop
+Terminal residency checks passed: 17
+Terminal Hub contract checks passed.
+PASS TerminalHub logout isolates concurrent login sessions and refuses expired reattachment.
+PASS ObservationHub logout isolates concurrent login sessions and refuses expired reattachment.
+Administrator terminal ordinary/alias denial and permission revocation checks passed.

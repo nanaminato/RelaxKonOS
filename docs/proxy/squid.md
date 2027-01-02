@@ -77,12 +77,13 @@ flowchart LR
 
 ## API
 
-根路径：`/api/v1.0/gateway-proxy/squid`。使用现有登录令牌。
+管理接口使用已有登录令牌，根路径为 `/api/v1.0/gateway-proxy/squid`。服务和包事务的原生观察使用 `GET /native/status`。维护流程需要综合恢复标志时读取 `GET /configuration` 的 `status.recoveryRequired`。单独的 `GET /status` 已下线。
+
+登录主体、工作区、设备、会话和应用在请求执行前与返回前复核。账号和服务操作还在任务账本提交前复核管理权限。若提交后失权，客户端收到空体 403，服务端仍执行已受理任务。重新授权后使用原账号、原幂等键和相同请求内容取回原任务，不要为同一次操作另建请求键。[路由、任务和原生文件复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#squid-access-1082)
 
 | 方法 / 相对路径 | 权限 | 请求与结果 |
 | --- | --- | --- |
 | GET `/configuration` | ProxyRead | `SquidConfigurationSnapshot`：最后提交配置、desired/published 修订、发布摘要、最近错误及实时 Helper 状态 |
-| GET `/status` | ProxyRead | `SquidStatus`；Helper 不可达时 503，不伪装成停止 |
 | POST `/configuration/preview` | ProxyManage | `SquidConfiguration` → `valid/configuration/errors`；校验结果均为 200，不调用 Helper |
 | POST `/configuration/validate` | ProxyManage | `SquidConfiguration` → `valid/problemCode/diagnostics`；校验结果均为 200，只原生解析，不发布 |
 | GET `/native/configuration` | ProxyRead | `SquidConfigurationObservation`，原生配置文件与 include 的有序观察，不读取平台草稿 |

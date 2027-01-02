@@ -9,9 +9,16 @@ public sealed class ProxySubscriptionOperations(ProxyOperationStore operations, 
     internal const string EntryType = "RelaxKonOS.ServerModule.Proxy.ProxyQueuedSubscriptionExecutor";
     internal ProxyExecutionCodeGate Execution { private get; init; } = ProxySubscriptionContentNormalizer.BundledGate;
 
-    public Task<ProxyOperationDto> EnqueueAsync(string key,
-        ProxySubscriptionOperation operation, Guid subscriptionId, string actor, CancellationToken ct)
+    internal Task<ProxyOperationDto> EnqueueAsync(string key,
+        ProxySubscriptionOperation operation, Guid subscriptionId, Guid userId, Guid workspaceId,
+        Func<Task<bool>> canAdmit, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(canAdmit);
+        if (userId == Guid.Empty || workspaceId == Guid.Empty)
+            throw new ProxyOperationValidationException(ProxyProblemCodes.PermissionDenied);
+        if ((operation == ProxySubscriptionOperation.RefreshAll) != (subscriptionId == Guid.Empty))
+            throw new ProxyOperationValidationException(ProxyProblemCodes.SubscriptionInvalid);
+        var actor = userId.ToString("D");
         var kind = operation switch
         {
             ProxySubscriptionOperation.RefreshAll => ProxyOperationStore.RefreshBatchKind,
@@ -19,6 +26,9 @@ public sealed class ProxySubscriptionOperations(ProxyOperationStore operations, 
             ProxySubscriptionOperation.Activate => "subscription.activate",
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
+        // The same workspace owner can recover an accepted request from a new device.
+        var identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { kind, subscriptionId, userId, workspaceId })));
         var scopeFactory = scopes;
         var ledger = operations;
         var execution = Execution;
@@ -31,7 +41,7 @@ public sealed class ProxySubscriptionOperations(ProxyOperationStore operations, 
                 var executor = code.Create<IProxyQueuedSubscriptionExecutor>(
                     EntryType, actions, new Batch(ledger, actions));
                 return await RunAsync(executor, operation, subscriptionId, operationId, stopping);
-            }, token), ct);
+            }, token), ct, identity, canAdmit);
     }
 
     private static async Task<string?> RunAsync(IProxyQueuedSubscriptionExecutor executor, ProxySubscriptionOperation operation,

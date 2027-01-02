@@ -247,7 +247,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
                 var profilePaths = await CreatePathsAsync(barrier, ct);
                 var stateDir = profilePaths.GetStateDirectory();
                 var repository = await MihomoProfilePublicationChecks.CreateAsync(stateDir);
-                var profile = await repository.UpsertAsync(null, barrier, MihomoEngine.Id, null, ct);
+                var profile = await repository.UpsertAsync(null, barrier, MihomoEngine.Id, null, static () => Task.FromResult(true), ct);
                 var store = new MihomoPublicationStore(profilePaths, protection);
                 var priorWrites = Volatile.Read(ref nativeWrites);
                 var priorRequests = Volatile.Read(ref relayWrites);
@@ -407,7 +407,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
                     var baselineFiles = new MihomoSettingsPublicationFiles(settingsPaths, cleanupHost);
                     var baselineWriter = new MihomoSettingsService(settingsPaths, native, secrets, nativeOptions,
                         cleanupHost, store, baselineFiles);
-                    if (await baselineWriter.UpdateAsync(SettingsRequest(prior), ct) is not null)
+                    if (await baselineWriter.UpdateAsync(SettingsRequest(prior), static () => Task.FromResult(true), ct) is not null)
                         throw new InvalidOperationException("Could not establish the application's canonical starting configuration.");
                     baselineYaml = await File.ReadAllBytesAsync(active, ct);
                 }

@@ -1,6 +1,5 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.EventAlerts;
-using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.HostMode;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -40,8 +39,9 @@ internal static class TunnelWatchHost
         try { stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException ex) when (ex.HResult == 11) { return 75; }
         using var owner = stream;
-        var reader = new PinnedDirectoryReader([directory]);
-        reader.VerifySharedFile(path, owner.SafeFileHandle, reader.IdentifySharedFile(path));
+        using var lease = new WatchLease(directory, owner);
+        builder.Services.AddSingleton(lease);
+        builder.Services.AddHostedService<WatchLease.Monitor>();
 
         return await RunHostAsync(builder, options, mode, storage, helper, id);
     }
@@ -83,14 +83,16 @@ internal static class TunnelWatchHost
             builder.Services.AddHostedService<TunnelAvailabilityMonitor>();
         }
         using var host = builder.Build();
-        await host.RunAsync();
-        return 0;
+        var lost = host.Services.GetService<WatchLease>()?.Lost ?? CancellationToken.None;
+        await host.RunAsync(lost);
+        return lost.IsCancellationRequested ? 75 : 0;
     }
 
-    internal sealed class Ownership(IHostEnvironment environment, IConfiguration config, OfflineGeneration generations)
+    internal sealed class Ownership(IHostEnvironment environment, IConfiguration config, OfflineGeneration generations, WatchLease? owner = null)
     {
         internal ModuleManagementStore.OfflineOwnership? Acquire(out object? stamp)
         {
+            owner?.Verify();
             stamp = null;
             var root = environment.ContentRootPath;
             var lease = ModuleManagementStore.AcquireOfflineOwnership(root);

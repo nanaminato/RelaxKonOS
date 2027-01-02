@@ -466,7 +466,7 @@ public sealed class ProxyServerService(
         finally { store.Gate.Release(); }
     }
 
-    public async Task<ProxyServerSubscriptionIssued> IssueSubscriptionAsync(IssueProxyServerSubscription request, string actor, string key, CancellationToken ct)
+    public async Task<ProxyServerSubscriptionIssued> IssueSubscriptionAsync(IssueProxyServerSubscription request, string actor, string key, Func<Task<bool>> canCommit, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128) throw new ProxyServerException("proxy_server.idempotency_key_required");
         var scope = Hash(actor + "\n" + key);
@@ -498,7 +498,7 @@ public sealed class ProxyServerService(
                 request.ExpiresAt?.ToUniversalTime(), false);
             if (state.Subscriptions.Length >= 1024) throw new ProxyServerException("proxy_server.subscription_limit");
             state.Receipts.Add(scope, new ProxyServerReceipt(fingerprint, Guid.Empty, now, subscription.Id));
-            await store.WriteAsync(state with { Subscriptions = state.Subscriptions.Append(subscription).ToArray() }, ct);
+            await store.WriteAsync(state with { Subscriptions = state.Subscriptions.Append(subscription).ToArray() }, ct, canCommit);
             var baseUrl = state.Configuration.SubscriptionBaseUrl.TrimEnd('/');
             var urls = formats.Select(format => $"{baseUrl}{ProxyServerRoutes.PublicSubscriptionRoot}/{token}/{format}").ToArray();
             return new ProxyServerSubscriptionIssued(SubscriptionRow(subscription, ""), token, urls);

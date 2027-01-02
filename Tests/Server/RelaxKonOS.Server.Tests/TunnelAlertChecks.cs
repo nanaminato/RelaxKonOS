@@ -201,7 +201,7 @@ internal static class TunnelAlertChecks
             foreach (var (probe, kind) in monitor.Lists)
             {
                 TestAssert.Assert(probe.Enabled, "Missing list registration.");
-                await monitor.ProbeAsync(probe, async token =>
+                await monitor.ProbeAsync(probe, async (token, _) =>
                 {
                     dispatched++;
                     if (liveEndpoint == null) return true;
@@ -222,7 +222,7 @@ internal static class TunnelAlertChecks
         var pending = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var (source, target) = monitor.Resources.Single();
         var successfulReads = 0;
-        Task Probe(object? generation) => monitor.ProbeAsync(source, async token =>
+        Task Probe(object? generation) => monitor.ProbeAsync(source, async (token, _) =>
         {
             reads++;
             if (liveEndpoint != null)
@@ -261,6 +261,32 @@ internal static class TunnelAlertChecks
         await CheckListsAsync(observed);
         await Probe(observed);
         TestAssert.Assert(reads == 2 && confirms == 1, "The current generation failed to resume Docker checks.");
+        var confirmationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        var attempts = 0;
+        var confirming = monitor.ProbeAsync(source, (_, _) => Task.FromResult<bool?>(true), token =>
+        {
+            confirmationStarted.SetResult();
+            return release.Task.WaitAsync(token);
+        }, () => true, default, (action, token) =>
+        {
+            attempts++;
+            return standby.WithGenerationAsync(observed, budget =>
+            {
+                entered++;
+                return action(budget);
+            }, token);
+        });
+        await confirmationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using (var core = new ModuleManagementStore(config, host))
+        {
+            release.SetResult(true);
+            await confirming.WaitAsync(TimeSpan.FromSeconds(5));
+            TestAssert.Assert(attempts == 3 && entered == 2,
+                "A late Docker confirmation skipped generation validation or entered the commit.");
+        }
+        Console.WriteLine("PASS Core acquired host.lock during pending Docker confirmation and fenced the late write.");
         if (liveEndpoint != null)
         {
             TestAssert.Assert(successfulReads == 2, "Docker Desktop did not verify both generations.");

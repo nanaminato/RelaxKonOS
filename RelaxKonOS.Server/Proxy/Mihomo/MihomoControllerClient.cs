@@ -20,13 +20,13 @@ public interface IMihomoOverviewReader
 public interface IMihomoControllerClient : IMihomoOverviewReader
 {
     Task<ControllerResult<IReadOnlyList<ProxyGroupDto>>> GetGroupsAsync(CancellationToken cancellationToken);
-    Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken);
+    Task<string?> SelectGroupAsync(string groupName, string proxyName, Func<Task<bool>> canDispatch, CancellationToken cancellationToken);
     Task<ProxyControllerConfigurationDto> GetControllerConfigurationAsync(CancellationToken cancellationToken);
-    Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken);
-    Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken);
+    Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, Func<Task<bool>> canDispatch, CancellationToken cancellationToken);
+    Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, Func<Task<bool>> canDispatch, CancellationToken cancellationToken);
     Task<ControllerResult<IReadOnlyList<ProxyConnectionDto>>> GetConnectionsAsync(CancellationToken cancellationToken);
     Task<ProxyTrafficDto> GetTrafficAsync(CancellationToken cancellationToken);
-    Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken);
+    Task<string?> CloseConnectionAsync(string connectionId, Func<Task<bool>> canDispatch, CancellationToken cancellationToken);
     Task<ControllerResult<IReadOnlyList<ProxyLogEntryDto>>> GetLogsAsync(int limit, CancellationToken cancellationToken);
     Task<ControllerResult<MihomoListenerState>> GetListenerStateAsync(CancellationToken cancellationToken);
     Task<string?> ReloadAsync(CancellationToken cancellationToken);
@@ -96,12 +96,12 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
         finally { result.Value?.Dispose(); }
     }
 
-    public async Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken)
+    public async Task<string?> SelectGroupAsync(string groupName, string proxyName, Func<Task<bool>> canDispatch, CancellationToken cancellationToken)
     {
         if (!IsName(groupName) || !IsName(proxyName)) return ProxyProblemCodes.ControllerResponseInvalid;
         var path = "proxies/" + Uri.EscapeDataString(groupName);
         var body = JsonSerializer.Serialize(new { name = proxyName });
-        return (await SendAsync(HttpMethod.Put, path, new StringContent(body, Encoding.UTF8, "application/json"), cancellationToken)).ProblemCode;
+        return (await SendAsync(HttpMethod.Put, path, new StringContent(body, Encoding.UTF8, "application/json"), cancellationToken, canDispatch: canDispatch)).ProblemCode;
     }
 
     public async Task<ProxyControllerConfigurationDto> GetControllerConfigurationAsync(CancellationToken cancellationToken)
@@ -140,19 +140,19 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
             : ControllerResult<MihomoListenerState>.Failure(ProxyProblemCodes.ControllerResponseInvalid);
     }
 
-    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken)
+    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, Func<Task<bool>> canDispatch, CancellationToken cancellationToken)
     {
         if (!Enum.IsDefined(mode)) return Task.FromResult<string?>(ProxyProblemCodes.ConfigInvalid);
         var body = JsonSerializer.Serialize(new { mode = RoutingModeName(mode) });
-        return SetRoutingModeCoreAsync(body, cancellationToken);
+        return SetRoutingModeCoreAsync(body, canDispatch, cancellationToken);
     }
 
-    public async Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken)
+    public async Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, Func<Task<bool>> canDispatch, CancellationToken cancellationToken)
     {
         if (!IsName(proxyName) || !IsProbeUrl(url)) return new ProxyDelayDto(proxyName, null, false, ProxyProblemCodes.ConfigInvalid);
         var timeout = Math.Clamp(timeoutMilliseconds, 1_000, 15_000);
         var path = "proxies/" + Uri.EscapeDataString(proxyName) + "/delay?url=" + Uri.EscapeDataString(url) + "&timeout=" + timeout;
-        var result = await GetJsonAsync(path, cancellationToken);
+        var result = await GetJsonAsync(path, cancellationToken, canDispatch);
         if (!result.Succeeded) return new ProxyDelayDto(proxyName, null, false, result.ProblemCode);
         try
         {
@@ -228,9 +228,9 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
             : new ProxyTrafficDto(0, 0, 0, 0, 0, snapshot.ProblemCode);
     }
 
-    public async Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken) =>
+    public async Task<string?> CloseConnectionAsync(string connectionId, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) =>
         !IsName(connectionId) ? ProxyProblemCodes.ControllerResponseInvalid
-            : (await SendAsync(HttpMethod.Delete, "connections/" + Uri.EscapeDataString(connectionId), null, cancellationToken)).ProblemCode;
+            : (await SendAsync(HttpMethod.Delete, "connections/" + Uri.EscapeDataString(connectionId), null, cancellationToken, canDispatch: canDispatch)).ProblemCode;
 
     public async Task<ControllerResult<IReadOnlyList<ProxyLogEntryDto>>> GetLogsAsync(int limit, CancellationToken cancellationToken)
     {
@@ -294,8 +294,8 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
             : ProxyProblemCodes.ConfigApplyFailed;
     }
 
-    private async Task<string?> SetRoutingModeCoreAsync(string body, CancellationToken cancellationToken) =>
-        (await SendAsync(HttpMethod.Patch, "configs", new StringContent(body, Encoding.UTF8, "application/json"), cancellationToken)).ProblemCode;
+    private async Task<string?> SetRoutingModeCoreAsync(string body, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) =>
+        (await SendAsync(HttpMethod.Patch, "configs", new StringContent(body, Encoding.UTF8, "application/json"), cancellationToken, canDispatch: canDispatch)).ProblemCode;
 
     private async Task<ControllerResult<JsonDocument>> GetStreamSampleAsync(string path, CancellationToken cancellationToken)
     {
@@ -366,20 +366,22 @@ public sealed class MihomoControllerClient : IMihomoControllerClient, IDisposabl
         catch (IOException) { return ControllerResult<IReadOnlyList<string>>.Failure(ProxyProblemCodes.ControllerUnavailable); }
     }
 
-    private async Task<ControllerResult<JsonDocument>> GetJsonAsync(string path, CancellationToken cancellationToken)
+    private async Task<ControllerResult<JsonDocument>> GetJsonAsync(string path, CancellationToken cancellationToken, Func<Task<bool>>? canDispatch = null)
     {
-        var result = await SendAsync(HttpMethod.Get, path, null, cancellationToken);
+        var result = await SendAsync(HttpMethod.Get, path, null, cancellationToken, canDispatch: canDispatch);
         if (!result.Succeeded) return ControllerResult<JsonDocument>.Failure(result.ProblemCode);
         try { return ControllerResult<JsonDocument>.Success(JsonDocument.Parse(result.Content!)); }
         catch (JsonException) { return ControllerResult<JsonDocument>.Failure(ProxyProblemCodes.ControllerResponseInvalid); }
     }
 
-    private async Task<ControllerResponse> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken cancellationToken, bool logTransportFailure = true)
+    private async Task<ControllerResponse> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken cancellationToken, bool logTransportFailure = true, Func<Task<bool>>? canDispatch = null)
     {
         try
         {
             using var request = new HttpRequestMessage(method, path) { Content = content };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await _secrets.GetOrCreateAsync(cancellationToken));
+            if (canDispatch is not null && !await canDispatch())
+                return new ControllerResponse(null, ProxyProblemCodes.PermissionDenied);
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {

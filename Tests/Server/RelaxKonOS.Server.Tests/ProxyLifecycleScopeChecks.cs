@@ -20,7 +20,20 @@ internal static class ProxyLifecycleScopeChecks
                 var address = IPAddress.Parse("192.0.2.17");
                 using var request = new CancellationTokenSource();
                 Check(state.Created == 0, "Root queues do not construct lifecycle or TUN execution graphs");
-                var (accepted, acceptance) = await EnqueueAsync(provider, index, id, address, request.Token);
+                var user = Guid.NewGuid();
+                var workspace = Guid.NewGuid();
+                async Task Refused(Guid subject, Guid space, Guid profile, bool allowed, string expected)
+                {
+                    try
+                    {
+                        await EnqueueAsync(provider, index, profile, address, subject, space, allowed, default);
+                        throw new Exception("Unexpected queue admission");
+                    }
+                    catch (ProxyOperationValidationException ex) when (ex.ProblemCode == expected) { }
+                }
+                await Refused(user, workspace, id, false, ProxyProblemCodes.PermissionDenied);
+                Check(state.Created == 0, "Denied admission does not construct execution services");
+                var (accepted, acceptance) = await EnqueueAsync(provider, index, id, address, user, workspace, true, request.Token);
                 request.Cancel(); await state.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Check(state.Created == 1 && !state.Token.CanBeCanceled && state.Disposed == 0,
                     "Accepted lifecycle/TUN work outlives its HTTP scope and cancellation");
@@ -29,6 +42,14 @@ internal static class ProxyLifecycleScopeChecks
                 Check(!acceptance.IsAlive, "In-flight lifecycle/TUN work does not retain the request acceptance object");
                 if (index == 3) Check(state.Profile == id && state.Address!.Equals(address) && !ReferenceEquals(state.Address, address),
                     "TUN activation owns a value copy of the Server-observed management address");
+                await Refused(user, workspace, id, false, ProxyProblemCodes.PermissionDenied);
+                await Refused(Guid.NewGuid(), workspace, id, true, ProxyProblemCodes.IdempotencyConflict);
+                await Refused(user, Guid.NewGuid(), id, true, ProxyProblemCodes.IdempotencyConflict);
+                if (index == 3)
+                    await Refused(user, workspace, Guid.NewGuid(), true, ProxyProblemCodes.IdempotencyConflict);
+                var (replay, _) = await EnqueueAsync(provider, index, id, IPAddress.Loopback, user, workspace, true, default);
+                Check(accepted.OperationId == replay.OperationId && state.Created == 1,
+                    "Only an authorized matching owner and target can replay without a second dispatch");
                 state.Release.TrySetResult(); await state.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 var stop = operations.StopAsync(default);
                 Check(!stop.IsCompleted && (await operations.GetAsync(accepted.OperationId, default))!.State == ProxyOperationState.Running,
@@ -49,14 +70,14 @@ internal static class ProxyLifecycleScopeChecks
         Console.WriteLine($"Proxy lifecycle/TUN scope checks passed: {count}");
     }
     private static async Task<(ProxyOperationDto Operation, WeakReference Acceptance)> EnqueueAsync(
-        IServiceProvider provider, int index, Guid id, IPAddress address, CancellationToken ct)
+        IServiceProvider provider, int index, Guid id, IPAddress address, Guid user, Guid workspace, bool allowed, CancellationToken ct)
     {
         await using var scope = provider.CreateAsyncScope();
         var queue = scope.ServiceProvider.GetRequiredService<ProxyLifecycleOperations>();
         var acceptance = new WeakReference(queue);
         var operation = index < 3
-            ? await queue.EnqueueLifecycleAsync("once", (ProxyLifecycleAction)index, "actor", ct)
-            : await queue.EnqueueTunAsync("once", (ProxyTunOperation)(index - 3), id, address, "actor", ct);
+            ? await queue.EnqueueLifecycleAsync("once", (ProxyLifecycleAction)index, user, workspace, () => Task.FromResult(allowed), ct)
+            : await queue.EnqueueTunAsync("once", (ProxyTunOperation)(index - 3), id, address, user, workspace, () => Task.FromResult(allowed), ct);
         return (operation, acceptance);
     }
     private static T Create<T>(State state) where T : class

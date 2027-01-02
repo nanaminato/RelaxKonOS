@@ -14,7 +14,7 @@ public interface IProxyProfileRepository
     Task<IReadOnlyList<ProxyProfileDto>> ListAsync(CancellationToken cancellationToken);
     Task<ProxyProfileDto?> GetActiveAsync(CancellationToken cancellationToken);
     Task<ProxyProfileDto?> GetAsync(Guid id, CancellationToken cancellationToken);
-    Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? expectedRevision, CancellationToken cancellationToken);
+    Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? expectedRevision, Func<Task<bool>> canCommit, CancellationToken cancellationToken);
     Task<ProxyProfileDto?> SetActiveAsync(Guid id, CancellationToken cancellationToken, MihomoSubscriptionRefresh? refresh = null);
     Task ValidatePublicationAsync(MihomoProfilePublication selection, CancellationToken cancellationToken);
     Task CommitPublicationAsync(Guid operationId, MihomoProfilePublication selection, string configurationIdentity, CancellationToken cancellationToken);
@@ -47,13 +47,14 @@ public sealed class SqliteProxyProfileRepository(IHostEnvironment environment, I
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
     }
-    public async Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? expectedRevision, CancellationToken cancellationToken)
+    public async Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? expectedRevision, Func<Task<bool>> canCommit, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 128 || engineId != Mihomo.MihomoEngine.Id)
             throw new ProxyProfileValidationException(ProxyProblemCodes.ConfigInvalid);
         await using var connection = await OpenAsync(cancellationToken); await using var transaction = connection.BeginTransaction();
         var now = DateTimeOffset.UtcNow; var profileId = id ?? Guid.NewGuid(); var existing = id is null ? null : await GetForUpdateAsync(connection, transaction, profileId, cancellationToken);
-        if (id.HasValue && (existing is null || expectedRevision != existing.Revision)) throw new ProxyProfileValidationException(ProxyProblemCodes.ConfigApplyFailed);
+        if (id.HasValue ? existing is null || expectedRevision != existing.Revision : expectedRevision.HasValue)
+            throw new ProxyProfileValidationException(ProxyProblemCodes.ProfileRevisionConflict);
         if (existing is null)
         {
             await using var insert = connection.CreateCommand(); insert.Transaction = transaction;
@@ -68,6 +69,8 @@ public sealed class SqliteProxyProfileRepository(IHostEnvironment environment, I
         }
         var written = await GetForUpdateAsync(connection, transaction, profileId, cancellationToken)
             ?? throw new ProxyProfileValidationException(ProxyProblemCodes.ConfigApplyFailed);
+        if (!await canCommit()) throw new ProxyProfileValidationException(ProxyProblemCodes.PermissionDenied);
+        cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
         return written;
     }

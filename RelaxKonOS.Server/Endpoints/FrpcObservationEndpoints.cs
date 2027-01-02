@@ -32,11 +32,12 @@ internal static partial class FrpcObservationEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 if (http.Request.Query.Count != 0 || write && !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var policy = ObservationPolicy.Tunnels;
-                var scope = await scopes.CreateAsync(http.User, policy, ct);
+                var principal = http.User;
+                var scope = await scopes.CreateAsync(principal, policy, ct);
                 if (scope?.SessionId == null) return Results.Forbid();
-                async Task<bool> Manage() => (await authorization.AuthorizeAsync(http.User, null, "TunnelsManage")).Succeeded;
+                async Task<bool> Manage() => (await authorization.AuthorizeAsync(principal, null, "TunnelsManage")).Succeeded;
                 var manage = await Manage();
-                async Task<bool> Current() => await scopes.CreateAsync(http.User, policy, ct) == scope && await Manage() == manage;
+                async Task<bool> Current() => ReferenceEquals(http.User, principal) && await scopes.CreateAsync(principal, policy, ct) == scope && await Manage() == manage && ReferenceEquals(http.User, principal);
                 async Task<bool> CanManage(CancellationToken _) => manage && await Current();
                 if (write && !manage) return Results.Forbid();
                 try
@@ -105,12 +106,13 @@ internal static partial class FrpcObservationEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 if (http.Request.Query.Count != 0 || write && !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var policy = ObservationPolicy.Tunnels;
-                var scope = await scopes.CreateAsync(http.User, policy, ct);
+                var principal = http.User;
+                var scope = await scopes.CreateAsync(principal, policy, ct);
                 if (scope?.SessionId == null) return Results.Forbid();
-                async Task<bool> Manage() => (await authorization.AuthorizeAsync(http.User, null, "TunnelsManage")).Succeeded;
+                async Task<bool> Manage() => (await authorization.AuthorizeAsync(principal, null, "TunnelsManage")).Succeeded;
                 if (!await Manage()) return Results.Forbid();
                 async Task<bool> CanManage(CancellationToken _) =>
-                    await scopes.CreateAsync(http.User, policy, ct) == scope && await Manage();
+                    ReferenceEquals(http.User, principal) && await scopes.CreateAsync(principal, policy, ct) == scope && await Manage() && ReferenceEquals(http.User, principal);
                 try
                 {
                     if (path == TunnelApiRoutes.PublishPreview)
@@ -142,6 +144,7 @@ internal static partial class FrpcObservationEndpoints
                             new FrpcPublishIntent(dto.InstanceRef, dto.Revision, dto.BindingId, dto.ProfileRevision),
                             dto.OperationId, dto.ExpiresAt, dto.PreviousCount, dto.DesiredCount, dto.Proof);
                         var result = await tx.ApplyAsync(scope, review, CanManage, ct);
+                        if (!await CanManage(ct)) return Results.Forbid();
                         if (result.Commit == FrpcCommitState.NotSubmitted && result.Outcome == FrpcPublishOutcome.Denied)
                             return Results.Forbid();
                         return Results.Ok(MapReceipt(review.OperationId, result));

@@ -1,0 +1,220 @@
+2027-01-02 +08:00 Windows and Linux isolated tests. Native sing-box 1.14.3. Helper fixture. All final commands exit 0.
+Extract only the specified members with Python. Input archives are local test materials.
+import hashlib, tarfile, zipfile
+from pathlib import Path
+root=Path('.codex-scratch/sing-box-pinned')
+out=Path('artifacts/1081-bin')
+out.mkdir(exist_ok=True)
+for name,digest in [('linux-amd64','e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee'),('windows-amd64','d8b86ef58936dba9230ec6a57ffa4243933f3c14ef4809828b6c553440ed1518')]:
+ linux=name.startswith('linux')
+ stem='sing-box-1.14.3-'+name
+ archive=root/(stem+('.tar.gz' if linux else '.zip'))
+ assert hashlib.sha256(archive.read_bytes()).hexdigest()==digest
+ binary='sing-box' if linux else 'sing-box.exe'
+ entry=stem+'/'+binary
+ with (tarfile.open(archive) if linux else zipfile.ZipFile(archive)) as pack:
+  buf=pack.extractfile(entry).read() if linux else pack.read(entry)
+ (out/binary).write_bytes(buf)
+ print(name,hashlib.sha256(buf).hexdigest())
+
+Create artifacts/1080-apphost/host.csproj with the following content if not already prepared.
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <Target Name="LinuxTestHost">
+    <CreateAppHost AppHostSourcePath="$(LinuxAppHost)" AppHostDestinationPath="$(MSBuildThisFileDirectory)RelaxKonOS.Server" AppBinaryName="RelaxKonOS.Server.dll" IntermediateAssembly="$(MSBuildThisFileDirectory)../../Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll" WindowsGraphicalUserInterface="false" />
+  </Target>
+</Project>
+PowerShell commands, use a clean test output directory without a Linux host or previous verified host.
+dotnet build Tests/ProxyServer --no-restore -v quiet *> artifacts/1081-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1081-build.log -Tail 6;if($c){exit $c};dotnet Tests/ProxyServer/bin/Debug/net10.0/RelaxKonOS.ProxyServer.Tests.dll artifacts/1081-bin/sing-box.exe *> artifacts/1081-native-inbound.log;$c=$LASTEXITCODE;Get-Content artifacts/1081-native-inbound.log -Tail 9;if($c){exit $c}
+$native=(Resolve-Path artifacts/1081-bin).Path;$runner=(Resolve-Path Tests/ProxyServer/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" -v "${native}:/native:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.ProxyServer.Tests.dll /native/sing-box *> "artifacts/1081-linux-native-inbound.log";$c=$LASTEXITCODE;Get-Content "artifacts/1081-linux-native-inbound.log" -Tail 4;if($c){exit $c}
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1081-out-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1081-out-build.log -Tail 6;if($c){exit $c};foreach($case in 'proxy-observation-lease-only','subscription-recovery-only','proxy-subscription-boundary-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1081-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1081-$case.log" -Tail 8;if($c){exit $c}}
+$native=(Resolve-Path artifacts/1081-bin).Path;$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" -v "${native}:/native:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --proxy-expiry-live-only /native/sing-box *> "artifacts/1081-linux-expiry.log";$c=$LASTEXITCODE;Get-Content "artifacts/1081-linux-expiry.log" -Tail 4;if($c){exit $c}
+$hostPack=(dotnet nuget locals global-packages --list).Split(' ',2)[1];dotnet msbuild artifacts/1080-apphost/host.csproj -t:LinuxTestHost "-p:LinuxAppHost=$hostPack/microsoft.netcore.app.host.linux-x64/10.0.8/runtimes/linux-x64/native/apphost"
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --mount 'type=volume,dst=/var/lib/relaxkonos/proxy,volume-nocopy,volume-driver=local,volume-opt=type=tmpfs,volume-opt=device=rk-expiry-fixture,"volume-opt=o=uid=1656,gid=1656,mode=0700,nosuid,nodev,size=16m"' --mount 'type=volume,dst=/etc/relaxkonos/proxy,volume-nocopy,volume-driver=local,volume-opt=type=tmpfs,volume-opt=device=rk-expiry-keys,"volume-opt=o=uid=1656,gid=1656,mode=0700,nosuid,nodev,size=16m"' --entrypoint grep rk-stateless-local:1012-agent 'relaxkonos/proxy' /proc/self/mountinfo
+$native=(Resolve-Path artifacts/1081-bin).Path;foreach ($case in 'proxy-expiry-host-live-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$apphost=Join-Path $runner RelaxKonOS.Server;if(Test-Path -LiteralPath $apphost){throw "existing host"};Copy-Item -LiteralPath artifacts/1080-apphost/RelaxKonOS.Server -Destination $apphost;try{docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --mount 'type=volume,dst=/var/lib/relaxkonos/proxy,volume-nocopy,volume-driver=local,volume-opt=type=tmpfs,volume-opt=device=rk-expiry-fixture,"volume-opt=o=uid=1656,gid=1656,mode=0700,nosuid,nodev,size=16m"' --mount 'type=volume,dst=/etc/relaxkonos/proxy,volume-nocopy,volume-driver=local,volume-opt=type=tmpfs,volume-opt=device=rk-expiry-keys,"volume-opt=o=uid=1656,gid=1656,mode=0700,nosuid,nodev,size=16m"' -v "${native}:/native:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" /native/sing-box /test/RelaxKonOS.Server *> "artifacts/1081-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1081-linux-$case.log" -Tail 4;if($c){exit $c}}finally{Move-Item -LiteralPath $apphost -Destination artifacts/1081-expiry-final-host}}
+$env:ANDROID_USER_HOME='D:\environments\Android\.android'; & {Get-Date -Format o;docker image inspect rk-stateless-local:1012-agent --format '{{.Id}}';Get-Service -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {($_.Name -replace 'S-1-5-[0-9-]+','[SID]')+' '+$_.Status};Get-Process -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {$_.ProcessName};"Remote configuration present: $(Test-Path .codex-scratch/remote-acceptance/connections.local.md)";adb devices | ForEach-Object {$_ -replace '^\S+\s+(device|offline|unauthorized)$','[redacted] $1'}} |Tee-Object artifacts/1081-probe.log
+
+SHA256
+7c48d2050c916663a36c65883b07b423e62a51f294bd9c346816dc54ed48dd85  RelaxKonOS.Server/Endpoints/ProxyRequestAccess.cs
+4e55ff529b7b77c7b4a04a25c355d6cfc87a5f19bd92b2f14614a9512ecfc88b  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+478f4da476a48762dde1447fbaf371e2dd9784a3fab708c2833817ce03cd2854  RelaxKonOS.Server/Endpoints/ProxyServerEndpoints.cs
+f47b39bfc215e4acdb428dcb508ad0c969a8efeca4b93ee4bd758c9ac1f8cdcb  RelaxKonOS.Server/Proxy/ProxyOperationStore.cs
+7572116a7265263b1896f8addf2c941836021255b83c9aa9d37863e2ddd7dfe8  RelaxKonOS.Server/ProxyServer/ProxyServerOperationQueue.cs
+11541aef4581376467ae3b6945e887847f2c86f62176c739e0ba752ea3aae4a9  RelaxKonOS.Server/ProxyServer/ProxyServerService.cs
+4a4b2d765c745f884b4f8f51c66e1f05291a3566020a732de36e6b2d65ff5200  RelaxKonOS.Server/ProxyServer/ProxyServerStore.cs
+47a22af02e703baa37ffb34fcbb7679fffbdd5e6c1220dbdf7e31f7361c2f450  Tests/ProxyServer/Program.cs
+1e96d289bbcd7af4d7f7dbb1876f07e7bd3ea01b2bad9285383f36d1878ba2c7  Tests/ProxyServer/QueueBoundaryChecks.cs
+54a8912b70d68bb13af702d3a8a393bdbe9d6bd84a975d3fe3fbf24ef66b9d5a  Tests/ProxyServer/QueueRecoveryChecks.cs
+9b24c13fb3a038901b34f0f99de792e4862ee3be54056d3d3f4f885603ddd609  Tests/Server/RelaxKonOS.Server.Tests/ProxyExpiryLiveChecks.cs
+5e8638dc6b21b60678107aa62880e90289513d6aca054950ecbe3d6e9a5493f0  Tests/Server/RelaxKonOS.Server.Tests/ProxyExpiryLiveChecks.Standalone.cs
+3d8a00135cb67b739b8e0a5a4bc9b6db93bac6fdc37b96ab659a2a6f30e90bf9  Tests/ProxyServer/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3d8a00135cb67b739b8e0a5a4bc9b6db93bac6fdc37b96ab659a2a6f30e90bf9  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+bb9f1c3223096fc79885480516350b46aa9488ba49e46e926dbd423a52bb5005  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+3a7120f3d313a2b4c26ae5c7dca91f78134db7b23551477cc77c67da93cc2f1d  Tests/ProxyServer/bin/Debug/net10.0/RelaxKonOS.ProxyServer.Tests.dll
+843509f75e0bd9c694020f73a53668e1490b9beb1850741fcb27b23e52c57f4a  artifacts/1081-expiry-final-host
+5c19bb3f8c12d4e85b3d47fe63123a7624b314b58dd7a8e32f51004f1c4d2faf  artifacts/1081-bin/sing-box.exe
+768d31fa7f68debc067bb4626539498a1e8751d36a7b99e1a54bee6a23815f93  artifacts/1081-bin/sing-box
+70942626863f7d1fbf35539d865a225f2211c8f78f1e0fb28c80443892b2f86e  artifacts/1081-probe.log
+01cea25e522cbe7262aa59787a65c8cb8a2af85a61929e75968d58600eac9f2b  artifacts/1081-build.log
+a984d7898515d4bd7ca6aee6ceb077f8d063f5ddec33e4f8349d87dbdb00eb5a  artifacts/1081-out-build.log
+dc08269fa3a67631c0ec18355e63a8d40ea0bedea81ebc6e30c07c2ebc9641f2  artifacts/1081-native-inbound.log
+738fb1259da8d94d03c85ed32ef6d58e58eb4e8d78b62d52607ad565a0c5c4f5  artifacts/1081-linux-native-inbound.log
+0754fc9662f31cbafe810616b919ca1d152b379f01355633da3dc0a2a4404a85  artifacts/1081-linux-expiry.log
+526e12f5a79ded71cc3afd8e4adf79f5aa30a07c6cb1d05ca087f64ab61fca0f  artifacts/1081-linux-proxy-expiry-host-live-only.log
+6ed364e9340c1e0858adc55d2344b23b1d69c044f9722e06e93235b11175c18f  artifacts/1081-proxy-observation-lease-only.log
+def9ffbe91c806b455506ae3dae42027615e2cfa3f41284e83b3a457f1f8cb65  artifacts/1081-subscription-recovery-only.log
+52a21b58d73c102df3bbe2e25e6817dd6801990b690d1bbd5e61c81a9d27db41  artifacts/1081-proxy-subscription-boundary-only.log
+
+1081-probe.log
+2027-01-02T02:51:10.3891960+08:00
+sha256:b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f
+RelaxKonOSPersonalHelper-[SID] Running
+RelaxKonOS.PrivilegedHelper
+RelaxKonOS.Server
+Remote configuration present: False
+List of devices attached
+
+
+1081-build.log
+    10 个警告
+    0 个错误
+
+已用时间 00:00:08.12
+
+1081-out-build.log
+    0 个警告
+    0 个错误
+
+已用时间 00:00:05.13
+
+1081-native-inbound.log
+PASS orphaned inbound handoff and expiry files require recovery on read, scheduling and write.
+PASS unused principal handoff retains sibling, credential with matching ID and subscription.
+PASS disabled inbound draft and owned key, stale key, references, revisions and sibling isolation.
+PASS inbound credential handoff: references, stale approval, tampering, late cancellation, isolated encrypted commit and replay.
+PASS empty inbound retirement preserves operation and issuance receipts, rejects stale, missing and foreign state and reactivates safely.
+PASS terminal publication outcomes survive retirement and reactivation without new receipts, loss or substitution.
+PASS expiry admission alone blocks retirement, terminal executor history survives recovery and reactivation.
+PASS offline retirement intent recovered after restart, refused mismatched prepared seal before deletion.
+PASS retired inbound recovery from all five interruption points and replacement refusal before any deletion.
+PASS inbound list and export denial, workspace rollback, session replacement and token-free single-issue replay.
+PASS protected inbound subscription head refused without a token or receipt.
+PASS activation rejects expired, missing and mismatched protected publications
+PASS credential and subscription expiry during status, export, rollback and durable admission
+PASS foreign key ring refused without replacing the authorization head or ledger
+PASS foreign or missing installation identity refused a complete prior snapshot with its original keys
+PASS revoked subscription exact deletion, duplicate and active refusal, issue replay denied and sibling retained
+Native server and client configuration passed: VlessTls
+Native server and client configuration passed: VlessWebSocket
+Native sing-box loopback listener presented the configured TLS certificate and exited after cleanup.
+Native server and client configuration passed: Trojan
+Native server and client configuration passed: Hysteria2
+Native sing-box server and client configuration checks passed.
+PASS concurrent Core and worker stores re-read the ledger and publish exactly once
+PASS expiry handoff, stale state rejection, pending guard and lost Helper response recovered by peer without replay
+PASS cancelled operation commit released its unpublished key without changing protected business state.
+PASS runtime file retention and deletion both preserve inbound records, revision, expiry history and original operation replay.
+Proxy expiry boundary: lazy construction, failed-pass release, fresh retry, successful release, weak-reference collection and cancellation disposal passed.
+PASS inbound denied before reservation, at protected head and operation commit. Accepted task retained after response denial.
+PASS inbound reauthorization recovered one operation and late denial withheld its receipt.
+PASS PROXY HTTP RECEIPT DRAIN: operation=4abe9292-34f8-407c-9cb3-5b5349b4ae46
+Proxy Server queue boundary: production HTTP acceptance, no request management graph, receipt replay, async cleanup and host drain passed.
+PASS inbound native-pending recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: native-pending; original operation 5e2b4813-441f-4b5f-8208-fb1ae5d338f1; Failed
+PASS inbound domain-committed recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: domain-committed; original operation 5d64b39c-027e-4f82-89ca-8df7323a1616; Succeeded
+Proxy server configuration, principals, credentials, subscriptions, encryption, publication, rollback, expiry, export and idempotency checks passed.
+
+1081-linux-native-inbound.log
+PASS orphaned inbound handoff and expiry files require recovery on read, scheduling and write.
+PASS unused principal handoff retains sibling, credential with matching ID and subscription.
+PASS disabled inbound draft and owned key, stale key, references, revisions and sibling isolation.
+PASS inbound credential handoff: references, stale approval, tampering, late cancellation, isolated encrypted commit and replay.
+PASS empty inbound retirement preserves operation and issuance receipts, rejects stale, missing and foreign state and reactivates safely.
+PASS terminal publication outcomes survive retirement and reactivation without new receipts, loss or substitution.
+PASS expiry admission alone blocks retirement, terminal executor history survives recovery and reactivation.
+PASS offline retirement intent recovered after restart, refused mismatched prepared seal before deletion.
+PASS retired inbound recovery from all five interruption points and replacement refusal before any deletion.
+PASS inbound list and export denial, workspace rollback, session replacement and token-free single-issue replay.
+PASS protected inbound subscription head refused without a token or receipt.
+PASS activation rejects expired, missing and mismatched protected publications
+PASS credential and subscription expiry during status, export, rollback and durable admission
+PASS foreign key ring refused without replacing the authorization head or ledger
+PASS foreign or missing installation identity refused a complete prior snapshot with its original keys
+PASS revoked subscription exact deletion, duplicate and active refusal, issue replay denied and sibling retained
+Native server and client configuration passed: VlessTls
+Native server and client configuration passed: VlessWebSocket
++0000 2027-01-01 18:50:29 ERROR network: missing default interface
++0000 2027-01-01 18:50:29 ERROR [1007431103 46ms] inbound/trojan[bcebf51a31dc4f1ba83abae01510d161]: process connection from 127.0.0.1:54706: EOF
+Native sing-box loopback listener presented the configured TLS certificate and exited after cleanup.
+Native server and client configuration passed: Trojan
+Native server and client configuration passed: Hysteria2
+Native sing-box server and client configuration checks passed.
+PASS concurrent Core and worker stores re-read the ledger and publish exactly once
+PASS expiry handoff, stale state rejection, pending guard and lost Helper response recovered by peer without replay
+PASS cancelled operation commit released its unpublished key without changing protected business state.
+PASS runtime file retention and deletion both preserve inbound records, revision, expiry history and original operation replay.
+Proxy expiry boundary: lazy construction, failed-pass release, fresh retry, successful release, weak-reference collection and cancellation disposal passed.
+PASS inbound denied before reservation, at protected head and operation commit. Accepted task retained after response denial.
+PASS inbound reauthorization recovered one operation and late denial withheld its receipt.
+PASS PROXY HTTP RECEIPT DRAIN: operation=fec23c92-f117-4b58-a86c-85062c990abe
+Proxy Server queue boundary: production HTTP acceptance, no request management graph, receipt replay, async cleanup and host drain passed.
+PASS inbound native-pending recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: native-pending; original operation 3cbd260b-8fb3-4e5a-aa98-02ec8a53b15f; Failed
+PASS inbound domain-committed recovery denied after lease acquisition. Original interrupted task unchanged.
+PASS PROXY QUEUE PROCESS RECOVERY: domain-committed; original operation 36e01fac-5bec-48aa-85ba-01bac1f5fcf9; Succeeded
+Proxy server configuration, principals, credentials, subscriptions, encryption, publication, rollback, expiry, export and idempotency checks passed.
+
+1081-linux-expiry.log
+PASS SING-BOX LIVE DISABLED STARTUP GATE: pending publication blocked; original candidate reconciled; startup permitted
+PASS SING-BOX LIVE EXPIRY: management disabled; pre-expiry forwarded, old streams closed, expired rejected, retained reconnected, worker crashed before reply; original pending publication recovered; apply=1
+
+1081-linux-proxy-expiry-host-live-only.log
+PASS isolated authorization head: stale state plus index rejected, interrupted promotion recovered.
+PASS standalone expiry: Core absent, prior connection closed, expired rejected, retained forwarded, original receipt, apply=1.
+
+1081-proxy-observation-lease-only.log
+PASS proxy settings, releases and recovery late denial. External detection refused before dispatch and after validation.
+PASS shared traffic sample withheld only from the revoked session during cleanup.
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS all seven proxy observations and TUN status withheld after permission loss.
+PASS group.select guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS routing.mode.set guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS connection.close guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS group.proxy.delay guarded before controller creation, at dispatch and after audit. One call per accepted command.
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile apply HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS profile activation HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1081-subscription-recovery-only.log
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1081-proxy-subscription-boundary-only.log
+PASS SUBSCRIPTION BOUNDARY 54: Failed receipt persistence leaves the original batch ledger intact
+PASS SUBSCRIPTION BOUNDARY 55: A quarantined recovery owner leaves the original ledger unchanged after storage becomes writable
+PASS SUBSCRIPTION BOUNDARY 56: A fresh recovery owner reports interruption without replaying or inferring publication success
+Subscription background boundary checks passed: 56

@@ -1,0 +1,209 @@
+2027-01-02 +08:00. Windows loopback and desktop harness. Linux isolated Docker with local test apphost. No installed service modified.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1083-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1083-build.log -Tail 6;if($c){exit $c};foreach($case in 'observations-only','configuration-values-only','frps-only','frpc-state-only','frpc-lifecycle-only','windows-privileges-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1083-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1083-$case.log" -Tail 8;if($c){exit $c}}
+foreach ($case in 'observations-only','configuration-values-only','frps-only','frpc-state-only','frpc-lifecycle-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$hostPath=(Resolve-Path .codex-scratch/guardian-agent-live-linux/runner/RelaxKonOS.Server.Tests).Path;$stage=if($case -like 'frpc-*'){'mkdir /tmp/runner; cp -R /test/. /tmp/runner/; cp /apphost /tmp/runner/RelaxKonOS.Server.Tests; chmod 700 /tmp/runner/RelaxKonOS.Server.Tests; exec dotnet /tmp/runner/RelaxKonOS.Server.Tests.dll "$1"'}else{'exec dotnet /test/RelaxKonOS.Server.Tests.dll "$1"'};docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" -v "${hostPath}:/apphost:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec $stage sh "--$case" *> "artifacts/1083-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1083-linux-$case.log" -Tail 4;if($c){exit $c}}
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v quiet *> artifacts/1083-client-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1083-client-build.log -Tail 5;if($c){exit $c};dotnet Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll --tunnels-scope-only *> artifacts/1083-client.log;$c=$LASTEXITCODE;Get-Content artifacts/1083-client.log -Tail 8;exit $c
+$env:ANDROID_USER_HOME='D:\environments\Android\.android'; & {Get-Date -Format o;docker image inspect rk-stateless-local:1012-agent --format '{{.Id}}';Get-Service -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {($_.Name -replace 'S-1-5-[0-9-]+','[SID]')+' '+$_.Status};Get-Process -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {$_.ProcessName};"Remote configuration present: $(Test-Path .codex-scratch/remote-acceptance/connections.local.md)";adb devices | ForEach-Object {$_ -replace '^\S+\s+(device|offline|unauthorized)$','[redacted] $1'}} |Tee-Object artifacts/1083-probe.log
+
+SHA256
+5241cf36bfcad06b5d438e63ebc10133d1f8101370c9ac7707960d55467db948  RelaxKonOS.Server/Endpoints/TunnelEndpoints.cs
+b8de3ae2acb47e6aae6f8a374d345bd9f186184c0e636100cfb3651894ca7a65  RelaxKonOS.Server/Tunnels/ITunnelService.cs
+76bd7ac60749f0101dfec8718e57c197b3e8176c29ab0ca8169b0e0115f427d1  RelaxKonOS.Server/Tunnels/TunnelService.cs
+d345ac3b31505954497ee4d09e8015d28d1833ee1f8383d7cd1950a0e4944191  RelaxKonOS.Server/Tunnels/ManagedFrpsService.cs
+50145844be617db0336f0dc6c7e112f7809e1e02d39d1fdebee185d4c0fe2a60  RelaxKonOS.Server/Installations/RuntimeInstallationServices.cs
+4a695f342b8b524ea031dda5161d310021ad4d0958af836a23baec4458224a4d  RelaxKonOS.Server/Endpoints/ProxyRequestAccess.cs
+86afd94aa7c301d7740ac636af9a7d8699609bdc74e81029f8bbd2d73855aea4  RelaxKonOS.Server/Endpoints/WorkspaceRequestAccess.cs
+08e7f4b38bd246a8672daafed90b6ff3a445b20bbed4d1fdf055cb6089b59faf  RelaxKonOS.Server/Endpoints/FrpcObservationEndpoints.cs
+766be8a08588ea3db648904875bb0041df31b30cfa59333df768495fc3213841  RelaxKonOS.Server/Endpoints/FrpcAdministrationEndpoints.cs
+4a26a27ada7d75ca512bea408c7901743a232d8e10c522f45b0985c4ea81f420  RelaxKonOS.Server/Endpoints/TunnelRemovalEndpoints.cs
+4e26a9d00171c3212d5632efe55ad8b45bc746b5db58439b338baed465a546d9  RelaxKonOS.Server/Endpoints/GatewayProxyEndpoints.cs
+4a2c75f848231764b401c8c693a43d60cafb9add54568be03a20fe1f017a6b74  RelaxKonOS.Server/Endpoints/ProxyServerEndpoints.cs
+b45eb73d28062ad8199e5994aa45d1cea56ff9540053471cd7c4b9d3c023e023  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+b7fd03c7af20a8736228e75770a9c07a27d12e7296b92bab6fb7665bf7a58d17  RelaxKonOS.Server/Endpoints/SquidObservationEndpoints.cs
+c261a60003906cc842bb438cd74e592e2a55c85725a98e70996f609e49f190e4  Tests/Server/RelaxKonOS.Server.Tests/NetworkProxyTunnelChecks.cs
+b84ff8e0736371a68896433199719cf67f37032cfe49627406796cff1e591471  Tests/Server/RelaxKonOS.Server.Tests/FrpcHttpChecks.cs
+bbdcd48376a59ee6fae4d896e29cf0d653e4d0469558f62f3fbbafffbb6633d2  Tests/Server/RelaxKonOS.Server.Tests/WindowsPrivilegeChecks.cs
+5b96b7cd5cbe690d375476369970da7f0389913adc7917284ec7e3ebb2344689  Tests/Server/RelaxKonOS.Server.Tests/ManagedFrpsChecks.cs
+2c7f5f0a4173cda881784c908c22e896e42b6cf5e5a4f7bb1f06174067fe7f65  RelaxKonOS.Server/Startup/Modules/TunnelsModule.cs
+0d524a868215044fd19e95580e14ba9601ee0b416f9fc470faf2f2ceb7fc264c  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+0b8e88b51ef384718cee290cbec770f416ed025cc065356c2e7c6e9060531ade  Tests/Client/RelaxKonOS.WindowPreviews.Tests/Program.cs
+2d1cceadcbdd6730b8b9a0ba67286ef8f675684456d0c8c0bd007dbc1e4e1e98  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+e265ef62ae4725ee9ec73752a5cfcbe0bafe01053ac8d2b52ceaa92d345da528  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+a30c359732446720dbb95658854858c5a2c6f9375a570e80fd237bee6e9f4502  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+9f87aefdf2dd8d83114f3cf1dd811f49658f5b223cf5f2f246ac61fcac866c2f  .codex-scratch/guardian-agent-live-linux/runner/RelaxKonOS.Server.Tests
+8dbd7bfd035998468ef27e687ed530914e3263b631e795c0db06eb4b8579f721  artifacts/1083-build.log
+1858990be40c722e27fae5ff4207c2bcc5e33dd7634f0ea9a7b928c51b6ad3a9  artifacts/1083-client-build.log
+9a395f55f1b883f17fe6834c62a6fbef80dac9ac667b6640c637730ef5f12910  artifacts/1083-client.log
+d9b0a70cfe982e449666ba9ec4244b9f9f7e6092ed8ece490bf8c4d23a2a4ae1  artifacts/1083-configuration-values-only.log
+4ae15582663b05f4f21125c82a8a54bc4ccd74daa77ea459140791363feec1a9  artifacts/1083-frpc-lifecycle-only.log
+99e92291bfeb677187b72cbd81d69c99a298df94122681e84d55abb1e75b4e78  artifacts/1083-frpc-state-only.log
+dfa71380232cab62219768e64562279d4dc84fe3c23d557e90b62b0fe3a39d9c  artifacts/1083-frps-only.log
+d9b0a70cfe982e449666ba9ec4244b9f9f7e6092ed8ece490bf8c4d23a2a4ae1  artifacts/1083-linux-configuration-values-only.log
+c0a7666615b4c2213d2c2e8c8d58b34c35d85128684c68a131f738be21afd577  artifacts/1083-linux-frpc-lifecycle-only.log
+bd38d91d1deab908f07f739dbcd647dde1d94d801d15460be0b03019c6108a7d  artifacts/1083-linux-frpc-state-only.log
+dfa71380232cab62219768e64562279d4dc84fe3c23d557e90b62b0fe3a39d9c  artifacts/1083-linux-frps-only.log
+8b54f0911950e2bebc947fb1ea60e85dcbaa90e4e97d8fc853f5e267cd23163f  artifacts/1083-linux-observations-only.log
+efee68c502b538e39a66dc8d06a3332d5bd63d9e4e6082c49da3438d4bc6ac77  artifacts/1083-observations-only.log
+8cf678954fa885decb0b106d147a0843060f73f0a1f09644071f6a018de1b02b  artifacts/1083-probe.log
+c193c32eb95431eee1ee57d128da33c0d01ae99da60eb14f91294867e3d81809  artifacts/1083-windows-privileges-only.log
+
+1083-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.17
+
+1083-client-build.log
+    0 个警告
+    0 个错误
+
+已用时间 00:00:05.90
+
+1083-client.log
+PASS frpc SDK permissions, independent reads, supersession, detail drift and single-use binding receipts.
+PASS frpc narrow UI, three languages, explicit review, scope loss and close during inspection.
+PASS Tunnel uninstall UI: stopped candidates, ordered grants, refusal, stale review, loss, redaction and revocation
+PASS: Server profiles guard drafts and retry only failed token writes.
+PASS: Server list retains selection, guards stale operations and opens read-only logs.
+PASS: Tunnel navigation retains pages, drafts and keyboard focus across resizing.
+PASS: Runtime view distinguishes FRP client and service status and routes management requests.
+PASS: FRPS overview checks status, stop confirmation, retry and read-only access.
+PASS: FRPS diagnostics show independent results, stale feedback and reject delayed data.
+PASS: FRPS configuration validates drafts, protects revisions and clears credentials after disconnect.
+PASS: Tunnel logs handle narrow layouts, manual refresh, failure and late completion.
+PASS: Tunnel list handles selection, stale rows, recovery and Enter.
+PASS: Tunnel editor validates current fields, preserves the server and retains failed edits in three languages.
+PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only
+Tunnel SDK read, edit and lifecycle checks passed.
+
+1083-configuration-values-only.log
+PASS FRPC denied profile, credential and definition writes rolled back with audit.
+PASS conditional token rotation across contexts, stale token and profile rejection, unchanged audit count.
+PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.
+PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.
+PASS FRPS revoked publication retained encrypted bytes and removed staging.
+FRP saved credential reads, refresh, reopening, retention and encrypted persistence checks passed.
+
+1083-frpc-lifecycle-only.log
+PASS managed FRPC login, failure, reconnect, redaction and process isolation.
+PASS frpc scoped instance identity and generation drift across three simulated owners.
+PASS frpc systemd unit, invocation, process generation, cgroup, arguments and integrity fixtures.
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS Windows protection codes, blocked archive copy and Helper reply, unchanged FRP activation and no staging files.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS production frpc child start and observation share host pin and reject an untrusted image.
+PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.
+PASS frpc pinned child configuration, content revision, replacement and size limits.
+PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.
+PASS tunnel removal requires an outer transaction, exact owner, session and fingerprint. Rollback restored draft, audit and receipt.
+PASS tunnel removal rejected a replaced binding trigger, extra audit trigger and foreign cascade.
+PASS tunnel removal lease, binding, pending publication, revision drift, expiry, receipt, audit and authorization rollback.
+PASS frpc SQLite grants, restart, binding race, revocation, audit rollback and explicit reauthorization.
+PASS frpc concurrent claims, restart, audit rollback and terminal receipt replay.
+PASS frpc publication inputs, missing keys, ciphertext rotation, review tampering, layout and revocation.
+PASS frpc publication transaction, guarded compensation, external edit protection and host recovery journal.
+PASS Windows component process job, scoped names and managed path validation.
+PASS FRPC denied profile, credential and definition writes rolled back with audit.
+PASS conditional token rotation across contexts, stale token and profile rejection, unchanged audit count.
+PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.
+PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.
+FRP fixture runtime, applied revision, and secret lifecycle checks passed.
+
+1083-frpc-state-only.log
+PASS managed FRPC login, failure, reconnect, redaction and process isolation.
+PASS frpc scoped instance identity and generation drift across three simulated owners.
+PASS frpc systemd unit, invocation, process generation, cgroup, arguments and integrity fixtures.
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS Windows protection codes, blocked archive copy and Helper reply, unchanged FRP activation and no staging files.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS production frpc child start and observation share host pin and reject an untrusted image.
+PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.
+PASS frpc pinned child configuration, content revision, replacement and size limits.
+PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.
+FRP applied-state, protocol, and TOML safety checks passed.
+
+1083-frps-only.log
+PASS FRPS denied start and stop on independent runtime fixture.
+Managed frps revision, secret, process, and audit checks passed.
+
+1083-linux-configuration-values-only.log
+PASS FRPC denied profile, credential and definition writes rolled back with audit.
+PASS conditional token rotation across contexts, stale token and profile rejection, unchanged audit count.
+PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.
+PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.
+PASS FRPS revoked publication retained encrypted bytes and removed staging.
+FRP saved credential reads, refresh, reopening, retention and encrypted persistence checks passed.
+
+1083-linux-frpc-lifecycle-only.log
+PASS managed FRPC login, failure, reconnect, redaction and process isolation.
+PASS frpc scoped instance identity and generation drift across three simulated owners.
+PASS frpc systemd unit, invocation, process generation, cgroup, arguments and integrity fixtures.
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS production frpc child start and observation share host pin and reject an untrusted image.
+PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.
+PASS frpc pinned child configuration, content revision, replacement and size limits.
+PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.
+PASS tunnel removal requires an outer transaction, exact owner, session and fingerprint. Rollback restored draft, audit and receipt.
+PASS tunnel removal rejected a replaced binding trigger, extra audit trigger and foreign cascade.
+PASS tunnel removal lease, binding, pending publication, revision drift, expiry, receipt, audit and authorization rollback.
+PASS frpc SQLite grants, restart, binding race, revocation, audit rollback and explicit reauthorization.
+PASS frpc concurrent claims, restart, audit rollback and terminal receipt replay.
+PASS frpc publication inputs, missing keys, ciphertext rotation, review tampering, layout and revocation.
+PASS frpc publication transaction, guarded compensation, external edit protection and host recovery journal.
+PASS simulated managed instance blocks removal after reopen and draft mode change until stopped.
+PASS FRPC denied profile, credential and definition writes rolled back with audit.
+PASS conditional token rotation across contexts, stale token and profile rejection, unchanged audit count.
+PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.
+PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.
+FRP fixture runtime, applied revision, and secret lifecycle checks passed.
+
+1083-linux-frpc-state-only.log
+PASS managed FRPC login, failure, reconnect, redaction and process isolation.
+PASS frpc scoped instance identity and generation drift across three simulated owners.
+PASS frpc systemd unit, invocation, process generation, cgroup, arguments and integrity fixtures.
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS production frpc child start and observation share host pin and reject an untrusted image.
+PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.
+PASS frpc pinned child configuration, content revision, replacement and size limits.
+PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.
+FRP applied-state, protocol, and TOML safety checks passed.
+
+1083-linux-frps-only.log
+PASS FRPS denied start and stop on independent runtime fixture.
+Managed frps revision, secret, process, and audit checks passed.
+
+1083-linux-observations-only.log
+PASS tunnel removal receipt 404 for missing id, 403 after equivalent principal replacement.
+PASS tunnel Kestrel observer write denied, revocation at audit 403 with rollback, retry 201, replaced reader 403.
+PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.
+Observation authorization and revocation checks passed.
+
+1083-observations-only.log
+PASS tunnel removal receipt 404 for missing id, 403 after equivalent principal replacement.
+PASS tunnel Kestrel observer write denied, revocation at audit 403 with rollback, retry 201, replaced reader 403.
+PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.
+Observation authorization and revocation checks passed.
+
+1083-probe.log
+2027-01-02T03:07:31.2914665+08:00
+sha256:b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f
+RelaxKonOSPersonalHelper-[SID] Running
+RelaxKonOS.PrivilegedHelper
+RelaxKonOS.Server
+Remote configuration present: False
+List of devices attached
+
+
+1083-windows-privileges-only.log
+PASS Windows managed Nginx fresh include insertion preserves sample bytes and rejects ambiguous layouts
+Windows privilege policy and authorization checks passed.
+
+Initial failed run http
+73c2822b0bcbd08e8093740c4831881458641f9e90e9f408304999c6dbf5cde7
+Unhandled exception. System.Exception: Unexpected frpc response BadRequest, expected Forbidden
+
+Initial failed run linux
+ed14f3d28f8abf905aed02e11d7639dd99a6240c0ced3aa147fd16c285e5a2f2
+Unhandled exception. System.IO.FileNotFoundException: Could not find file '/test/RelaxKonOS.Server.Tests'.

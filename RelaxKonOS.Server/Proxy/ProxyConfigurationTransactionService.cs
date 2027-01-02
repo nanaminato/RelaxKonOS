@@ -21,11 +21,11 @@ public sealed record ProxyQueuedDraftRefresh(Guid SubscriptionId, Guid Operation
 /// <summary>Serializes raw-YAML application. Raw configuration is never returned through public contracts.</summary>
 public interface IProxyConfigurationTransactionService
 {
-    Task<string?> StoreAsync(Guid profileId, string yaml, CancellationToken cancellationToken, ProxyQueuedDraftRefresh? draft = null);
+    Task<string?> StoreAsync(Guid profileId, string yaml, CancellationToken cancellationToken, ProxyQueuedDraftRefresh? draft = null, Func<Task<bool>>? canPublish = null);
     Task<string?> ReadStoredAsync(Guid profileId, CancellationToken cancellationToken);
-    Task<string?> ActivateStoredAsync(Guid profileId, CancellationToken cancellationToken,
+    Task<string?> ActivateStoredAsync(Guid profileId, Func<Task<bool>>? canPublish, CancellationToken cancellationToken,
         ProxyQueuedSubscriptionRefresh? refresh = null, ProxyQueuedSubscriptionActivation? activation = null);
-    Task<string?> ApplyAsync(Guid profileId, string yaml, CancellationToken cancellationToken);
+    Task<string?> ApplyAsync(Guid profileId, string yaml, Func<Task<bool>> canPublish, CancellationToken cancellationToken);
 }
 
 public sealed class ProxyConfigurationTransactionService(
@@ -43,16 +43,45 @@ public sealed class ProxyConfigurationTransactionService(
 {
     internal ProxyExecutionCodeGate DirectPublication { private get; set; } = MihomoDirectPublicationCode.BundledGate;
     private SemaphoreSlim Gate => publication.Gate;
-    public async Task<string?> ApplyAsync(Guid profileId, string yaml, CancellationToken cancellationToken)
+    public async Task<string?> ApplyAsync(Guid profileId, string yaml, Func<Task<bool>> canPublish, CancellationToken cancellationToken)
     {
-        var stored = await StoreAsync(profileId, yaml, cancellationToken);
-        return string.IsNullOrEmpty(stored) ? await ActivateStoredAsync(profileId, cancellationToken) : stored;
+        ArgumentNullException.ThrowIfNull(canPublish);
+        return await UnderGateAsync(canPublish, async check =>
+        {
+            var stored = await StoreUnderGateAsync(profileId, yaml, cancellationToken, null, check);
+            if (!string.IsNullOrEmpty(stored)) return stored;
+            return await ActivateUnderGateAsync(profileId, cancellationToken, null, null, check, yaml);
+        }, cancellationToken);
     }
 
-    public async Task<string?> StoreAsync(Guid profileId, string yaml, CancellationToken cancellationToken, ProxyQueuedDraftRefresh? draft = null)
+    private sealed class AccessEnded : Exception;
+
+    private async Task<string?> UnderGateAsync(Func<Task<bool>>? canPublish, Func<Func<Task>?, Task<string?>> execute, CancellationToken ct)
+    {
+        async Task RequireCurrent()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!await canPublish!()) throw new AccessEnded();
+            ct.ThrowIfCancellationRequested();
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            if (canPublish != null) await RequireCurrent();
+            return await execute(canPublish == null ? null : RequireCurrent);
+        }
+        catch (AccessEnded) { return ProxyProblemCodes.PermissionDenied; }
+        finally { Gate.Release(); }
+    }
+
+    public Task<string?> StoreAsync(Guid profileId, string yaml, CancellationToken cancellationToken, ProxyQueuedDraftRefresh? draft = null, Func<Task<bool>>? canPublish = null) =>
+        UnderGateAsync(canPublish, check => StoreUnderGateAsync(profileId, yaml, cancellationToken, draft, check), cancellationToken);
+
+    private async Task<string?> StoreUnderGateAsync(Guid profileId, string yaml, CancellationToken cancellationToken,
+        ProxyQueuedDraftRefresh? draft, Func<Task>? requireCurrent)
     {
         if (yaml.Length is 0 or > 1_048_576 || yaml.IndexOf('\0') >= 0) return ProxyProblemCodes.ConfigInvalid;
-        await Gate.WaitAsync(cancellationToken);
         try
         {
             var profile = await profiles.GetAsync(profileId, cancellationToken);
@@ -119,6 +148,7 @@ public sealed class ProxyConfigurationTransactionService(
                         return ProxyProblemCodes.ConfigApplyFailed;
                     }
                 }
+                if (requireCurrent != null) await requireCurrent();
                 File.Move(temporary, target, overwrite: true);
                 createdTemporary = false;
                 if (intent is not null && !await subscriptions!.CommitPreparedDraftRefreshAsync(intent, CancellationToken.None))
@@ -137,7 +167,6 @@ public sealed class ProxyConfigurationTransactionService(
         catch (RuntimePolicyException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (IOException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (UnauthorizedAccessException) { return ProxyProblemCodes.PrivilegedOperationUnavailable; }
-        finally { Gate.Release(); }
     }
 
     /// <summary>Reads the last imported profile content without contacting its subscription source.</summary>
@@ -150,12 +179,21 @@ public sealed class ProxyConfigurationTransactionService(
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    public async Task<string?> ActivateStoredAsync(Guid profileId, CancellationToken cancellationToken,
+    public async Task<string?> ActivateStoredAsync(Guid profileId, Func<Task<bool>>? canPublish, CancellationToken cancellationToken,
         ProxyQueuedSubscriptionRefresh? refresh = null, ProxyQueuedSubscriptionActivation? activation = null)
     {
-        if (refresh is not null && activation is not null || activation?.OperationId == Guid.Empty)
-            return ProxyProblemCodes.ConfigInvalid;
-        await Gate.WaitAsync(cancellationToken);
+        if (refresh is not null && activation is not null || activation?.OperationId == Guid.Empty ||
+            refresh?.OperationId == Guid.Empty) return ProxyProblemCodes.ConfigInvalid;
+        // Queued work already has its own admission and must not retain a caller.
+        if ((canPublish == null) != (refresh != null || activation != null)) return ProxyProblemCodes.PermissionDenied;
+        return await UnderGateAsync(canPublish, check =>
+            ActivateUnderGateAsync(profileId, cancellationToken, refresh, activation, check, null), cancellationToken);
+    }
+
+    private async Task<string?> ActivateUnderGateAsync(Guid profileId, CancellationToken cancellationToken,
+        ProxyQueuedSubscriptionRefresh? refresh, ProxyQueuedSubscriptionActivation? activation,
+        Func<Task>? requireCurrent, string? submitted)
+    {
         try
         {
             var profile = await profiles.GetAsync(profileId, cancellationToken);
@@ -169,10 +207,11 @@ public sealed class ProxyConfigurationTransactionService(
             var managed = engine.EngineId == MihomoEngine.Id && state.Published is not null;
             if (!managed && await publication.UncoordinatedWriteProblemAsync(cancellationToken) is { } publicationProblem) return publicationProblem;
             var yaml = await File.ReadAllTextAsync(storedPath, cancellationToken);
-            if (refresh is not null && yaml != PrepareStoredConfiguration(engine, refresh.Draft))
+            var expected = submitted ?? refresh?.Draft;
+            if (expected != null && yaml != PrepareStoredConfiguration(engine, expected))
                 return ProxyProblemCodes.ConfigApplyFailed;
             if (managed)
-                return await ActivateManagedUnderGateAsync(profileId, yaml, state, cancellationToken, refresh, activation);
+                return await ActivateManagedUnderGateAsync(profileId, yaml, state, cancellationToken, refresh, activation, requireCurrent);
             var directory = paths.GetProtectedConfigurationDirectory(); Directory.CreateDirectory(directory); SetPrivateDirectory(directory);
             var active = Path.Combine(directory, "active.yaml");
             // Activating a profile rewrites the whole file, but TUN activation is session state
@@ -195,6 +234,7 @@ public sealed class ProxyConfigurationTransactionService(
             var temporary = Path.Combine(directory, ".apply-" + Guid.NewGuid().ToString("N"));
             var backup = Path.Combine(directory, "backup-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + ".yaml");
             MihomoDirectReload? checkpoint = null;
+            var copiedBackup = false;
             MihomoDirectPublicationCode? execution = null;
             try
             {
@@ -211,9 +251,14 @@ public sealed class ProxyConfigurationTransactionService(
                 try { execution = MihomoDirectPublicationCode.Acquire(DirectPublication); }
                 catch (InvalidDataException) { return ProxyProblemCodes.ConfigApplyFailed; }
                 var previous = File.Exists(active) ? await File.ReadAllTextAsync(active, cancellationToken) : null;
-                if (previous is not null) File.Copy(active, backup, overwrite: false);
+                if (requireCurrent != null) await requireCurrent();
+                if (previous is not null)
+                {
+                    File.Copy(active, backup, overwrite: false);
+                    copiedBackup = true;
+                }
                 checkpoint = await publication.BeginDirectReloadAsync(previous, managedYaml, cancellationToken, selection,
-                    refresh?.OperationId ?? activation?.OperationId);
+                    refresh?.OperationId ?? activation?.OperationId, requireCurrent);
                 File.Move(temporary, active, overwrite: true); SetPrivateFile(active);
                 // The published file must be resolved under this gate even when the caller leaves.
                 return await execution.PublishProfileAsync(new DirectProfileExecution(
@@ -255,7 +300,11 @@ public sealed class ProxyConfigurationTransactionService(
             catch (ArgumentException) { return ProxyProblemCodes.ConfigInvalid; }
             finally
             {
-                try { if (File.Exists(temporary)) File.Delete(temporary); }
+                try
+                {
+                    if (copiedBackup && checkpoint == null) File.Delete(backup);
+                    if (File.Exists(temporary)) File.Delete(temporary);
+                }
                 finally { execution?.Dispose(); }
             }
         }
@@ -263,7 +312,6 @@ public sealed class ProxyConfigurationTransactionService(
         catch (RuntimePolicyException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (IOException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (UnauthorizedAccessException) { return ProxyProblemCodes.PrivilegedOperationUnavailable; }
-        finally { Gate.Release(); }
     }
 
     private static string PrepareStoredConfiguration(IProxyEngine engine, string yaml) =>
@@ -282,7 +330,7 @@ public sealed class ProxyConfigurationTransactionService(
     }
 
     private async Task<string?> ActivateManagedUnderGateAsync(Guid profileId, string yaml,
-        MihomoPublicationState state, CancellationToken ct, ProxyQueuedSubscriptionRefresh? refresh, ProxyQueuedSubscriptionActivation? queuedActivation)
+        MihomoPublicationState state, CancellationToken ct, ProxyQueuedSubscriptionRefresh? refresh, ProxyQueuedSubscriptionActivation? queuedActivation, Func<Task>? requireCurrent)
     {
         if (managedPublication is null || managedRuntime is null) return ProxyProblemCodes.NotSupported;
         try
@@ -311,7 +359,7 @@ public sealed class ProxyConfigurationTransactionService(
                 "mihomo", observed.Installation.StateRevision, observed.ActiveRevisionId.Value, state.Identity!,
                 MihomoPublicationStore.Identity(yaml), operationId.ToString("N"));
             var selection = await CaptureSelectionAsync(profileId, refresh?.Metadata, ct, queuedActivation?.SubscriptionId);
-            var result = await managedPublication.PublishUnderGateAsync(operationId, state.Revision, plan, description.Material, ct, profile: selection);
+            var result = await managedPublication.PublishUnderGateAsync(operationId, state.Revision, plan, description.Material, ct, profile: selection, requireCurrent: requireCurrent);
             if (result.Outcome != MihomoPublicationOutcome.Confirmed)
                 return result.Outcome == MihomoPublicationOutcome.RecoveryRequired
                     ? ProxyProblemCodes.RecoveryRequired : ProxyProblemCodes.ConfigApplyFailed;

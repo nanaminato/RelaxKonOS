@@ -1022,44 +1022,19 @@ Proxy\
 
 # 19. Engine 抽象
 
-创建：
+生产接口见 [IProxyContracts.cs](../../RelaxKonOS.Server/Proxy/IProxyContracts.cs)。
 
 ```csharp
 public interface IProxyEngine
 {
     string EngineId { get; }
-
-    string DisplayName { get; }
-
-    Task<ProxyEngineCapabilities> GetCapabilitiesAsync(
-        CancellationToken cancellationToken);
-
-    Task<ProxyRuntimeStatus> GetStatusAsync(
-        CancellationToken cancellationToken);
-
-    Task ValidateConfigurationAsync(
-        string configPath,
-        CancellationToken cancellationToken);
-
-    Task ReloadAsync(
-        CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<ProxyGroup>> GetGroupsAsync(
-        CancellationToken cancellationToken);
-
-    Task SelectProxyAsync(
-        string groupName,
-        string proxyName,
-        CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<ProxyConnection>> GetConnectionsAsync(
-        CancellationToken cancellationToken);
-
-    Task CloseConnectionAsync(
-        string connectionId,
-        CancellationToken cancellationToken);
+    Task<ProxyHealthDto> GetHealthAsync(CancellationToken cancellationToken);
+    Task<string?> ValidateConfigurationAsync(string configurationPath, CancellationToken cancellationToken);
+    Task<string?> ReloadAsync(CancellationToken cancellationToken);
 }
 ```
+
+概览直接使用 Mihomo 能力声明。组列表由 `MihomoProxyGroupOrder.ReadGroupsAsync` 读取控制器数据并按活动 YAML 排序。选择节点、修改路由、测速和关闭连接直接使用请求作用域中的 `IMihomoControllerClient`。这四个方法必须提供权限复核函数，控制器客户端在读取密钥后、发送请求前调用它。接口返回前再核对原会话，已发送的操作不因返回阶段拒绝而自动重试。[双会话及派发复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#proxy-controller-1080)
 
 生命周期安装不要完全塞进 `IProxyEngine`。
 

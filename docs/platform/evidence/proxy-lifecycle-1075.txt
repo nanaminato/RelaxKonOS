@@ -1,0 +1,192 @@
+2027-01-02 +08:00 | Windows loopback and isolated Linux container. Simulated network actions.
+PowerShell
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1075-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1075-build.log -Tail 6;if($c){exit $c};foreach($case in 'proxy-subscription-boundary-only','proxy-core-safety-only','proxy-tun-boundary-only','proxy-configuration-only','subscription-recovery-only','host-storage-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1075-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1075-$case.log" -Tail 8;if($c){exit $c}};dotnet build Tests/ManagedRuntimes --no-restore -v quiet *> artifacts/1075-managed.log;$c=$LASTEXITCODE;Get-Content artifacts/1075-managed.log -Tail 5;if($c){exit $c};foreach ($case in 'proxy-subscription-boundary-only','proxy-core-safety-only','proxy-tun-boundary-only','proxy-configuration-only','subscription-recovery-only','host-storage-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1075-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1075-linux-$case.log" -Tail 4;if($c){exit $c}}
+
+SHA256
+e544b26b68d69d885b03609b94d20e2abdedc5068cdcb8720892e76e48ea7e98  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+717f78a66d7e9b0573e1edac3dac3745d04a7306981407a00de2b24e90ee6cd3  RelaxKonOS.Server/Proxy/ProxyLifecycleOperations.cs
+7bf8641efd99903c39538df1a720b4b1bbe1c9b0b6578f6b85053eb2588b12af  RelaxKonOS.Server/Proxy/ProxyOperationStore.cs
+ae978d28a4990ef1b435d9f654b0b726cb7923b2bd9c11d67c9694c14cd56a36  RelaxKonOS.Server/Proxy/ProxySubscriptionOperations.cs
+12e35da1a304c8d7c2a299f5be6cd5e21cd354a0a10fa65a8e59e599ba864a90  RelaxKonOS.Server/Endpoints/ResidentOperationResult.cs
+79d8eaecb866c071b8bf7aeeaf133c378836cb506955116eba21539de92da0ed  Tests/Server/RelaxKonOS.Server.Tests/ProxySubscriptionBoundaryChecks.cs
+da04460dc25069bea871c44ca140a3be91249f67db591cf6c33c9db106a43ed7  Tests/Server/RelaxKonOS.Server.Tests/ProxyLifecycleScopeChecks.cs
+0faae84923794397a4f1a6f4aed7a48ca80bcecab0460b70fbdf7c93cf495cc0  Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs
+865b110d73b219dca91313c483a9a0dd380b7c861c30ef8608079623d578a4c2  Tests/Server/RelaxKonOS.Server.Tests/ProxyConfigurationChecks.cs
+5ec778f08b1d523096b1ca39c5e92346beeffb332a1983e1861f5c59d92d4bb8  Tests/Server/RelaxKonOS.Server.Tests/ProxyOperationResponsibilityChecks.cs
+6fe0312b2ebe3ef655dfa5c88177e7fe44fe9027ae7e47dd210ed029f9543510  Tests/Server/RelaxKonOS.Server.Tests/ProxyResidencyChecks.cs
+e5ba1ec35e51cdb128545af86ba07a64f7a6a264f44747b2335eafcc7513affa  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3a06b3f08f2baa765d83fb16eec9c460a482ce727703e7ca756ddb5b4be92068  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+454ebd967bc48f89b162b3b5dcf5c3386b363e322d818f97f5165ada4e0472d1  artifacts/1075-build.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1075-host-storage-only.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1075-linux-host-storage-only.log
+f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee  artifacts/1075-linux-proxy-configuration-only.log
+efaae86586091594c2229313a3e8cc512427409a59672f0e3bb73b108657ed97  artifacts/1075-linux-proxy-core-safety-only.log
+fc456841906cbba2f7fed56764493ac0f245f0a836d7ff3a6fab2c1447d4d421  artifacts/1075-linux-proxy-subscription-boundary-only.log
+2901277a0d5011e8fbd9aca6c8f7c13f0be865ad6fdfe3fa95eeb77454800d82  artifacts/1075-linux-proxy-tun-boundary-only.log
+71e450006675a780c8763d4bdf91cbb9fa61e17ead77a4fde910c71256146ff0  artifacts/1075-linux-subscription-recovery-only.log
+7f93959f77f161110421f841d43be6b5358cdbc0cd828d62d33fd7e08b51a447  artifacts/1075-managed.log
+f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee  artifacts/1075-proxy-configuration-only.log
+0cf893520f67bbc868cdf3c038895bebedf186328be5d6df3fb3abddf4fdbc6a  artifacts/1075-proxy-core-safety-only.log
+52a21b58d73c102df3bbe2e25e6817dd6801990b690d1bbd5e61c81a9d27db41  artifacts/1075-proxy-subscription-boundary-only.log
+2901277a0d5011e8fbd9aca6c8f7c13f0be865ad6fdfe3fa95eeb77454800d82  artifacts/1075-proxy-tun-boundary-only.log
+98885947db59d3a88ef8b5167e21f5e0894f657efc4e6f909e12d122b5bfac5f  artifacts/1075-subscription-recovery-only.log
+
+1075-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.58
+
+1075-host-storage-only.log
+Host storage migrations, profile repository and subscription receipts passed.
+
+1075-linux-host-storage-only.log
+Host storage migrations, profile repository and subscription receipts passed.
+
+1075-linux-proxy-configuration-only.log
+Proxy configuration activation and rollback checks passed.
+
+1075-linux-proxy-core-safety-only.log
+Core Proxy safety ownership checks passed: 72
+Proxy residency and independent assembly checks passed: 33
+PASS PROXY SCOPE 1: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 2: Denied admission does not construct execution services
+PASS PROXY SCOPE 3: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 4: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 5: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 6: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 7: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 8: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 9: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 10: Denied admission does not construct execution services
+PASS PROXY SCOPE 11: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 12: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 13: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 14: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 15: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 16: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 17: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 18: Denied admission does not construct execution services
+PASS PROXY SCOPE 19: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 20: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 21: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 22: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 23: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 24: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 25: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 26: Denied admission does not construct execution services
+PASS PROXY SCOPE 27: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 28: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 29: TUN activation owns a value copy of the Server-observed management address
+PASS PROXY SCOPE 30: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 31: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 32: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 33: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 34: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 35: Denied admission does not construct execution services
+PASS PROXY SCOPE 36: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 37: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 38: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 39: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 40: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 41: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 42: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 43: Denied admission does not construct execution services
+PASS PROXY SCOPE 44: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 45: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 46: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 47: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 48: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 49: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+Proxy lifecycle/TUN scope checks passed: 49
+
+1075-linux-proxy-subscription-boundary-only.log
+Proxy task responsibility checks passed: 49
+PASS SUBSCRIPTION BOUNDARY 3: Revocation before queue commit refused /api/v1.0/proxy/lifecycle/start
+PASS SUBSCRIPTION BOUNDARY 4: Revocation before queue commit refused /api/v1.0/proxy/tun/enable
+PASS SUBSCRIPTION BOUNDARY 5: Revocation before queue commit refused /api/v1.0/proxy/tun/disable
+PASS SUBSCRIPTION BOUNDARY 6: Revocation before queue commit refused /api/v1.0/proxy/tun/emergency-disable
+Subscription background boundary checks passed: 56
+
+1075-linux-proxy-tun-boundary-only.log
+TUN execution boundary checks passed: 38
+
+1075-linux-subscription-recovery-only.log
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1075-managed.log
+    28 个警告
+    0 个错误
+
+已用时间 00:00:05.84
+
+1075-proxy-configuration-only.log
+Proxy configuration activation and rollback checks passed.
+
+1075-proxy-core-safety-only.log
+Core Proxy safety ownership checks passed: 70
+Proxy residency and independent assembly checks passed: 33
+PASS PROXY SCOPE 1: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 2: Denied admission does not construct execution services
+PASS PROXY SCOPE 3: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 4: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 5: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 6: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 7: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 8: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 9: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 10: Denied admission does not construct execution services
+PASS PROXY SCOPE 11: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 12: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 13: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 14: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 15: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 16: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 17: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 18: Denied admission does not construct execution services
+PASS PROXY SCOPE 19: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 20: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 21: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 22: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 23: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 24: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 25: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 26: Denied admission does not construct execution services
+PASS PROXY SCOPE 27: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 28: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 29: TUN activation owns a value copy of the Server-observed management address
+PASS PROXY SCOPE 30: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 31: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 32: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 33: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 34: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 35: Denied admission does not construct execution services
+PASS PROXY SCOPE 36: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 37: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 38: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 39: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 40: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 41: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+PASS PROXY SCOPE 42: Root queues do not construct lifecycle or TUN execution graphs
+PASS PROXY SCOPE 43: Denied admission does not construct execution services
+PASS PROXY SCOPE 44: Accepted lifecycle/TUN work outlives its HTTP scope and cancellation
+PASS PROXY SCOPE 45: In-flight lifecycle/TUN work does not retain the request acceptance object
+PASS PROXY SCOPE 46: Only an authorized matching owner and target can replay without a second dispatch
+PASS PROXY SCOPE 47: Lifecycle/TUN terminal success and host drain wait for scope cleanup
+PASS PROXY SCOPE 48: Independent lifecycle/TUN scope finishes audit, disposal and terminal persistence
+PASS PROXY SCOPE 49: Completed lifecycle/TUN facades are not retained by the root queue or ledger
+Proxy lifecycle/TUN scope checks passed: 49
+
+1075-proxy-subscription-boundary-only.log
+Proxy task responsibility checks passed: 48
+PASS SUBSCRIPTION BOUNDARY 3: Revocation before queue commit refused /api/v1.0/proxy/lifecycle/start
+PASS SUBSCRIPTION BOUNDARY 4: Revocation before queue commit refused /api/v1.0/proxy/tun/enable
+PASS SUBSCRIPTION BOUNDARY 5: Revocation before queue commit refused /api/v1.0/proxy/tun/disable
+PASS SUBSCRIPTION BOUNDARY 6: Revocation before queue commit refused /api/v1.0/proxy/tun/emergency-disable
+Subscription background boundary checks passed: 56
+
+1075-proxy-tun-boundary-only.log
+TUN execution boundary checks passed: 38
+
+1075-subscription-recovery-only.log
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

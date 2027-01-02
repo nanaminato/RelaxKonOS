@@ -11,7 +11,7 @@ namespace RelaxKonOS.Server.Proxy;
 public interface IProxySubscriptionService
 {
     Task<IReadOnlyList<ProxySubscriptionDto>> ListAsync(CancellationToken cancellationToken);
-    Task<ProxySubscriptionDto> ImportAsync(ImportProxySubscriptionRequest request, CancellationToken cancellationToken);
+    Task<ProxySubscriptionDto> ImportAsync(ImportProxySubscriptionRequest request, Func<Task<bool>> canCommit, CancellationToken cancellationToken);
     Task<ProxySubscriptionContentDto?> GetContentAsync(Guid subscriptionId, CancellationToken cancellationToken);
     Task<ProxySubscriptionDownloadOptionsDto> GetDownloadOptionsAsync(CancellationToken cancellationToken);
 }
@@ -25,16 +25,19 @@ public sealed class ProxySubscriptionService(
 {
     public Task<IReadOnlyList<ProxySubscriptionDto>> ListAsync(CancellationToken cancellationToken) => subscriptions.ListAsync(cancellationToken);
 
-    public async Task<ProxySubscriptionDto> ImportAsync(ImportProxySubscriptionRequest request, CancellationToken cancellationToken)
+    public async Task<ProxySubscriptionDto> ImportAsync(ImportProxySubscriptionRequest request, Func<Task<bool>> canCommit, CancellationToken cancellationToken)
     {
+        if (!await canCommit()) throw new ProxySubscriptionException(ProxyProblemCodes.PermissionDenied);
         var source = await downloader.DownloadAsync(request.Url, request.DownloadRoute, cancellationToken);
         var name = NormalizeName(request.Name, source.Uri);
-        var profile = await profiles.UpsertAsync(null, name, MihomoEngine.Id, null, cancellationToken);
+        ProxyProfileDto profile;
+        try { profile = await profiles.UpsertAsync(null, name, MihomoEngine.Id, null, canCommit, cancellationToken); }
+        catch (ProxyProfileValidationException error) { throw new ProxySubscriptionException(error.ProblemCode); }
         try
         {
-            var problem = await configurations.StoreAsync(profile.Id, source.Content, cancellationToken);
+            var problem = await configurations.StoreAsync(profile.Id, source.Content, cancellationToken, canPublish: canCommit);
             if (!string.IsNullOrEmpty(problem)) throw new ProxySubscriptionException(problem);
-            return await subscriptions.CreateAsync(name, profile.Id, source.Uri.AbsoluteUri, request.DownloadRoute, cancellationToken);
+            return await subscriptions.CreateAsync(name, profile.Id, source.Uri.AbsoluteUri, request.DownloadRoute, canCommit, cancellationToken);
         }
         catch
         {
@@ -84,10 +87,10 @@ internal sealed class ProxySubscriptionActions(IProxySubscriptionRepository subs
             ? new ProxyQueuedDraftRefresh(draft.SubscriptionId, draft.OperationId, draft.RetrievedAt) : null);
 
     public Task<string?> ActivateAsync(Guid profileId, Guid subscriptionId, Guid operationId, CancellationToken ct) =>
-        configurations.ActivateStoredAsync(profileId, ct, activation: new ProxyQueuedSubscriptionActivation(operationId, subscriptionId));
+        configurations.ActivateStoredAsync(profileId, null, ct, activation: new ProxyQueuedSubscriptionActivation(operationId, subscriptionId));
 
     public Task<string?> PublishRefreshAsync(Guid profileId, string content, ProxySubscriptionRefresh refresh, CancellationToken ct) =>
-        configurations.ActivateStoredAsync(profileId, ct,
+        configurations.ActivateStoredAsync(profileId, null, ct,
             new ProxyQueuedSubscriptionRefresh(refresh.OperationId, new MihomoSubscriptionRefresh(refresh.SubscriptionId, refresh.RetrievedAt), content));
 }
 

@@ -93,12 +93,9 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
         await Task.WhenAll(pending).WaitAsync(ct);
     }
 
-    public Task<ProxyOperationDto> EnqueueAsync(string idempotencyKey, string kind, Func<ProxyOperationStageReporter, CancellationToken, Task<string?>> operation, CancellationToken cancellationToken) =>
-        EnqueueIdentifiedAsync(idempotencyKey, kind, (_, stage, _, token) => operation(stage, token), cancellationToken);
-
     internal async Task<ProxyOperationDto> EnqueueIdentifiedAsync(string idempotencyKey, string kind,
         Func<Guid, ProxyOperationStageReporter, Action<IDisposable>, CancellationToken, Task<string?>> operation, CancellationToken cancellationToken,
-        string? requestIdentity = null)
+        string? requestIdentity = null, Func<Task<bool>>? canAdmit = null)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 200)
             throw new ProxyOperationValidationException(ProxyProblemCodes.IdempotencyKeyRequired);
@@ -113,7 +110,9 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
             var prior = entries.FirstOrDefault(entry => entry.IdempotencyKey == idempotencyKey);
             if (prior is not null)
             {
-                if (prior.RequestIdentity != requestIdentity)
+                if (canAdmit != null && !await canAdmit())
+                    throw new ProxyOperationValidationException(ProxyProblemCodes.PermissionDenied);
+                if (prior.Operation.Kind != kind || prior.RequestIdentity != requestIdentity)
                     throw new ProxyOperationValidationException(ProxyProblemCodes.IdempotencyConflict);
                 return Visible(prior.Operation);
             }
@@ -126,7 +125,7 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
                 throw new ProxyOperationValidationException(ProxyProblemCodes.OperationInterrupted);
             work = await workLeases.AcquireAsync(cancellationToken);
             item = new ProxyOperationDto(Guid.NewGuid(), kind, ProxyOperationState.Queued, "queued", "", null, null);
-            await SaveAsync([.. entries, new Entry(idempotencyKey, item, kind == RefreshBatchKind ? [] : null, requestIdentity)], cancellationToken);
+            await SaveAsync([.. entries, new Entry(idempotencyKey, item, kind == RefreshBatchKind ? [] : null, requestIdentity)], cancellationToken, canAdmit);
             _running.Add(item.OperationId, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         }
         catch { work?.Dispose(); throw; }
@@ -138,7 +137,7 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
     }
 
     internal async Task<ProxyOperationDto?> ResumeInboundPublicationAsync(Guid? pending, IReadOnlySet<Guid> known,
-        Func<Guid, CancellationToken, Task<string?>> recover, CancellationToken ct)
+        Func<Guid, CancellationToken, Task<string?>> recover, Func<Task<bool>> canAdmit, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         IModuleWorkLease? work = null;
@@ -161,6 +160,8 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
                     && !known.Contains(entry.Operation.OperationId)))
                 throw new ProxyOperationValidationException(ProxyProblemCodes.OperationInterrupted);
             work = await workLeases.AcquireAsync(ct);
+            if (!await canAdmit()) throw new ProxyOperationValidationException(ProxyProblemCodes.PermissionDenied);
+            ct.ThrowIfCancellationRequested();
             _running.Add(id, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         }
         catch { work?.Dispose(); throw; }
@@ -643,7 +644,7 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
         }
     }
 
-    private async Task SaveAsync(Entry[] entries, CancellationToken cancellationToken)
+    private async Task SaveAsync(Entry[] entries, CancellationToken cancellationToken, Func<Task<bool>>? canAdmit = null)
     {
         var dir = paths.GetStateDirectory(); Directory.CreateDirectory(dir); SetPrivateDirectory(dir);
         var path = Path.Combine(dir, LedgerFileName); var temporary = path + ".new";
@@ -653,6 +654,22 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
             if (stream.Length > MaximumLedgerBytes) throw new InvalidDataException("Proxy operation ledger requires retention maintenance.");
         }
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        if (canAdmit != null)
+        {
+            // Only admission depends on the request. Never retain this callback
+            // in the accepted operation or require a live client at completion.
+            try
+            {
+                if (!await canAdmit())
+                    throw new ProxyOperationValidationException(ProxyProblemCodes.PermissionDenied);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                File.Delete(temporary);
+                throw;
+            }
+        }
         File.Move(temporary, path, overwrite: true);
     }
 

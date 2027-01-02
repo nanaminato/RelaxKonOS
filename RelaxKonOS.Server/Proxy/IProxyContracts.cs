@@ -7,15 +7,9 @@ namespace RelaxKonOS.Server.Proxy;
 public interface IProxyEngine
 {
     string EngineId { get; }
-    Task<ProxyEngineCapabilities> GetCapabilitiesAsync(CancellationToken cancellationToken);
     Task<ProxyHealthDto> GetHealthAsync(CancellationToken cancellationToken);
     Task<string?> ValidateConfigurationAsync(string configurationPath, CancellationToken cancellationToken);
     Task<string?> ReloadAsync(CancellationToken cancellationToken);
-    Task<IReadOnlyList<ProxyGroupDto>> GetGroupsAsync(CancellationToken cancellationToken);
-    Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken);
-    Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken);
-    Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken);
-    Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken);
 }
 
 public interface IProxyEngineRegistry
@@ -51,7 +45,7 @@ public interface IProxySettingsReader
 
 public interface IProxySettingsWriter
 {
-    Task<string?> UpdateAsync(UpdateProxySettingsRequest request, CancellationToken cancellationToken);
+    Task<string?> UpdateAsync(UpdateProxySettingsRequest request, Func<Task<bool>> canPublish, CancellationToken cancellationToken);
 }
 
 public interface IProxySystemProxyReconciler

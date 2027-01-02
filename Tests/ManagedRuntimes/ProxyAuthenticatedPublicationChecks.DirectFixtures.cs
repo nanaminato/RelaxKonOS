@@ -196,7 +196,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         var prior = await new ProxySettingsReader(paths).GetAsync(ct);
         var candidate = barrier.StartsWith("tracked-host-", StringComparison.Ordinal) ? TrackedCandidate(prior, barrier)
             : prior with { LogLevel = "warning" };
-        var problem = await writer.UpdateAsync(SettingsRequest(candidate), ct);
+        var problem = await writer.UpdateAsync(SettingsRequest(candidate), static () => Task.FromResult(true), ct);
         throw new InvalidOperationException($"The direct settings writer returned before the barrier. Problem={problem}.");
 
         void Block()
@@ -308,7 +308,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         var previous = await new RelaxKonOS.Server.Proxy.ProxySettingsReader(paths).GetAsync(ct);
         return await settings.UpdateAsync(new(false, previous.AllowLan, previous.DnsEnabled, previous.Ipv6Enabled,
             previous.UnifiedDelay, "warning", previous.MixedPort, previous.AllowInsecureSubscriptionSources,
-            previous.SystemProxyHost, previous.Tun, previous.SystemProxy), ct);
+            previous.SystemProxyHost, previous.Tun, previous.SystemProxy), static () => Task.FromResult(true), ct);
     }
 
     internal static async Task ExecuteDirectProfileFixtureAsync(string root, string state, string relay, string binary,
@@ -324,10 +324,10 @@ internal static partial class ProxyAuthenticatedPublicationChecks
             new() { Endpoint = new(relay + "/") });
         var repository = await MihomoProfilePublicationChecks.CreateAsync(state);
         var profiles = new ProfileCommitBarrier(repository, Path.Combine(state, "commit-barrier"), barrier == "after-sqlite");
-        var engine = new MihomoEngine(controller, new NativeProfileValidator(binary), paths);
+        var engine = new MihomoEngine(controller, new NativeProfileValidator(binary));
         var service = new ProxyConfigurationTransactionService(paths, new ProxyEngineRegistry([engine]), profiles, secrets,
             new() { Endpoint = new("http://127.0.0.1:9090/") }, publication, new ProxySettingsReader(paths));
-        var result = await service.ApplyAsync(profileId, "mode: rule\nrules:\n  - MATCH,DIRECT\n", ct);
+        var result = await service.ApplyAsync(profileId, "mode: rule\nrules:\n  - MATCH,DIRECT\n", static () => Task.FromResult(true), ct);
         throw new InvalidOperationException($"Direct profile publication exited before the commit barrier. Problem={result}.");
     }
 
@@ -349,7 +349,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         public Task<IReadOnlyList<ProxyProfileDto>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
         public Task<ProxyProfileDto?> GetAsync(Guid id, CancellationToken ct) => inner.GetAsync(id, ct);
         public Task<ProxyProfileDto?> GetActiveAsync(CancellationToken ct) => inner.GetActiveAsync(ct);
-        public Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? revision, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? revision, Func<Task<bool>> canCommit, CancellationToken ct) => throw new NotSupportedException();
         public Task<ProxyProfileDto?> SetActiveAsync(Guid id, CancellationToken ct, MihomoSubscriptionRefresh? refresh = null) => throw new NotSupportedException();
         public Task ValidatePublicationAsync(MihomoProfilePublication selection, CancellationToken ct) => inner.ValidatePublicationAsync(selection, ct);
         public async Task CommitPublicationAsync(Guid operationId, MihomoProfilePublication selection, string identity, CancellationToken ct)

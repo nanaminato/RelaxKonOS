@@ -186,7 +186,7 @@ internal static class MihomoPublicationTransactionChecks
             f.ApplicationMode = true;
             f.Mode = mode;
             var databaseProfiles = await MihomoProfilePublicationChecks.CreateAsync(f.GetStateDirectory());
-            var profile = await databaseProfiles.UpsertAsync(null, "managed", "mihomo", null, default);
+            var profile = await databaseProfiles.UpsertAsync(null, "managed", "mihomo", null, static () => Task.FromResult(true), default);
             var profileId = profile.Id;
             var profiles = new PublicationProfiles(databaseProfiles, mode);
             var engine = Stub<IProxyEngine>(method => method.Name == "get_EngineId" ? "mihomo"
@@ -211,14 +211,23 @@ internal static class MihomoPublicationTransactionChecks
             }
             Check(stored is null && f.ConfigureCalls == 0, "Managed draft storage does not touch runtime: " + mode);
             if (mode == "revoked") f.Secret = null;
-            var problem = await service.ActivateStoredAsync(profileId, default);
+            if (mode == "success")
+            {
+                var checks = 0;
+                var prior = await f.Store.ReadAsync(default);
+                Check(await service.ActivateStoredAsync(profileId, () => Task.FromResult(++checks < 3), default)
+                    == ProxyProblemCodes.PermissionDenied && checks == 3 && f.ConfigureCalls == 0 &&
+                    (await f.Store.ReadAsync(default)).Revision == prior.Revision && !(await profiles.GetAsync(profileId, default))!.IsActive,
+                    "Managed profile activation revoked before publication commit");
+            }
+            var problem = await service.ActivateStoredAsync(profileId, static () => Task.FromResult(true), default);
             var current = (await profiles.GetAsync(profileId, default))!;
             Check(mode == "success" ? problem is null && current.IsActive && f.ConfigureCalls == 1
                 : problem is not null && (mode == "selection-lost-response" || !current.IsActive) && f.ConfigureCalls == (mode == "revoked" ? 0 : 1),
                 "Application activation follows measured publication outcome: " + mode);
             if (mode == "success")
             {
-                Check(await service.ActivateStoredAsync(profileId, default) is null && f.ConfigureCalls == 1,
+                Check(await service.ActivateStoredAsync(profileId, static () => Task.FromResult(true), default) is null && f.ConfigureCalls == 1,
                     "Selecting an identical already-published profile does not restart the runtime");
             }
             if (mode is "selection-failure" or "selection-lost-response")
@@ -260,7 +269,17 @@ internal static class MihomoPublicationTransactionChecks
             var metadataOnly = mode.StartsWith("metadata-", StringComparison.Ordinal);
             var request = new UpdateProxySettingsRequest(false, false, true, true, false, "warning", metadataOnly ? 18888 : 18889,
                 AllowInsecureSubscriptionSources: metadataOnly);
-            var problem = await service.UpdateAsync(request, default);
+            if (mode is "success" or "metadata-only")
+            {
+                var original = await f.Store.ReadAsync(default);
+                var checks = 0;
+                var denied = await service.UpdateAsync(request, () => Task.FromResult(++checks < 3), default);
+                var after = await f.Store.ReadAsync(default);
+                Check(denied == ProxyProblemCodes.PermissionDenied && checks == 3 && after.Pending == null &&
+                    after.Revision == original.Revision && f.ConfigureCalls == 0,
+                    "Revocation before managed settings commit leaves no publication or dispatch: " + mode);
+            }
+            var problem = await service.UpdateAsync(request, static () => Task.FromResult(true), default);
             var state = await f.Store.ReadAsync(default);
             if (mode is "success" or "metadata-only")
             {
@@ -283,7 +302,7 @@ internal static class MihomoPublicationTransactionChecks
                 Check(problem == ProxyProblemCodes.RecoveryRequired && state.Pending?.Settings is not null,
                     "Incomplete settings publication retains encrypted exact intent: " + mode);
                 var calls = f.ConfigureCalls;
-                Check(await service.UpdateAsync(request, default) == ProxyProblemCodes.RecoveryRequired && f.ConfigureCalls == calls,
+                Check(await service.UpdateAsync(request, static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired && f.ConfigureCalls == calls,
                     "Pending settings reject a second runtime transaction: " + mode);
                 var operation = state.Pending!.OperationId;
                 if (mode == "settings-drift")
@@ -370,7 +389,7 @@ internal static class MihomoPublicationTransactionChecks
         public Task<IReadOnlyList<ProxyProfileDto>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
         public Task<ProxyProfileDto?> GetActiveAsync(CancellationToken ct) => inner.GetActiveAsync(ct);
         public Task<ProxyProfileDto?> GetAsync(Guid id, CancellationToken ct) => inner.GetAsync(id, ct);
-        public Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engine, long? revision, CancellationToken ct) => inner.UpsertAsync(id, name, engine, revision, ct);
+        public Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engine, long? revision, Func<Task<bool>> canCommit, CancellationToken ct) => inner.UpsertAsync(id, name, engine, revision, canCommit, ct);
         public Task<ProxyProfileDto?> SetActiveAsync(Guid id, CancellationToken ct, MihomoSubscriptionRefresh? refresh = null) =>
             throw new Exception("Managed publication used unjournaled activation");
         public Task ValidatePublicationAsync(MihomoProfilePublication selection, CancellationToken ct) => inner.ValidatePublicationAsync(selection, ct);
@@ -380,7 +399,7 @@ internal static class MihomoPublicationTransactionChecks
             {
                 injected = true;
                 if (mode == "selection-failure") throw new IOException("Injected unavailable selection storage");
-                if (mode == "selection-conflict") await inner.UpsertAsync(selection.ProfileId, "edited profile", "mihomo", selection.ExpectedRevision, ct);
+                if (mode == "selection-conflict") await inner.UpsertAsync(selection.ProfileId, "edited profile", "mihomo", selection.ExpectedRevision, static () => Task.FromResult(true), ct);
                 if (mode == "selection-lost-response")
                 {
                     await inner.CommitPublicationAsync(operation, selection, identity, ct);

@@ -83,6 +83,19 @@ internal static class QueueRecoveryChecks
             using var denied = new HttpClient { BaseAddress = client.BaseAddress };
             using var deniedResponse = await denied.PostAsync(ProxyServerRoutes.Recovery, null, ct);
             Require(deniedResponse.StatusCode == HttpStatusCode.Unauthorized, "Recovery must require authentication.");
+            using (var changed = new HttpRequestMessage(HttpMethod.Post, ProxyServerRoutes.Recovery))
+            {
+                changed.Headers.Add("Idempotency-Key", "recover-original");
+                changed.Headers.Add("X-Test-Revoke-Recovery", "1");
+                using var refused = await client.SendAsync(changed, ct);
+                Require(refused.StatusCode == HttpStatusCode.Forbidden && refused.Headers.Location == null &&
+                    (await refused.Content.ReadAsByteArrayAsync(ct)).Length == 0 &&
+                    (await store.ReadAsync(ct)).Receipts.Count == initial.Receipts.Count &&
+                    (await ReadAsync(client, id, ct)).State == ProxyOperationState.Interrupted &&
+                    !File.Exists(Path.Combine(root, "compensation-count")),
+                    "Recovery dispatched or retained a reservation after revocation at work acquisition.");
+                Console.WriteLine($"PASS inbound {stage} recovery denied after lease acquisition. Original interrupted task unchanged.");
+            }
             Require(await SubmitAsync(client, ProxyServerRoutes.Recovery, "recover-original", ct) == id,
                 "Explicit recovery must return the original operation, not enqueue a new operation.");
             var expected = stage == "native-pending" ? ProxyOperationState.Failed : ProxyOperationState.Succeeded;
@@ -111,7 +124,14 @@ internal static class QueueRecoveryChecks
         builder.Services.AddAuthorization(options =>
         {
             foreach (var policy in new[] { "ProxyRead", "ProxyManage", "ProxyServerExport" })
-                options.AddPolicy(policy, configure => configure.RequireAuthenticatedUser());
+                options.AddPolicy(policy, configure => configure.RequireAuthenticatedUser().RequireAssertion(auth =>
+                {
+                    if (auth.Resource is not Microsoft.AspNetCore.Http.HttpContext request ||
+                        !request.Request.Headers.ContainsKey("X-Test-Revoke-Recovery")) return true;
+                    var count = (request.Items["checks"] as int? ?? 0) + 1;
+                    request.Items["checks"] = count;
+                    return count != 4;
+                }));
         });
         builder.Services.AddSingleton<IProxyPlatformPaths>(new Paths(root));
         builder.Services.AddSingleton<IDataProtectionProvider>(DataProtectionProvider.Create(Directory.CreateDirectory(Path.Combine(root, "keys"))));
@@ -158,12 +178,14 @@ internal static class QueueRecoveryChecks
         if (!condition) throw new InvalidOperationException(message);
     }
 
-    private sealed class FixtureAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    internal sealed class FixtureAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(Request.Headers.Authorization == "Fixture admin"
             ? AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, "fixture-admin")], Scheme.Name)), Scheme.Name)) : AuthenticateResult.NoResult());
+                [new Claim(ClaimTypes.NameIdentifier, "fd6388db-ff73-4c7a-ae1e-9e2ab6390ac1"),
+                 new Claim("sid", Guid.NewGuid().ToString("D")), new Claim("device_id", Guid.NewGuid().ToString("D")),
+                 new Claim("workspace_id", "08cf8511-0e18-49f7-8de2-87c96441f0b9")], Scheme.Name)), Scheme.Name)) : AuthenticateResult.NoResult());
     }
 
     private sealed class FixtureEngines(string root, string stage) : IProxyEngineRegistry, IAsyncDisposable

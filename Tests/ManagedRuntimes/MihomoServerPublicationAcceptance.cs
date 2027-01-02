@@ -277,7 +277,7 @@ internal static class MihomoServerPublicationAcceptance
                 && transport.ConfigureCalls == 3, "Real failed publication replays its measured failure without another transaction");
 
             var profiles = publicationProfiles;
-            var profile = await profiles.UpsertAsync(null, "real application", "mihomo", null, default);
+            var profile = await profiles.UpsertAsync(null, "real application", "mihomo", null, static () => Task.FromResult(true), default);
             var profileId = profile.Id;
             var engine = MihomoPublicationTransactionChecks.Stub<IProxyEngine>(method => method.Name == "get_EngineId"
                 ? "mihomo" : throw new Exception("Application used fixed runtime engine"));
@@ -287,13 +287,13 @@ internal static class MihomoServerPublicationAcceptance
             var application = new ProxyConfigurationTransactionService(paths, new ProxyEngineRegistry([engine]), profiles, paths,
                 new MihomoControllerOptions { Endpoint = new("http://127.0.0.1:" + original.ControllerPort + "/") }, store,
                 settingsService: settings, managedPublication: Service(store), managedRuntime: receiptReader);
-            Check(await application.ApplyAsync(profileId, "rules:\n  - MATCH,DIRECT\n", default) is null
+            Check(await application.ApplyAsync(profileId, "rules:\n  - MATCH,DIRECT\n", static () => Task.FromResult(true), default) is null
                 && (await profiles.GetAsync(profileId, default)) is { IsActive: true, Revision: 2 } && await probe(originalPort + 2),
                 "Application profile activation reaches real Helper transaction and serves HTTP on the selected listener");
-            Check(await application.ApplyAsync(profileId, "rules:\n  - UNSUPPORTED-RULE,DIRECT\n", default) == ProxyProblemCodes.ConfigApplyFailed
+            Check(await application.ApplyAsync(profileId, "rules:\n  - UNSUPPORTED-RULE,DIRECT\n", static () => Task.FromResult(true), default) == ProxyProblemCodes.ConfigApplyFailed
                 && (await profiles.GetAsync(profileId, default)) is { IsActive: true, Revision: 2 } && await probe(originalPort + 2) && (await store.ReadAsync(default)).Pending is null,
                 "Application native rejection preserves real published configuration and profile selection");
-            var nextProfile = await profiles.UpsertAsync(null, "recovered selection", "mihomo", null, default);
+            var nextProfile = await profiles.UpsertAsync(null, "recovered selection", "mihomo", null, static () => Task.FromResult(true), default);
             await using (var database = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + Path.Combine(root, "profiles.db")))
             {
                 await database.OpenAsync();
@@ -301,7 +301,7 @@ internal static class MihomoServerPublicationAcceptance
                 trigger.CommandText = "CREATE TRIGGER reject_profile_publication BEFORE UPDATE ON proxy_profile_publication BEGIN SELECT RAISE(ABORT, 'injected marker failure'); END;";
                 await trigger.ExecuteNonQueryAsync();
                 var selectedYaml = "rules:\n  - DOMAIN,example.test,DIRECT\n  - MATCH,DIRECT\n";
-                Check(await application.ApplyAsync(nextProfile.Id, selectedYaml, default) == ProxyProblemCodes.RecoveryRequired
+                Check(await application.ApplyAsync(nextProfile.Id, selectedYaml, static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired
                     && (await store.ReadAsync(default)).Pending?.Profile?.ProfileId == nextProfile.Id
                     && (await profiles.GetAsync(profileId, default)) is { IsActive: true, Revision: 2 }
                     && !(await profiles.GetAsync(nextProfile.Id, default))!.IsActive && await probe(originalPort + 2),
@@ -430,7 +430,7 @@ internal static class MihomoServerPublicationAcceptance
                 new MihomoControllerOptions { Endpoint = new("http://127.0.0.1:" + original.ControllerPort + "/") }, store,
                 settingsService: settings, managedPublication: Service(store), managedRuntime: receiptReader);
             var beforeSelectionOnly = await lifecycle.QueryAsync(default);
-            Check(await noOpApplication.ActivateStoredAsync(nextProfile.Id, default) is null && transport.ConfigureCalls == beforeProfileRecovery
+            Check(await noOpApplication.ActivateStoredAsync(nextProfile.Id, static () => Task.FromResult(true), default) is null && transport.ConfigureCalls == beforeProfileRecovery
                 && (await lifecycle.QueryAsync(default)).Installation.StateRevision == beforeSelectionOnly.Installation.StateRevision,
                 "Selecting identical published profile reconciles metadata without a real native transaction");
             var restore = await PlanAsync(original);
@@ -443,7 +443,7 @@ internal static class MihomoServerPublicationAcceptance
                 managedPublication: Service(store), managedRuntime: receiptReader, settingsFiles: new(paths, systemProxy));
             var settingsRequest = new UpdateProxySettingsRequest(false, false, false, false, false, "warning", originalPort + 4);
             hostFailures = 1;
-            var settingsProblem = await SettingsService().UpdateAsync(settingsRequest, default);
+            var settingsProblem = await SettingsService().UpdateAsync(settingsRequest, static () => Task.FromResult(true), default);
             var pendingSettings = (await store.ReadAsync(default)).Pending;
             Check(settingsProblem == ProxyProblemCodes.RecoveryRequired && pendingSettings?.Settings is not null
                 && await probe(originalPort + 4) && !File.Exists(Path.Combine(paths.GetStateDirectory(), "mihomo-settings.json")),
@@ -459,7 +459,7 @@ internal static class MihomoServerPublicationAcceptance
                 && transport.ConfigureCalls == beforeRecovery && await probe(originalPort + 4),
                 "Startup settings recovery confirms real Helper receipt and resumes settings without native replay");
             var beforeMetadata = await lifecycle.QueryAsync(default);
-            Check(await SettingsService().UpdateAsync(settingsRequest with { AllowInsecureSubscriptionSources = true }, default) is null
+            Check(await SettingsService().UpdateAsync(settingsRequest with { AllowInsecureSubscriptionSources = true }, static () => Task.FromResult(true), default) is null
                 && transport.ConfigureCalls == beforeRecovery && (await lifecycle.QueryAsync(default)).Installation.StateRevision == beforeMetadata.Installation.StateRevision
                 && (await new ProxySettingsReader(paths).GetAsync(default)).AllowInsecureSubscriptionSources && await probe(originalPort + 4),
                 "Host-only settings persist without a real runtime transaction or service restart");

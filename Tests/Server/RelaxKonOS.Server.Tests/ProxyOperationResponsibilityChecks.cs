@@ -45,7 +45,7 @@ internal static class ProxyOperationResponsibilityChecks
                 Check(await Blocked(), "Malformed, duplicate or unknown ledger content blocks deactivation");
                 var rejected = false;
                 var store = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases());
-                try { await store.EnqueueAsync("new", "test", (_, _) => throw new Exception("Corrupt ledger executed work"), default); }
+                try { await store.EnqueueIdentifiedAsync("new", "test", (_, _, _, _) => throw new Exception("Corrupt ledger executed work"), default); }
                 catch (Exception error) when (error is InvalidDataException or JsonException) { rejected = true; }
                 Check(rejected && await File.ReadAllTextAsync(file) == invalid, "Admission cannot replace unknown history with a fresh successful ledger");
             }
@@ -59,7 +59,7 @@ internal static class ProxyOperationResponsibilityChecks
             var live = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases());
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var operationTask = await live.EnqueueAsync("active", "subscription.refresh", async (_, _) => { started.TrySetResult(); await release.Task; return null; }, default);
+            var operationTask = await live.EnqueueIdentifiedAsync("active", "subscription.refresh", async (_, _, _, _) => { started.TrySetResult(); await release.Task; return null; }, default);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             try
             {
@@ -75,13 +75,13 @@ internal static class ProxyOperationResponsibilityChecks
             await File.WriteAllTextAsync(file, "{");
             Check((await cached.InspectResponsibilitiesAsync(default)).Count != 0, "A loaded in-memory cache cannot hide later disk corruption from inspection");
             var refused = false;
-            try { await cached.EnqueueAsync("corrupt-live", "test", (_, _) => throw new Exception("Unknown history executed work"), default); }
+            try { await cached.EnqueueIdentifiedAsync("corrupt-live", "test", (_, _, _, _) => throw new Exception("Unknown history executed work"), default); }
             catch (JsonException) { refused = true; }
             Check(refused && await File.ReadAllTextAsync(file) == "{", "Live admission also refuses corrupted disk state without replacing it");
             await File.WriteAllTextAsync(file, wire);
             var reopened = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases());
             refused = false;
-            try { await reopened.EnqueueAsync("after-interruption", "test", (_, _) => Task.FromResult<string?>(null), default); }
+            try { await reopened.EnqueueIdentifiedAsync("after-interruption", "test", (_, _, _, _) => Task.FromResult<string?>(null), default); }
             catch (ProxyOperationValidationException) { refused = true; }
             Check(refused, "Reopening unknown execution responsibility blocks new admission while permitting inspection");
             using (var output = File.Create(file)) output.SetLength(32 * 1024 * 1024 + 1);
@@ -132,7 +132,7 @@ internal static class ProxyOperationResponsibilityChecks
             var running = new ProxyOperationDto(operationId, "subscription.refresh", ProxyOperationState.Running, "running", "", now, null);
             await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new[] { new { IdempotencyKey = "refresh", Operation = running } }));
             var resumed = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases(), publication);
-            var pending = await resumed.EnqueueAsync("refresh", running.Kind, (_, _) => throw new Exception("Replayed unknown refresh"), default);
+            var pending = await resumed.EnqueueIdentifiedAsync("refresh", running.Kind, (_, _, _, _) => throw new Exception("Replayed unknown refresh"), default);
             Check(pending == (running with { State = ProxyOperationState.Interrupted, Stage = "publication_pending",
                 ProblemCode = ProxyProblemCodes.OperationInterrupted }), "The original key persists a pending refresh without a completion time");
             var persisted = await File.ReadAllTextAsync(file);

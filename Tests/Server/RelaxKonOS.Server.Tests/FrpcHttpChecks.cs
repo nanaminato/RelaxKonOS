@@ -25,7 +25,42 @@ internal static class FrpcHttpChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(
+            new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+        var access = new Microsoft.AspNetCore.Http.HttpContextAccessor();
+        var replaceOnReceipt = false;
+        var manageChecks = 0;
+        var readChecks = 0;
+        var replaceOnRead = false;
+        var revokeOnAudit = false;
+        var revoked = false;
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (user, manage) =>
+        {
+            if (!manage && replaceOnRead && ++readChecks == 3)
+                access.HttpContext!.User = new ClaimsPrincipal(new ClaimsIdentity(user.Identity!));
+            if (manage && replaceOnReceipt && ++manageChecks == 3)
+                access.HttpContext!.User = new ClaimsPrincipal(new ClaimsIdentity(user.Identity!));
+            return !revoked;
+        }));
+        builder.Services.AddSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(access);
+        builder.Services.AddSingleton<IServerModeResolver, UploadSessionChecks.SystemMode>();
+        builder.Services.AddScoped<ITunnelAudit, TunnelAudit>();
+        using var execution = new CollectibleTunnelExecution();
+        var protection = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+        builder.Services.AddScoped<ITunnelService>(services =>
+        {
+            var context = services.GetRequiredService<RelaxKonOsDbContext>();
+            context.SavedChanges += (_, _) =>
+            {
+                if (revokeOnAudit && context.TunnelAuditEntries.Local.Count > 0) revoked = true;
+            };
+            return new TunnelService(context, new DataProtectionSecretStore(context, protection),
+                services.GetRequiredService<ITunnelAudit>(), execution.Module);
+        });
+        builder.Services.AddSingleton<ITunnelProvider>(_ => throw new NotSupportedException());
+        builder.Services.AddSingleton<IManagedFrpsService>(_ => throw new NotSupportedException());
+        builder.Services.AddSingleton<IHostElevationSessionStore>(_ => throw new NotSupportedException());
+        builder.Services.AddSingleton<IRuntimeManager>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton(scopes);
         builder.Services.AddSingleton(new FrpcObserver(new FrpcObservationChecks()));
         builder.Services.AddSingleton(TimeProvider.System);
@@ -48,6 +83,8 @@ internal static class FrpcHttpChecks
         });
         app.UseAuthorization();
         app.MapFrpcObservation();
+        app.MapTunnelEndpoints();
+        app.MapTunnelRemovals();
         await using var setup = app.Services.CreateAsyncScope();
         var db = setup.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
         await db.Database.EnsureCreatedAsync();
@@ -117,6 +154,43 @@ internal static class FrpcHttpChecks
             throw new Exception("Revoke failed");
         await Send(detail, HttpStatusCode.Forbidden);
         if ((await List()).Items.Count != 0) throw new Exception("Revoked target visible");
+        // The full profile route intentionally returns host and executable fields.
+        // Remove the native-projection privacy sentinel before exercising that route.
+        db.TunnelServerProfiles.Remove(draft);
+        await db.SaveChangesAsync();
+        var create = new UpsertTunnelServerProfileRequest("managed", "frps.local", 7000, TunnelAuthKind.Token,
+            TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null);
+        await Send(TunnelApiRoutes.Profiles, HttpStatusCode.Forbidden, "observer", create);
+        revokeOnAudit = true;
+        await Send(TunnelApiRoutes.Profiles, HttpStatusCode.Forbidden, "controller", create);
+        if (!revoked || await db.TunnelServerProfiles.AnyAsync(p => p.Name == "managed") ||
+            await db.TunnelAuditEntries.AnyAsync(a => a.Action == "profile.create"))
+            throw new Exception("Revocation at audit did not roll back profile creation");
+        revoked = revokeOnAudit = false;
+        await Send(TunnelApiRoutes.Profiles, HttpStatusCode.Created, "controller", create);
+        var profile = await db.TunnelServerProfiles.SingleAsync(p => p.Name == "managed");
+        var wrongKey = new DataProtectionSecretStore(db, new EphemeralDataProtectionProvider());
+        await wrongKey.SetProfileTokenAsync(profile.Id, "private-token", default);
+        var detailPath = TunnelApiRoutes.Profiles + "/" + profile.Id.ToString("D");
+        var error = await Send(detailPath, HttpStatusCode.ServiceUnavailable, "controller");
+        if (!error.Contains("tunnel.secret_unavailable") || error.Contains("CryptographicException"))
+            throw new Exception("Wrong-key response lacked a stable, redacted problem.");
+        var redacted = JsonSerializer.Deserialize<TunnelServerProfileDto[]>(
+            await Send(TunnelApiRoutes.Profiles, HttpStatusCode.OK, "observer"), RelaxKonOsJsonOptions.Default);
+        if (redacted?.Single(p => p.Id == profile.Id) is not { Token: null, TokenConfigured: true })
+            throw new Exception("Observer could not read the protected profile without the key.");
+        Console.WriteLine("PASS tunnel wrong-key HTTP detail 503, observer read 200 with configured flag only.");
+        replaceOnRead = true;
+        await Send(TunnelApiRoutes.Profiles, HttpStatusCode.Forbidden, "observer");
+        replaceOnRead = false;
+        if (readChecks != 3) throw new Exception("Principal replacement did not reach response boundary");
+        var receiptPath = TunnelApiRoutes.RemovalReceipt.Replace("{operationId:guid}", Guid.NewGuid().ToString("D"));
+        await Send(receiptPath, HttpStatusCode.NotFound, "controller");
+        replaceOnReceipt = true;
+        await Send(receiptPath, HttpStatusCode.Forbidden, "controller");
+        if (manageChecks != 3) throw new Exception("Removal receipt did not revalidate the principal");
+        Console.WriteLine("PASS tunnel removal receipt 404 for missing id, 403 after equivalent principal replacement.");
+        Console.WriteLine("PASS tunnel Kestrel observer write denied, revocation at audit 403 with rollback, retry 201, replaced reader 403.");
         Console.WriteLine("PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.");
     }
 }

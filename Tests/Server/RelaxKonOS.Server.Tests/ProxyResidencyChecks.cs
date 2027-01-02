@@ -22,18 +22,18 @@ internal static class ProxyResidencyChecks
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var request = new CancellationTokenSource();
-            var item = await f.Store.EnqueueAsync("resident-one", "test", (_, token) =>
+            var item = await f.Store.EnqueueIdentifiedAsync("resident-one", "test", (_, _, _, token) =>
                 ProxyOperationScope.RunAsync(f.Services.GetRequiredService<IServiceScopeFactory>(), "operator", "test",
                     async (services, execution) => { services.GetRequiredService<Cleanup>().Configure(entered, release); await Task.Yield(); return null; }, token), request.Token);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); request.Cancel();
             Check(f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.ProxyId) && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)!.ActiveLeases == 1
                 && (await f.Store.GetAsync(item.OperationId, default))!.State == ProxyOperationState.Running,
                 "Accepted work owns a real coordinator lease through async scope disposal after HTTP cancellation");
-            var replay = await f.Store.EnqueueAsync("resident-one", "test", (_, _) => throw new Exception("Replay executed"), default);
+            var replay = await f.Store.EnqueueIdentifiedAsync("resident-one", "test", (_, _, _, _) => throw new Exception("Replay executed"), default);
             Check(replay.OperationId == item.OperationId && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)!.ActiveLeases == 1, "Idempotent replay does not acquire a second work claim");
             var stop = f.Store.StopAsync(default); var coordinatorStop = f.Coordinator.DisposeAsync().AsTask();
             Check(!stop.IsCompleted && !coordinatorStop.IsCompleted, "Both ledger and residency shutdown wait for actual async cleanup");
-            try { await f.Store.EnqueueAsync("late", "test", (_, _) => Task.FromResult<string?>(null), default); throw new Exception("Late accepted"); }
+            try { await f.Store.EnqueueIdentifiedAsync("late", "test", (_, _, _, _) => Task.FromResult<string?>(null), default); throw new Exception("Late accepted"); }
             catch (ProxyOperationValidationException) { Check(true, "Shutdown closes new durable admission"); }
             release.TrySetResult(); await Task.WhenAll(stop, coordinatorStop).WaitAsync(TimeSpan.FromSeconds(5));
             Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.ProxyId) && (await f.Store.GetAsync(item.OperationId, default))!.State == ProxyOperationState.Succeeded,
@@ -47,7 +47,7 @@ internal static class ProxyResidencyChecks
                 owner = (ProxyRequestScopeOwner)admission.Runtime.Resolve(typeof(ProxyRequestScopeOwner));
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var item = await f.Store.EnqueueAsync("cleanup-failure", "test", (_, token) =>
+            var item = await f.Store.EnqueueIdentifiedAsync("cleanup-failure", "test", (_, _, _, token) =>
                 ProxyOperationScope.RunAsync(f.Services.GetRequiredService<IServiceScopeFactory>(), "operator", "test",
                     (services, _) =>
                     {
@@ -73,7 +73,7 @@ internal static class ProxyResidencyChecks
         {
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var item = await f.Store.EnqueueAsync("terminal-failure", "test", async (_, _) => { entered.TrySetResult(); await release.Task; return null; }, default);
+            var item = await f.Store.EnqueueIdentifiedAsync("terminal-failure", "test", async (_, _, _, _) => { entered.TrySetResult(); await release.Task; return null; }, default);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Directory.CreateDirectory(Path.Combine(f.Root, "proxy-operations.json.new")); release.TrySetResult();
             try { await f.Store.StopAsync(default); throw new Exception("Terminal failure ignored"); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
@@ -83,12 +83,12 @@ internal static class ProxyResidencyChecks
         await using (var f = new Fixture())
         {
             var obstruction = Path.Combine(f.Root, "proxy-operations.json.new"); Directory.CreateDirectory(obstruction);
-            try { await f.Store.EnqueueAsync("first-write-failed", "test", (_, _) => throw new Exception("Unaccepted work executed"), default); throw new Exception("Failed queued write accepted"); }
+            try { await f.Store.EnqueueIdentifiedAsync("first-write-failed", "test", (_, _, _, _) => throw new Exception("Unaccepted work executed"), default); throw new Exception("Failed queued write accepted"); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.ProxyId) && f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)!.ActiveLeases == 0
                 && !File.Exists(Path.Combine(f.Root, "proxy-operations.json")), "First queued write failure returns its work lease without a fake durable receipt");
             Directory.Delete(obstruction);
-            var item = await f.Store.EnqueueAsync("first-write-failed", "test", (_, _) => Task.FromResult<string?>(null), default);
+            var item = await f.Store.EnqueueIdentifiedAsync("first-write-failed", "test", (_, _, _, _) => Task.FromResult<string?>(null), default);
             await f.Store.StopAsync(default);
             Check((await f.Store.GetAsync(item.OperationId, default))!.State == ProxyOperationState.Succeeded && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.ProxyId),
                 "Retry after a refused first write can acquire a fresh lease and persist exactly one operation");
@@ -96,7 +96,7 @@ internal static class ProxyResidencyChecks
         var rejectedRoot = Path.Combine(Path.GetTempPath(), "proxy-lease-refused-" + Guid.NewGuid().ToString("N"));
         var refused = new TestProxyWorkLeases { Failure = new ProxyOperationValidationException(ProxyProblemCodes.OperationInterrupted) };
         var rejectedStore = new ProxyOperationStore(new Paths(rejectedRoot), Microsoft.Extensions.Logging.Abstractions.NullLogger<ProxyOperationStore>.Instance, refused);
-        try { await rejectedStore.EnqueueAsync("refused", "test", (_, _) => throw new Exception("Refused executed"), default); throw new Exception("Refused accepted"); }
+        try { await rejectedStore.EnqueueIdentifiedAsync("refused", "test", (_, _, _, _) => throw new Exception("Refused executed"), default); throw new Exception("Refused accepted"); }
         catch (ProxyOperationValidationException) { Check(!Directory.Exists(rejectedRoot) && refused.Active == 0, "Lease admission failure precedes durable queued acceptance and never starts work"); }
         await CheckParserAsync(Check);
         await CheckCollectionBudgetAsync(Check);

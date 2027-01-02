@@ -33,12 +33,13 @@ internal static partial class FrpcObservationEndpoints
                     !mode.Supports(ServerHostFeature.PrivilegedOperations)) return Results.Forbid();
                 if (http.Request.Query.Count != 0 || !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var owner = OperatingSystem.IsWindows() ? FrpcOwner.WindowsComponent : FrpcOwner.LinuxSystemd;
-                var scope = await scopes.CreateAsync(http.User, ObservationPolicy.Tunnels, ct);
+                var principal = http.User;
+                var scope = await scopes.CreateAsync(principal, ObservationPolicy.Tunnels, ct);
                 if (scope?.SessionId == null || scope.AppId != null) return Results.Forbid();
                 async Task<bool> Authorized(string target, CancellationToken token) =>
-                    await scopes.CreateAsync(http.User, ObservationPolicy.Tunnels, token) == scope &&
-                    (await authorization.AuthorizeAsync(http.User, null, "TunnelsManage")).Succeeded &&
-                    grants.IsGranted(http.User, HostElevationCapability.FrpcInstanceAccess, target);
+                    ReferenceEquals(http.User, principal) && await scopes.CreateAsync(principal, ObservationPolicy.Tunnels, token) == scope &&
+                    (await authorization.AuthorizeAsync(principal, null, "TunnelsManage")).Succeeded &&
+                    ReferenceEquals(http.User, principal) && grants.IsGranted(principal, HostElevationCapability.FrpcInstanceAccess, target);
 
                 try
                 {
@@ -51,6 +52,7 @@ internal static partial class FrpcObservationEndpoints
                         var removed = await store.RevokeAsync(scope, scope,
                             new(owner, revoke.ServiceId.ToString("N")), revoke.Generation,
                             (_, _, _, token) => Authorized(revoke.ElevationTarget(), token), ct);
+                        if (!await Authorized(revoke.ElevationTarget(), ct)) return Results.Forbid();
                         return removed ? Results.Ok(new FrpcAccessReceipt(revoke.Generation, true)) : Results.Conflict();
                     }
 
@@ -71,6 +73,7 @@ internal static partial class FrpcObservationEndpoints
                         rights, expires) { RequestId = grant.RequestId };
                     var generation = await store.AssignAsync(scope, assignment,
                         (_, _, token) => Authorized(grant.ElevationTarget(), token), ct);
+                    if (!await Authorized(grant.ElevationTarget(), ct)) return Results.Forbid();
                     return generation == null ? Results.Conflict() : Results.Ok(new FrpcAccessReceipt(generation.Value, false));
                 }
                 catch (JsonException) { return Results.BadRequest(); }

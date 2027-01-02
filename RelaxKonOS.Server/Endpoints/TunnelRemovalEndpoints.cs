@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Tunnels;
@@ -21,16 +20,19 @@ internal static partial class FrpcObservationEndpoints
             var revoke = path == TunnelApiRoutes.RevokeUninstall;
             var uninstall = revoke || path == TunnelApiRoutes.ReviewUninstall || path == TunnelApiRoutes.AuthorizeUninstall;
             app.MapMethods(path, [receipt ? "GET" : "POST"], async (HttpContext http, ObservationScopeFactory scopes,
-                IAuthorizationService authorization, FrpcAccessStore store, ITunnelProvider provider, CancellationToken ct) =>
+                FrpcAccessStore store, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
                 if (uninstall) http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (http.Request.Query.Count != 0 || !receipt && !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var policy = ObservationPolicy.Tunnels;
-                var scope = await scopes.CreateAsync(http.User, policy, ct);
-                if (scope?.SessionId == null) return Results.Forbid();
-                async Task<bool> Authorized() => await scopes.CreateAsync(http.User, policy, ct) == scope &&
-                    (await authorization.AuthorizeAsync(http.User, null, "TunnelsManage")).Succeeded;
+                var principal = http.User;
+                if (BusinessRemovalScope.From(principal) is not { } login) return Results.Forbid();
+                var access = new WorkspaceRequestAccess(http, principal, login, "TunnelsManage");
+                var scope = await scopes.CreateAsync(principal, policy, ct);
+                if (scope?.SessionId == null || !await access.CurrentAsync()) return Results.Forbid();
+                async Task<bool> Authorized() => access.Matches() &&
+                    await scopes.CreateAsync(principal, policy, ct) == scope && await access.CurrentAsync();
                 try
                 {
                     if (receipt)
@@ -48,16 +50,17 @@ internal static partial class FrpcObservationEndpoints
                         var body = await http.Request.ReadFromJsonAsync<RevokeTunnelUninstallRequest>(Wire, ct);
                         if (body?.AuthorizationId is not { } id || !TunnelApiRoutes.IsUninstallAuthorizationId(id))
                             return Results.BadRequest();
-                        return await Authorized() &&
-                            BusinessRemovalScope.From(http.User) is { } owner && handoff!.Revoke(owner, http.User, id)
+                        if (!await Authorized()) return Results.Forbid();
+                        return handoff!.Revoke(login, principal, id)
                             ? Results.NoContent() : Results.NotFound();
                     }
-                    if (provider is not FrpTunnelProvider frp) return Results.StatusCode(503);
+                    if (http.RequestServices.GetRequiredService<ITunnelProvider>() is not FrpTunnelProvider frp) return Results.StatusCode(503);
                     if (path is TunnelApiRoutes.ReviewRemoval or TunnelApiRoutes.ReviewUninstall)
                     {
                         var request = await http.Request.ReadFromJsonAsync<ReviewTunnelRemovalRequest>(Wire, ct);
                         if (request == null) return Results.BadRequest();
                         var review = await store.ReviewRemovalAsync(scope, request, frp.HoldStoppedAsync, Authorized, ct, uninstall);
+                        if (!await Authorized()) return Results.Forbid();
                         if (review != null) return Results.Ok(review);
                     }
                     else
@@ -67,13 +70,14 @@ internal static partial class FrpcObservationEndpoints
                         if (!uninstall)
                         {
                             var result = await store.ApplyRemovalAsync(scope, request, frp.HoldStoppedAsync, Authorized, ct);
+                            if (!await Authorized()) return Results.Forbid();
                             if (result != null) return Results.Ok(result);
                         }
                         else if (await Authorized() && store.ReadRemovalReview(scope, request, uninstall: true) is { } draft)
                         {
                             using var lease = await frp.HoldStoppedAsync(draft.Target.ProfileId, draft.Mode, ct);
                             if (lease != null && await Authorized() &&
-                                handoff!.AuthorizeTunnel(http.User, draft, frp.HoldStoppedAsync, ct) is { } result)
+                                handoff!.AuthorizeTunnel(principal, draft, frp.HoldStoppedAsync, ct) is { } result)
                                 return Results.Ok(result);
                         }
                     }

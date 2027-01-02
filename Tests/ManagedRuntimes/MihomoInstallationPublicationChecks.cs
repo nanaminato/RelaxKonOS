@@ -179,7 +179,7 @@ internal static class MihomoInstallationPublicationChecks
             await coordinator.StartAsync(default);
             var request = new MihomoInstallationRequest(true, f.Plan);
             var input = JsonSerializer.SerializeToElement(request, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            var operation = coordinator.Start(InstallationServiceId.Mihomo, InstallationOperationKind.Install, input, "ledger-actor", f.Plan.Request.IdempotencyKey);
+            var operation = coordinator.StartInteractive(static () => { }, InstallationServiceId.Mihomo, InstallationOperationKind.Install, input, "ledger-actor", f.Plan.Request.IdempotencyKey);
             var completed = await ManagedRuntimeLedgerFixture.TerminalAsync(coordinator, operation.OperationId);
             var expected = mode switch
             {
@@ -192,7 +192,7 @@ internal static class MihomoInstallationPublicationChecks
             if (mode == "lost-response-stop")
                 Check(ledger.Read().Single().Operation.State == InstallationOperationState.Succeeded && f.Installs == 1,
                     "Shutdown during response loss never replaces a confirmed native result with an inferred interruption");
-            else Check(coordinator.Start(InstallationServiceId.Mihomo, InstallationOperationKind.Install, input, "ledger-actor", f.Plan.Request.IdempotencyKey).OperationId == operation.OperationId
+            else Check(coordinator.StartInteractive(static () => { }, InstallationServiceId.Mihomo, InstallationOperationKind.Install, input, "ledger-actor", f.Plan.Request.IdempotencyKey).OperationId == operation.OperationId
                 && f.Installs == 1, "Mihomo ledger request replay never installs again: " + mode);
             Check(mode == "recovery" ? (await f.Store.ReadAsync(default)).Pending is not null
                 : (await f.Store.ReadAsync(default)).Pending is null, "Mihomo ledger does not erase a pending publication: " + mode);
@@ -213,7 +213,7 @@ internal static class MihomoInstallationPublicationChecks
             var coordinator = new InstallationCoordinator(ledger, [f.LedgerAdapter()], lifetime);
             await coordinator.StartAsync(default);
             var repair = f.Plan with { Request = f.Plan.Request with { Change = RuntimeChange.Repair }, PreviousReleaseId = f.Plan.Release!.ReleaseId };
-            var operation = coordinator.Start(InstallationServiceId.Mihomo, InstallationOperationKind.Repair,
+            var operation = coordinator.StartInteractive(static () => { }, InstallationServiceId.Mihomo, InstallationOperationKind.Repair,
                 JsonSerializer.SerializeToElement(new MihomoInstallationRequest(true, repair), new JsonSerializerOptions(JsonSerializerDefaults.Web)),
                 "repair-actor", repair.Request.IdempotencyKey);
             var terminal = await ManagedRuntimeLedgerFixture.TerminalAsync(coordinator, operation.OperationId);
@@ -237,7 +237,7 @@ internal static class MihomoInstallationPublicationChecks
             var coordinator = new InstallationCoordinator(ledger, [f.LedgerAdapter()], lifetime);
             await coordinator.StartAsync(default);
             var input = JsonSerializer.SerializeToElement(new MihomoInstallationRequest(true, f.Plan), new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            var operation = coordinator.Start(InstallationServiceId.Mihomo, InstallationOperationKind.Install, input, "cancel-actor", f.Plan.Request.IdempotencyKey);
+            var operation = coordinator.StartInteractive(static () => { }, InstallationServiceId.Mihomo, InstallationOperationKind.Install, input, "cancel-actor", f.Plan.Request.IdempotencyKey);
             await f.DownloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Check(coordinator.Get(operation.OperationId)!.Operation is { Stage: InstallationStage.Downloading, Cancellable: true },
                 "Mihomo ledger exposes cancellation only from the Host's preparation stage");

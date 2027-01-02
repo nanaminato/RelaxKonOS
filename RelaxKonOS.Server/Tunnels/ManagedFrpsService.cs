@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.Runtimes;
 using RelaxKonOS.Server.Privileged;
@@ -56,7 +57,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
         finally { _gate.Release(); }
     }
 
-    public async Task<ManagedFrpsConfigurationDto> UpdateAsync(UpdateManagedFrpsConfigurationRequest request, string actorUserId, CancellationToken ct)
+    public async Task<ManagedFrpsConfigurationDto> UpdateAsync(UpdateManagedFrpsConfigurationRequest request, string actorUserId, Func<Task<bool>> canCommit, CancellationToken ct)
     {
         if (!request.Confirmed) throw new ManagedFrpsValidationException("tunnel.frps.confirmation_required");
         await _gate.WaitAsync(ct);
@@ -71,17 +72,20 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
                 string.IsNullOrWhiteSpace(request.Token) ? previous?.ProtectedToken : _protector.Protect(request.Token.Trim()),
                 request.DashboardEnabled, request.DashboardAddress.Trim(), request.DashboardPort, request.DashboardUser?.Trim(),
                 string.IsNullOrWhiteSpace(request.DashboardPassword) ? previous?.ProtectedDashboardPassword : _protector.Protect(request.DashboardPassword.Trim()), checked((previous?.Revision ?? 0) + 1));
-            await WriteAsync(value, ct);
+            // A partial edit must not publish an unreadable retained credential.
+            var response = ToDto(value, true);
+            await WriteAsync(value, canCommit, ct);
             if (previous is null) { _state = ManagedFrpsState.Stopped; }
             await AuditAsync(actorUserId, "frps.configure", "succeeded", "", ct);
-            return ToDto(value, true);
+            return previous is null ? response with { State = _state } : response;
         }
+        catch (SecretValidationException ex) { await AuditAsync(actorUserId, "frps.configure", "failed", ex.ProblemCode, ct); throw; }
         catch (ManagedFrpsValidationException ex) { await AuditAsync(actorUserId, "frps.configure", "failed", ex.ProblemCode, ct); throw; }
         catch (ManagedFrpsRevisionConflictException) { await AuditAsync(actorUserId, "frps.configure", "failed", "tunnel.revision_conflict", ct); throw; }
         finally { _gate.Release(); }
     }
 
-    public async Task<TunnelOperationResultDto> StartAsync(string actorUserId, CancellationToken ct)
+    public async Task<TunnelOperationResultDto> StartAsync(string actorUserId, Func<Task<bool>> canCommit, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -106,10 +110,11 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
             foreach (var endpoint in Endpoints(config)) EnsurePortAvailable(endpoint.Address, endpoint.Port);
             if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             {
+                if (!await canCommit()) throw new TunnelAccessDeniedException();
                 var request = new FrpsServiceConfiguration(config.BindAddress, config.BindPort, config.AllowPorts,
-                    config.VhostHttpPort, config.VhostHttpsPort, config.ForceTls, _protector.Unprotect(config.ProtectedToken!),
+                    config.VhostHttpPort, config.VhostHttpsPort, config.ForceTls, Unprotect(config.ProtectedToken!),
                     config.DashboardEnabled, config.DashboardAddress, config.DashboardPort, config.DashboardUser,
-                    config.ProtectedDashboardPassword is null ? null : _protector.Unprotect(config.ProtectedDashboardPassword));
+                    config.ProtectedDashboardPassword is null ? null : Unprotect(config.ProtectedDashboardPassword));
                 var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frps, ManagedRuntimeAction.Start, runtime.Version, Server: request, AppliedIdentity: config.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)), ct);
                 _state = result.Success ? ManagedFrpsState.Running : ManagedFrpsState.Failed;
                 if (result.Success) _appliedRevision = config.Revision;
@@ -124,13 +129,14 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
         finally { _gate.Release(); }
     }
 
-    public async Task<TunnelOperationResultDto> StopAsync(string actorUserId, CancellationToken ct)
+    public async Task<TunnelOperationResultDto> StopAsync(string actorUserId, Func<Task<bool>> canCommit, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
             if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             {
+                if (!await canCommit()) throw new TunnelAccessDeniedException();
                 var stopped = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frps, ManagedRuntimeAction.Stop), ct);
                 if (!stopped.Success) return await CompleteAsync(actorUserId, "frps.stop", false, ManagedRuntimeOperations.Problem(stopped), ct);
             }
@@ -179,7 +185,29 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
     private static void EnsurePortAvailable(string address, int port) { var endpoint = new IPEndPoint(IPAddress.Parse(address), port); using var listener = new TcpListener(endpoint); try { listener.Start(); } catch (SocketException) { throw new ManagedFrpsValidationException("tunnel.frps_port_in_use"); } finally { listener.Stop(); } }
     private static bool IsPort(int value) => value is > 0 and <= 65535;
     private async Task<StoredConfiguration?> ReadAsync(CancellationToken ct) { var path = Path.Combine(_root, "config.json"); if (!File.Exists(path)) return null; await using var input = File.OpenRead(path); var value = await JsonSerializer.DeserializeAsync<StoredConfiguration>(input, cancellationToken: ct); if (value is null || value.Revision <= 0) throw new InvalidDataException("Invalid frps configuration record."); return value; }
-    private async Task WriteAsync(StoredConfiguration value, CancellationToken ct) { Directory.CreateDirectory(_root); SetPrivateDirectory(_root); var temporary = Path.Combine(_root, $".config.{Guid.NewGuid():N}.tmp"); await using (var output = File.Create(temporary)) await JsonSerializer.SerializeAsync(output, value, cancellationToken: ct); SetPrivateFile(temporary); File.Move(temporary, Path.Combine(_root, "config.json"), overwrite: true); SetPrivateFile(Path.Combine(_root, "config.json")); }
+    private async Task WriteAsync(StoredConfiguration value, Func<Task<bool>> canCommit, CancellationToken ct)
+    {
+        Directory.CreateDirectory(_root);
+        SetPrivateDirectory(_root);
+        var temporary = Path.Combine(_root, $".config.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var output = File.Create(temporary))
+                await JsonSerializer.SerializeAsync(output, value, cancellationToken: ct);
+            SetPrivateFile(temporary);
+            if (!await canCommit()) throw new TunnelAccessDeniedException();
+            ct.ThrowIfCancellationRequested();
+            File.Move(temporary, Path.Combine(_root, "config.json"), overwrite: true);
+        }
+        finally { File.Delete(temporary); }
+    }
+    private string Unprotect(string ciphertext)
+    {
+        try { return _protector.Unprotect(ciphertext); }
+        catch (System.Security.Cryptography.CryptographicException) { throw new SecretValidationException("tunnel.secret_unavailable"); }
+        catch (FormatException) { throw new SecretValidationException("tunnel.secret_unavailable"); }
+    }
+
     private ManagedFrpsConfigurationDto ToDto(StoredConfiguration? c, bool includeCredentials)
     {
         // Runtime state and applied proof come from the independent OS service, never a cached PID.
@@ -187,8 +215,8 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
         return c is null
             ? new ManagedFrpsConfigurationDto("0.0.0.0", 7000, [], null, null, false, false, false, "127.0.0.1", null, null, false, state, 0, null, _problemCode, _startedAt)
             : new ManagedFrpsConfigurationDto(c.BindAddress, c.BindPort, c.AllowPorts, c.VhostHttpPort, c.VhostHttpsPort, c.ForceTls, !string.IsNullOrEmpty(c.ProtectedToken), c.DashboardEnabled, c.DashboardAddress, c.DashboardPort, c.DashboardUser, !string.IsNullOrEmpty(c.ProtectedDashboardPassword), state, c.Revision, state is ManagedFrpsState.Running or ManagedFrpsState.Starting ? _appliedRevision : null, _problemCode, _startedAt,
-                includeCredentials && !string.IsNullOrEmpty(c.ProtectedToken) ? _protector.Unprotect(c.ProtectedToken) : null,
-                includeCredentials && !string.IsNullOrEmpty(c.ProtectedDashboardPassword) ? _protector.Unprotect(c.ProtectedDashboardPassword) : null);
+                includeCredentials && !string.IsNullOrEmpty(c.ProtectedToken) ? Unprotect(c.ProtectedToken) : null,
+                includeCredentials && !string.IsNullOrEmpty(c.ProtectedDashboardPassword) ? Unprotect(c.ProtectedDashboardPassword) : null);
     }
     private static void SetPrivateDirectory(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
     private static void SetPrivateFile(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
@@ -200,9 +228,9 @@ public interface IManagedFrpsService
 {
     Task<ManagedFrpsConfigurationDto> GetAsync(bool includeCredentials, CancellationToken cancellationToken);
     Task<ManagedFrpsConfigurationDto> GetForEditingAsync(string actorUserId, CancellationToken cancellationToken);
-    Task<ManagedFrpsConfigurationDto> UpdateAsync(UpdateManagedFrpsConfigurationRequest request, string actorUserId, CancellationToken cancellationToken);
-    Task<TunnelOperationResultDto> StartAsync(string actorUserId, CancellationToken cancellationToken);
-    Task<TunnelOperationResultDto> StopAsync(string actorUserId, CancellationToken cancellationToken);
+    Task<ManagedFrpsConfigurationDto> UpdateAsync(UpdateManagedFrpsConfigurationRequest request, string actorUserId, Func<Task<bool>> canCommit, CancellationToken cancellationToken);
+    Task<TunnelOperationResultDto> StartAsync(string actorUserId, Func<Task<bool>> canCommit, CancellationToken cancellationToken);
+    Task<TunnelOperationResultDto> StopAsync(string actorUserId, Func<Task<bool>> canCommit, CancellationToken cancellationToken);
     Task<IReadOnlyList<TunnelLogEntryDto>> GetLogsAsync(CancellationToken cancellationToken);
 }
 public sealed class ManagedFrpsValidationException(string problemCode) : Exception(problemCode) { public string ProblemCode { get; } = problemCode; }

@@ -12,7 +12,7 @@ public interface IProxySubscriptionRepository
 {
     Task<IReadOnlyList<ProxySubscriptionDto>> ListAsync(CancellationToken cancellationToken);
     Task<ProxySubscriptionRecord?> GetAsync(Guid id, CancellationToken cancellationToken);
-    Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, CancellationToken cancellationToken);
+    Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, Func<Task<bool>> canCommit, CancellationToken cancellationToken);
     Task<ProxySubscriptionDto> RestoreInactiveAsync(string name, string profileName, string url,
         ProxySubscriptionDownloadRoute route, Func<Task> requireCurrent, CancellationToken ct);
     Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
@@ -68,7 +68,7 @@ public sealed class SqliteProxySubscriptionRepository(
         catch (CryptographicException) { throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid); }
     }
 
-    public async Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, CancellationToken cancellationToken)
+    public async Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, Func<Task<bool>> canCommit, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 128 || !Enum.IsDefined(downloadRoute))
             throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
@@ -76,6 +76,8 @@ public sealed class SqliteProxySubscriptionRepository(
         var id = Guid.NewGuid();
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        command.Transaction = transaction;
         // A concurrent delete may have won after the draft was written. Never persist
         // an encrypted source without its profile, even if the caller still holds the ID.
         command.CommandText = """
@@ -97,6 +99,9 @@ public sealed class SqliteProxySubscriptionRepository(
                 throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
         }
         catch (SqliteException) { throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid); }
+        if (!await canCommit()) throw new ProxySubscriptionException(ProxyProblemCodes.PermissionDenied);
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
         return new ProxySubscriptionDto(id, name.Trim(), profileId, false, now, now, now);
     }
 

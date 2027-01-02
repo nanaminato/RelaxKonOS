@@ -28,8 +28,10 @@ internal static class QueueBoundaryChecks
     {
         var root = Path.Combine(Path.GetTempPath(), "proxy-server-queue-" + Guid.NewGuid().ToString("N"));
         var state = new State(); var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var revokeAfter = 0;
+        builder.Services.AddAuthentication("Fixture").AddScheme<AuthenticationSchemeOptions, QueueRecoveryChecks.FixtureAuthentication>("Fixture", _ => { });
         builder.Services.AddAuthorization(options =>
-        { foreach (var name in new[] { "ProxyRead", "ProxyManage", "ProxyServerExport" }) options.AddPolicy(name, policy => policy.RequireAssertion(_ => true)); });
+        { foreach (var name in new[] { "ProxyRead", "ProxyManage", "ProxyServerExport" }) options.AddPolicy(name, policy => policy.RequireAuthenticatedUser().RequireAssertion(_ => revokeAfter == 0 || --revokeAfter > 0)); });
         builder.Services.AddSingleton<IProxyPlatformPaths>(new Paths(root)); builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(new Helper()); builder.Services.AddSingleton<IServerModeResolver>(new TestMode());
         builder.Configuration["Observability:InstanceId"] = "9d6220ed-c3b4-46ec-bfa4-975a391c595e";
@@ -70,6 +72,7 @@ internal static class QueueBoundaryChecks
             try { await next(context); }
             finally { responseExited.TrySetResult(); }
         });
+        app.UseAuthentication();
         app.UseAuthorization();
         app.MapProxyServerEndpoints();
         try
@@ -77,14 +80,41 @@ internal static class QueueBoundaryChecks
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var client = new HttpClient { BaseAddress = new Uri(address) }; client.DefaultRequestHeaders.Add("Idempotency-Key", "queued-config");
+            client.DefaultRequestHeaders.Add("Authorization", "Fixture admin");
+            var store = app.Services.GetRequiredService<ProxyServerStore>();
+            foreach (var at in new[] { 2, 3, 4 })
+            {
+                revokeAfter = at;
+                using var refused = await client.PutAsJsonAsync(ProxyServerRoutes.Configuration, new SaveProxyServerConfiguration(0, []));
+                var before = await store.ReadAsync(default);
+                Require(refused.StatusCode == HttpStatusCode.Forbidden && revokeAfter == 0 && state.Created == 0 &&
+                    refused.Headers.CacheControl?.NoStore == true && refused.Headers.Location is null &&
+                    (await refused.Content.ReadAsByteArrayAsync()).Length == 0 && before.Receipts.Count == 0 && before.Configuration.Revision == 0,
+                    $"Revoked configuration at {at} left work, reservation or disclosed a receipt ({refused.StatusCode}).");
+            }
+            revokeAfter = 5;
+            using var withheld = await client.PutAsJsonAsync(ProxyServerRoutes.Configuration, new SaveProxyServerConfiguration(0, []));
+            Require(withheld.StatusCode == HttpStatusCode.Forbidden && revokeAfter == 0 && withheld.Headers.Location is null &&
+                (await withheld.Content.ReadAsByteArrayAsync()).Length == 0, "Post-acceptance denial leaked receipt.");
+            await state.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var acceptedId = (await store.ReadAsync(default)).Receipts.Values.Single().OperationId;
+            Require(acceptedId != Guid.Empty && state.Created == 1, "Accepted operation was lost after session revocation.");
+            Console.WriteLine("PASS inbound denied before reservation, at protected head and operation commit. Accepted task retained after response denial.");
             using var response = await client.PutAsJsonAsync(ProxyServerRoutes.Configuration, new SaveProxyServerConfiguration(0, []));
             Require(response.StatusCode == HttpStatusCode.Accepted, "The current configuration route must retain 202 acceptance.");
             await state.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Require(state.Created == 1 && state.Disposed == 0, "Only the execution scope may construct the engine registry; the request does not construct a management facade.");
             using var replay = await client.PutAsJsonAsync(ProxyServerRoutes.Configuration, new SaveProxyServerConfiguration(0, []));
             Require(replay.StatusCode == HttpStatusCode.Accepted && state.Created == 1, "Replay returns the protected receipt without another execution graph.");
-            Require(responseLeases.Acquired == 2, "Original and replay responses each acquire their own lease.");
+            Require(responseLeases.Acquired == 3, "Original and replay responses each acquire their own lease.");
             var original = await response.Content.ReadFromJsonAsync<ProxyOperationAcceptedDto>();
+            Require(original?.OperationId == acceptedId, "Reauthorization returned another task.");
+            revokeAfter = 3;
+            using var deniedRead = await client.GetAsync(ProxyServerRoutes.Root + "/operations/" + acceptedId);
+            Require(deniedRead.StatusCode == HttpStatusCode.Forbidden && revokeAfter == 0 &&
+                deniedRead.Headers.CacheControl?.NoStore == true && (await deniedRead.Content.ReadAsByteArrayAsync()).Length == 0,
+                "Revoked read leaked an inbound receipt.");
+            Console.WriteLine("PASS inbound reauthorization recovered one operation and late denial withheld its receipt.");
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
             using var held = new HttpRequestMessage(HttpMethod.Put, ProxyServerRoutes.Configuration)
                 { Content = JsonContent.Create(new SaveProxyServerConfiguration(0, [])) };
@@ -153,6 +183,90 @@ internal static class QueueBoundaryChecks
         {
             state.Release.TrySetResult(); await app.StopAsync(); if (Directory.Exists(root)) Directory.Delete(root, true);
         }
+    }
+
+    internal static async Task VerifySecretResponsesAsync(string root, ProxyServerState snapshot, Helper helper, Guid credential)
+    {
+        var paths = new Paths(Path.Combine(root, "http-secrets"));
+        var store = new ProxyServerStore(paths, new EphemeralDataProtectionProvider(), Guid.NewGuid());
+        await store.WriteAsync(snapshot, default);
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var revokeAfter = 0;
+        string? change = null;
+        builder.Services.AddAuthentication("Fixture").AddScheme<AuthenticationSchemeOptions, QueueRecoveryChecks.FixtureAuthentication>("Fixture", _ => { });
+        builder.Services.AddAuthorization(options =>
+        {
+            foreach (var name in new[] { "ProxyRead", "ProxyManage", "ProxyServerExport" })
+                options.AddPolicy(name, p => p.RequireAuthenticatedUser().RequireAssertion(auth =>
+                {
+                    if (revokeAfter == 0 || --revokeAfter > 0) return true;
+                    if (change == null) return false;
+                    var identity = (System.Security.Claims.ClaimsIdentity)auth.User.Identity!;
+                    identity.RemoveClaim(identity.FindFirst(change)!);
+                    identity.AddClaim(new(change, Guid.NewGuid().ToString("D")));
+                    return true;
+                }));
+        });
+        RegisterProxyGeneration(builder);
+        builder.Services.AddSingleton<IProxyPlatformPaths>(paths);
+        builder.Services.AddSingleton(store);
+        builder.Services.AddSingleton(new ProxyServerService(store, helper, new TestMode(), new global::Engines()));
+        builder.Services.AddSingleton<ProxyAuditStore>();
+        builder.Services.AddSingleton<ProxyOperationStore>();
+        builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>();
+        builder.Services.AddScoped<ProxyServerOperationQueue>();
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapProxyServerEndpoints();
+        await app.StartAsync();
+        try
+        {
+            using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
+            http.DefaultRequestHeaders.Add("Authorization", "Fixture admin");
+            http.DefaultRequestHeaders.Add("Idempotency-Key", "secret-test");
+            var resource = $"{ProxyServerRoutes.Credentials}/{credential:D}";
+            var export = new ProxyServerExportRequest(credential, "uri");
+            var issue = new IssueProxyServerSubscription(credential, ["uri"]);
+            static async Task Denied(HttpResponseMessage response)
+            {
+                using (response)
+                    Require(response.StatusCode == HttpStatusCode.Forbidden && response.Headers.CacheControl?.NoStore == true &&
+                        response.Headers.Location == null && (await response.Content.ReadAsByteArrayAsync()).Length == 0,
+                        $"Sensitive response was not withheld ({response.StatusCode}).");
+            }
+            using var allowed = await http.PostAsJsonAsync(resource + "/export", export);
+            Require(allowed.IsSuccessStatusCode && (await allowed.Content.ReadFromJsonAsync<ProxyServerExport>())?.Content.Length > 0,
+                $"Valid authenticated export failed: {allowed.StatusCode}.");
+            foreach (var path in new[] { ProxyServerRoutes.Configuration, ProxyServerRoutes.Principals,
+                ProxyServerRoutes.Credentials, ProxyServerRoutes.Subscriptions, resource + "/export-formats" })
+            {
+                revokeAfter = 3;
+                await Denied(await http.GetAsync(path));
+            }
+            change = "device_id";
+            revokeAfter = 3;
+            await Denied(await http.PostAsJsonAsync(resource + "/export", export));
+            change = "workspace_id";
+            revokeAfter = 3;
+            await Denied(await http.PostAsJsonAsync(ProxyServerRoutes.Subscriptions, issue));
+            Require(await store.MatchesAsync(snapshot, default), "Changed workspace published a subscription.");
+            change = "sid";
+            revokeAfter = 4;
+            await Denied(await http.PostAsJsonAsync(ProxyServerRoutes.Subscriptions, issue));
+            change = null;
+            using var replay = await http.PostAsJsonAsync(ProxyServerRoutes.Subscriptions, issue);
+            var result = await replay.Content.ReadFromJsonAsync<ProxyServerSubscriptionIssued>();
+            var after = await store.ReadAsync(default);
+            Require(replay.StatusCode == HttpStatusCode.Created && result is { Token.Length: 0, Urls.Count: 0 } &&
+                after.Subscriptions.Length == snapshot.Subscriptions.Length + 1 && after.Subscriptions.Last().Id == result.Subscription.Id,
+                "Post-commit session replacement replayed a token or issued twice.");
+            Console.WriteLine("PASS inbound list and export denial, workspace rollback, session replacement and token-free single-issue replay.");
+        }
+        finally { await app.StopAsync(); }
     }
 
     internal static void RegisterProxyGeneration(WebApplicationBuilder builder)

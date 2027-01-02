@@ -1,5 +1,11 @@
 # FRP 集成规范
 
+读取已保存的凭据时，密钥不可用返回 HTTP 503 和 `tunnel.secret_unavailable`，观察者仍可读取是否配置。FRPS 更新先验证本次要保留的令牌和仪表盘密码均可解密，失败时不替换配置文件。重开后未读取服务状态前，编辑已有配置保留未知状态。外部 FRPC 由 Server 持有，其原生 TOML 是运行文件，可能含明文凭据，须限制目录权限。应用档案使用加密凭据，不能用 TOML 替代缺失的密钥。见[真实回环验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#frp-live-1085)。
+
+FRPC 在档案锁内复核运行模式与登录权限。每次读取用一条 SQLite 查询取得档案、定义和凭据密文，Helper 配置与生效指纹使用同一份密文。启动前再次核对快照，编辑冲突返回 409，撤权返回 403。外部配置在校验完成后再核对，拒绝时删除本次暂存文件。已调度的 Helper 操作与本次审计不依赖 HTTP 客户端保持连接，成功启停分别记录 `profile.apply` 和 `profile.stop`。这不提供请求重放保证，断连后应先重新读取实际状态。见[调度检查](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#frpc-dispatch-1084)。
+
+隧道档案和定义创建时不指定修订，更新时提供当前正整数修订。凭据写入、档案和定义与审计在同一 SQLite 事务提交，提交前复核当前工作区管理权。FRPC 启停预检只读运行模式。FRPS 在替换加密配置前复核管理权，交互式启停在调用 Helper 前复核，Windows 还检查短期提权。已受理的组件事务由安装协调器控制停止步骤。若提交后读取权限失效，响应返回 403，重新登录后先查询修订或回执再决定是否重试。见[验证范围](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#frp-access-1083)。
+
 Windows 安装时，Helper 与 Server 根据 [Win32 错误 225、226](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-) 或对应文件 I/O HRESULT 识别系统防护拦截。Helper 返回 `FileBlockedByProtection`，安装台账使用 `tunnel.runtime_security_blocked`，桌面安装面板与隧道应用均提示检查宿主保护历史。文件缺失、访问被拒、校验失败或错误消息中出现防护名称都不能单独证明发生拦截。若安全软件已异步移除文件而只留下文件缺失错误，仍需在宿主核对事件。未自动为归档或安装目录添加例外。
 
 Server 子进程的原生观察使用运行中的 `FrpTunnelProvider` 保留的句柄。宿主通过 `FrpRuntime:ObservedChildPath` 指定规范化的绝对路径，通过 `FrpRuntime:ObservedChildSha256` 独立指定该可执行文件的 SHA-256。归档校验值与可执行文件校验值分开。重启 Server 后配置生效。缺少固定值时该进程没有可验证的原生观察结果，配置档、进程号或文件名均不能授予观察权限。

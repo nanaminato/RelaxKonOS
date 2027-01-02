@@ -48,15 +48,15 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
         PublishCoreAsync(operationId, expectedPublicationRevision, plan, candidate, ct, settings, profile, null);
 
     Task<MihomoPublicationResult> IMihomoApplicationConfigurationPublisher.PublishUnderGateAsync(Guid operationId, long expectedPublicationRevision,
-        RuntimeConfigurationPlan plan, MihomoPublishedRuntime candidate, CancellationToken ct, MihomoSettingsPublication? settings, MihomoProfilePublication? profile) =>
-        PublishUnderGateAsync(operationId, expectedPublicationRevision, plan, candidate, ct, settings, profile);
+        RuntimeConfigurationPlan plan, MihomoPublishedRuntime candidate, CancellationToken ct, MihomoSettingsPublication? settings, MihomoProfilePublication? profile, Func<Task>? requireCurrent) =>
+        PublishCoreAsync(operationId, expectedPublicationRevision, plan, candidate, ct, settings, profile, null, requireCurrent);
 
     Task<MihomoPublicationResult> IMihomoConfigurationPublicationRecovery.RecoverUnderGateAsync(MihomoPublicationState state, CancellationToken ct) =>
         ResolvePendingAsync(state, ct);
 
     private async Task<MihomoPublicationResult> PublishCoreAsync(Guid operationId, long expectedPublicationRevision,
         RuntimeConfigurationPlan plan, MihomoPublishedRuntime candidate, CancellationToken ct, MihomoSettingsPublication? settings,
-        MihomoProfilePublication? profile, MihomoTunNetworkIntent? tunIntent)
+        MihomoProfilePublication? profile, MihomoTunNetworkIntent? tunIntent, Func<Task>? requireCurrent = null)
     {
         if (operationId == Guid.Empty || plan is null || plan.RuntimeId != "mihomo")
             throw new RuntimePolicyException("runtime.request_invalid");
@@ -120,7 +120,7 @@ public sealed class MihomoConfigurationPublicationService(MihomoPublicationStore
             if (profiles is null) throw new RuntimePolicyException("runtime.profile_publication_required");
             await profiles.ValidatePublicationAsync(profile, ct);
         }
-        state = await store.BeginConfigurationAsync(operationId, expectedPublicationRevision, candidate, plan, ct, settings, profile, tunIntent);
+        state = await store.BeginConfigurationAsync(operationId, expectedPublicationRevision, candidate, plan, ct, settings, profile, tunIntent, requireCurrent);
         if (plan.PreviousIdentity == plan.CandidateIdentity)
             return await ResolveApplicationOnlyAsync(state, CancellationToken.None);
         // The accepted durable transaction survives client cancellation. Transport errors leave Pending

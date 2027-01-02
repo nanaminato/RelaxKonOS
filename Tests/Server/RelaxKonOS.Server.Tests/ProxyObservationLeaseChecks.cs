@@ -22,11 +22,16 @@ internal static class ProxyObservationLeaseChecks
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", options => options.ClaimsIssuer = Guid.NewGuid().ToString("D"));
+        var revokeOn = 0;
+        var revokeReader = false;
         builder.Services.AddAuthorization(options =>
         {
-            options.AddPolicy("ProxyRead", policy => policy.RequireRole("reader"));
-            options.AddPolicy("ProxyManage", policy => policy.RequireRole("manager"));
+            options.AddPolicy("ProxyRead", policy => policy.RequireRole("reader")
+                .RequireAssertion(auth => !(Volatile.Read(ref revokeReader) && auth.Resource is Microsoft.AspNetCore.Http.HttpContext request &&
+                    request.Request.Headers.ContainsKey("X-Test-Revoke")) && (revokeOn == 0 || --revokeOn > 0)));
+            options.AddPolicy("ProxyManage", policy => policy.RequireRole("manager")
+                .RequireAssertion(_ => revokeOn == 0 || --revokeOn > 0));
         });
         var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ProxyId };
         var module = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
@@ -55,7 +60,10 @@ internal static class ProxyObservationLeaseChecks
             scenario.PlatformResource = new WeakReference(platform);
             return platform;
         });
+        builder.Services.AddSingleton<IProxySettingsReader, ProxySettingsReader>();
+        builder.Services.AddSingleton<MihomoRuntimeManifest>();
         builder.Services.AddSingleton<IProxyRecoveryService, FixtureRecovery>();
+        builder.Services.AddSingleton<IProxyTunSafetyService, FixtureRecovery>();
         builder.Services.AddScoped<IProxyEngineRegistry>(_ => throw new InvalidOperationException("Observation reads must not create the management engine graph."));
         builder.Services.AddSingleton<IProxyDiagnosticLogStore, FixtureDiagnostics>();
         var root = Path.Combine(Path.GetTempPath(), "relaxkonos-proxy-http-" + Guid.NewGuid().ToString("N"));
@@ -93,8 +101,18 @@ internal static class ProxyObservationLeaseChecks
         });
         app.UseServerProblemMapping();
         app.UseAuthentication();
+        app.Use(async (context, next) =>
+        {
+            if (context.User.Identity is System.Security.Claims.ClaimsIdentity { IsAuthenticated: true } identity)
+                foreach (var type in new[] { "sid", "device_id", "workspace_id" })
+                    identity.AddClaim(new(type, Guid.NewGuid().ToString("D")));
+            await next(context);
+        });
         app.UseAuthorization();
         app.MapProxyObservationEndpoints();
+        app.MapProxyControllerCommands();
+        app.MapProxyTunStatus();
+        app.MapProxyRuntimeReads();
         app.MapProxySettingsUpdateEndpoint();
         app.MapProxyProfilePublicationEndpoints();
         await app.StartAsync(ct);
@@ -109,7 +127,31 @@ internal static class ProxyObservationLeaseChecks
             TestAssert.Assert(anonymous.StatusCode == HttpStatusCode.Unauthorized && !HasLease()
                 && !scenario.ControllerEntered.Task.IsCompleted, "Anonymous reads must not start the Proxy graph or take a work lease.");
         }
+        http.DefaultRequestHeaders.Add("X-Test-Role", "manager");
+        foreach (var at in new[] { 2, 3 })
+        {
+            revokeOn = at;
+            using var denied = await http.PostAsJsonAsync(ProxyApiRoutes.RuntimeExternalDetection,
+                new ProxyRuntimeRequest(MihomoEngine.Id, ExternalPath: at == 2 ? "unreachable" : null), ct);
+            TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && revokeOn == 0 &&
+                denied.Headers.CacheControl?.NoStore == true && (await denied.Content.ReadAsByteArrayAsync(ct)).Length == 0,
+                "External detection dispatched after revocation or leaked validation details.");
+        }
+        http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
+        foreach (var route in new[] { ProxyApiRoutes.Settings, ProxyApiRoutes.RuntimeReleases, ProxyApiRoutes.Recovery, ProxyApiRoutes.Tun })
+        {
+            using var ok = await http.GetAsync(route, ct);
+            TestAssert.Assert(ok.StatusCode == HttpStatusCode.OK && ok.Headers.CacheControl?.NoStore == true &&
+                (await ok.Content.ReadAsByteArrayAsync(ct)).Length > 0,
+                $"Authorized read failed at {route} with {ok.StatusCode}.");
+            revokeOn = 3;
+            using var denied = await http.GetAsync(route, ct);
+            TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && revokeOn == 0 &&
+                denied.Headers.CacheControl?.NoStore == true && (await denied.Content.ReadAsByteArrayAsync(ct)).Length == 0,
+                $"Revoked response at {route}.");
+        }
+        Console.WriteLine("PASS proxy settings, releases and recovery late denial. External detection refused before dispatch and after validation.");
 
         scenario = new Scenario(holdController: false) { Status = HttpStatusCode.Unauthorized };
         scenario.ReleaseResponse.TrySetResult();
@@ -274,6 +316,35 @@ internal static class ProxyObservationLeaseChecks
             while (HasLease()) await Task.Delay(10, ct);
         }
         scenario = new Scenario(holdController: true);
+        using (var firstRead = new HttpRequestMessage(HttpMethod.Get, ProxyApiRoutes.Traffic))
+        {
+            firstRead.Headers.Add("X-Test-Revoke", "1");
+            var first = http.SendAsync(firstRead, ct);
+            await scenario.ControllerEntered.Task.WaitAsync(ct);
+            var second = http.GetFromJsonAsync<ProxyTrafficDto>(ProxyApiRoutes.Traffic, RelaxKonOsJsonOptions.Default, ct);
+            try
+            {
+                while (coordinator.Describe(ServerModules.ProxyId)?.ActiveLeases != 3) await Task.Delay(10, ct);
+                scenario.ReleaseController.TrySetResult();
+                await scenario.CleanupEntered.Task.WaitAsync(ct);
+                Volatile.Write(ref revokeReader, true);
+                scenario.ReleaseCleanup.TrySetResult();
+                using var denied = await first;
+                TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden &&
+                    (await denied.Content.ReadAsByteArrayAsync(ct)).Length == 0 &&
+                    await second is { UploadBytesPerSecond: 1, UploadTotalBytes: 3 } && scenario.ControllerCalls == 2,
+                    "Shared observation disclosed data after revocation or withheld another reader's sample.");
+                while (HasLease()) await Task.Delay(10, ct);
+                Console.WriteLine("PASS shared traffic sample withheld only from the revoked session during cleanup.");
+            }
+            finally
+            {
+                Volatile.Write(ref revokeReader, false);
+                scenario.ReleaseController.TrySetResult();
+                scenario.ReleaseCleanup.TrySetResult();
+            }
+        }
+        scenario = new Scenario(holdController: true);
         using (var lastCaller = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             var last = http.GetAsync(ProxyApiRoutes.Traffic, lastCaller.Token);
@@ -297,6 +368,58 @@ internal static class ProxyObservationLeaseChecks
             while (HasLease()) await Task.Delay(10, ct);
         }
         Console.WriteLine("PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read");
+        foreach (var route in routes)
+        {
+            scenario = new Scenario(holdController: false);
+            scenario.ReleaseResponse.TrySetResult();
+            scenario.ReleaseCleanup.TrySetResult();
+            revokeOn = 3;
+            using var denied = await http.GetAsync(route, ct);
+            await scenario.RequestExited.Task.WaitAsync(ct);
+            TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && revokeOn == 0 &&
+                denied.Headers.CacheControl?.NoStore == true && (await denied.Content.ReadAsByteArrayAsync(ct)).Length == 0 &&
+                !HasLease(), $"Late denial leaked observation or lease for {route}.");
+        }
+        Console.WriteLine("PASS all seven proxy observations and TUN status withheld after permission loss.");
+        http.DefaultRequestHeaders.Remove("X-Test-Role");
+        http.DefaultRequestHeaders.Add("X-Test-Role", "manager");
+        var commandAudit = Path.Combine(paths.GetStateDirectory(), "proxy-audit.jsonl");
+        (string Action, Func<Task<HttpResponseMessage>> Send)[] commands =
+        [
+            ("group.select", () => http.PutAsJsonAsync(ProxyApiRoutes.Groups + "/group/selection", new SelectProxyGroupRequest("node"), ct)),
+            ("routing.mode.set", () => http.PutAsJsonAsync(ProxyApiRoutes.Routing, new ProxyRoutingModeDto(ProxyRoutingMode.Direct), ct)),
+            ("connection.close", () => http.DeleteAsync(ProxyApiRoutes.Connections + "/fixture", ct)),
+            ("group.proxy.delay", () => http.PostAsJsonAsync(ProxyApiRoutes.Groups + "/group/proxies/node/delay",
+                new TestProxyDelayRequest("https://fixture.example.test/ping"), ct))
+        ];
+        foreach (var (action, send) in commands)
+        {
+            foreach (var at in new[] { 2, 3, 4, 0 })
+            {
+                scenario = new Scenario(holdController: false);
+                scenario.ReleaseResponse.TrySetResult();
+                scenario.ReleaseCleanup.TrySetResult();
+                revokeOn = at;
+                using var reply = await send();
+                await scenario.RequestExited.Task.WaitAsync(ct);
+                var expected = at != 0 ? HttpStatusCode.Forbidden :
+                    action == "group.proxy.delay" ? HttpStatusCode.OK : HttpStatusCode.NoContent;
+                TestAssert.Assert(reply.StatusCode == expected && revokeOn == 0 && !HasLease() &&
+                    scenario.ControllerCalls == (at is 2 or 3 ? 0 : 1) && reply.Headers.CacheControl?.NoStore == true &&
+                    (at == 0 || (await reply.Content.ReadAsByteArrayAsync(ct)).Length == 0),
+                    $"{action} at {at} returned {reply.StatusCode} with {scenario.ControllerCalls} dispatches.");
+                if (expected == HttpStatusCode.OK)
+                    TestAssert.Assert((await reply.Content.ReadAsStringAsync(ct)).Contains("42"), "Delay response missing.");
+            }
+            var entries = await File.ReadAllLinesAsync(commandAudit, ct);
+            TestAssert.Assert(entries.Length == 3 && entries.All(row => row.Contains(action) && !row.Contains("fixture.example.test")) &&
+                entries[0].Contains(ProxyProblemCodes.PermissionDenied) && entries.Skip(1).All(row => row.Contains("succeeded")),
+                $"Incorrect audit for {action}.");
+            File.Delete(commandAudit);
+            Console.WriteLine($"PASS {action} guarded before controller creation, at dispatch and after audit. One call per accepted command.");
+        }
+        http.DefaultRequestHeaders.Remove("X-Test-Role");
+        http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
         var settingsPayload = new UpdateProxySettingsRequest(false, false, false, true, false, "warning", 7890);
         var profileRoute = ProxyApiRoutes.Proxy + ProxyApiRoutes.ProfilePattern.Replace("{profileId:guid}", profile.Id.ToString("D"), StringComparison.Ordinal);
         await VerifyWriteAsync("settings", token => http.PutAsJsonAsync(ProxyApiRoutes.Settings, settingsPayload, token), HttpStatusCode.NoContent);
@@ -347,6 +470,25 @@ internal static class ProxyObservationLeaseChecks
             var audit = Path.Combine(paths.GetStateDirectory(), "proxy-audit.jsonl");
             try
             {
+                var denials = workload == "profile activation" ? new[] { 2, 3, 4 } : new[] { 2, 3 };
+                {
+                    foreach (var at in denials)
+                    {
+                        scenario = new Scenario(holdController: true);
+                        scenario.ReleaseController.TrySetResult();
+                        scenario.ReleaseCleanup.TrySetResult();
+                        revokeOn = at;
+                        using var denied = await send(ct);
+                        await scenario.RequestExited.Task.WaitAsync(ct);
+                        TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && !HasLease() &&
+                            scenario.ControllerEntered.Task.IsCompleted == (at >= 3) && revokeOn == 0,
+                            $"{workload} access changed without suppressing dispatch or response.");
+                    }
+                    var entries = await File.ReadAllLinesAsync(audit, ct);
+                    TestAssert.Assert(entries.Length == denials.Length && entries[0].Contains(ProxyProblemCodes.PermissionDenied) &&
+                        entries.Skip(1).All(row => row.Contains("succeeded")), "Audit confused refused and completed writes.");
+                    Console.WriteLine($"PASS {workload} HTTP denied before dispatch and after audit, with module lease released.");
+                }
                 foreach (var holdWriter in new[] { true, false })
                 {
                     scenario = new Scenario(holdWriter);
@@ -368,7 +510,7 @@ internal static class ProxyObservationLeaseChecks
                         scenario.ReleaseResponse.TrySetResult();
                         await scenario.CleanupEntered.Task.WaitAsync(ct);
                         TestAssert.Assert(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases == 1
-                            && (await File.ReadAllLinesAsync(audit, ct)).Length == (holdWriter ? 1 : 2),
+                            && (await File.ReadAllLinesAsync(audit, ct)).Length == denials.Length + (holdWriter ? 1 : 2),
                             "The original audit must persist before returning the scope and work lease.");
                     }
                     finally
@@ -474,11 +616,14 @@ internal static class ProxyObservationLeaseChecks
 
     private sealed class FixtureWrite(Scenario scenario) : IProxySettingsWriter, IProxyConfigurationTransactionService, IAsyncDisposable
     {
-        public Task<string?> UpdateAsync(UpdateProxySettingsRequest request, CancellationToken ct) => RunAsync(ct);
-        public Task<string?> ApplyAsync(Guid profileId, string yaml, CancellationToken ct) => RunAsync(ct);
-        public Task<string?> ActivateStoredAsync(Guid profileId, CancellationToken ct, ProxyQueuedSubscriptionRefresh? refresh = null,
-            ProxyQueuedSubscriptionActivation? activation = null) => RunAsync(ct);
-        public Task<string?> StoreAsync(Guid profileId, string yaml, CancellationToken ct, ProxyQueuedDraftRefresh? draft = null) => throw new NotSupportedException();
+        public async Task<string?> UpdateAsync(UpdateProxySettingsRequest request, Func<Task<bool>> canPublish, CancellationToken ct) =>
+            await canPublish() ? await RunAsync(ct) : ProxyProblemCodes.PermissionDenied;
+        public async Task<string?> ApplyAsync(Guid profileId, string yaml, Func<Task<bool>> canPublish, CancellationToken ct) =>
+            await canPublish() ? await RunAsync(ct) : ProxyProblemCodes.PermissionDenied;
+        public async Task<string?> ActivateStoredAsync(Guid profileId, Func<Task<bool>>? canPublish, CancellationToken ct,
+            ProxyQueuedSubscriptionRefresh? refresh = null, ProxyQueuedSubscriptionActivation? activation = null) =>
+            canPublish != null && await canPublish() ? await RunAsync(ct) : ProxyProblemCodes.PermissionDenied;
+        public Task<string?> StoreAsync(Guid profileId, string yaml, CancellationToken ct, ProxyQueuedDraftRefresh? draft = null, Func<Task<bool>>? canPublish = null) => throw new NotSupportedException();
         public Task<string?> ReadStoredAsync(Guid profileId, CancellationToken ct) => throw new NotSupportedException();
 
         private async Task<string?> RunAsync(CancellationToken ct)
@@ -502,7 +647,7 @@ internal static class ProxyObservationLeaseChecks
         public Task<ProxyProfileDto?> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(id == profile.Id ? profile : null);
         public Task<IReadOnlyList<ProxyProfileDto>> ListAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<ProxyProfileDto?> GetActiveAsync(CancellationToken ct) => Task.FromResult<ProxyProfileDto?>(profile);
-        public Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? expectedRevision, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? expectedRevision, Func<Task<bool>> canCommit, CancellationToken ct) => throw new NotSupportedException();
         public Task<ProxyProfileDto?> SetActiveAsync(Guid id, CancellationToken ct, MihomoSubscriptionRefresh? refresh = null) => throw new NotSupportedException();
         public Task ValidatePublicationAsync(MihomoProfilePublication selection, CancellationToken ct) => throw new NotSupportedException();
         public Task CommitPublicationAsync(Guid operationId, MihomoProfilePublication selection, string identity, CancellationToken ct) => throw new NotSupportedException();
@@ -517,8 +662,13 @@ internal static class ProxyObservationLeaseChecks
             ? ValueTask.FromException(new IOException("Unconfirmed fixture overview cleanup.")) : ValueTask.CompletedTask;
     }
 
-    private sealed class FixtureRecovery : IProxyRecoveryService
+    private sealed class FixtureRecovery : IProxyTunSafetyService
     {
+        public Task<string?> EnableAsync(Guid profileId, IPAddress? address, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string?> DisableAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<string?> EmergencyDisableAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<ProxyTunRecoveryReference?> CaptureRecoveryAsync(bool includeCurrentSession, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string?> RecoverAsync(ProxyTunRecoveryReference reference, CancellationToken ct) => throw new NotSupportedException();
         public Task<ProxyRecoveryStatusDto> GetStatusAsync(CancellationToken ct) => Task.FromResult(new ProxyRecoveryStatusDto(false, false, null));
     }
 
@@ -567,6 +717,7 @@ internal static class ProxyObservationLeaseChecks
             ct.ThrowIfCancellationRequested();
             var body = request.RequestUri!.AbsolutePath switch
             {
+                "/proxies/node/delay" => "{\"delay\":42}",
                 "/traffic" => "{\"up\":1,\"down\":2}\n",
                 "/logs" => "{\"type\":\"info\",\"payload\":\"fixture\"}\n",
                 "/version" => "{\"version\":\"v1.19.10\"}",

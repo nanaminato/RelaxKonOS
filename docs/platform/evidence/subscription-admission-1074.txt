@@ -1,0 +1,89 @@
+2027-01-02 +08:00 | Windows loopback and non-root Linux container, test identity and subscription actions
+PowerShell
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1074-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1074-build.log -Tail 6;if($c){exit $c};foreach($case in 'proxy-subscription-boundary-only','proxy-residency-only','proxy-configuration-only','subscription-recovery-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1074-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1074-$case.log" -Tail 8;if($c){exit $c}};dotnet build Tests/ManagedRuntimes --no-restore -v quiet *> artifacts/1074-managed.log;$c=$LASTEXITCODE;Get-Content artifacts/1074-managed.log -Tail 5;if($c){exit $c};foreach ($case in 'proxy-subscription-boundary-only','proxy-residency-only','proxy-configuration-only','subscription-recovery-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1074-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1074-linux-$case.log" -Tail 4;if($c){exit $c}}
+
+SHA256
+87763490839ee6b33f28ab246e617fa63cc873a9a58fd44ae97f68243dbe8cf0  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+b497cf022229ae1bb95116381e5eda405096122d1ec65e63bdc81412cb0731e0  RelaxKonOS.Server/Proxy/ProxyOperationStore.cs
+ae978d28a4990ef1b435d9f654b0b726cb7923b2bd9c11d67c9694c14cd56a36  RelaxKonOS.Server/Proxy/ProxySubscriptionOperations.cs
+12e35da1a304c8d7c2a299f5be6cd5e21cd354a0a10fa65a8e59e599ba864a90  RelaxKonOS.Server/Endpoints/ResidentOperationResult.cs
+47d26d42601f600185cff4accc5bb5fe0e355a4926273481156c7326f01bf316  Tests/Server/RelaxKonOS.Server.Tests/ProxySubscriptionBoundaryChecks.cs
+6e00db7066adaba536871a4bc718dee9e4f003bea487712cdadbcea12846eb06  Tests/ManagedRuntimes/MihomoTunHttpAcceptance.cs
+fc4c556531825ca3adffacf354254067414d11cdba9258a55305741cda124c67  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+6efddd7415c0aeda41ee10d4bbc55dc3ce01ab16ce2bf26fb13401a6f141ca51  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+eb2560d132a41bfd48d0224b1a9e4f973fef511a4543d701193e7be0cc4ebd22  artifacts/1074-build.log
+f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee  artifacts/1074-linux-proxy-configuration-only.log
+ada69a9920e78e75fa3b069b68e513c2253f602f413b963e50c27f505549cc94  artifacts/1074-linux-proxy-residency-only.log
+a749f9edd366907ecd664fee396e8071defb12bae692cda61624fd688c502558  artifacts/1074-linux-proxy-subscription-boundary-only.log
+71e450006675a780c8763d4bdf91cbb9fa61e17ead77a4fde910c71256146ff0  artifacts/1074-linux-subscription-recovery-only.log
+3ec73deb34c90b8512ac2babb3d143b629c5fbedf2772d9eee9abc70e5b41b73  artifacts/1074-managed.log
+f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee  artifacts/1074-proxy-configuration-only.log
+ada69a9920e78e75fa3b069b68e513c2253f602f413b963e50c27f505549cc94  artifacts/1074-proxy-residency-only.log
+5d5472b2c9b1235027ea34378eea3df6d25c1064f0cd5ac4fceb0344a00cf9ad  artifacts/1074-proxy-subscription-boundary-only.log
+98885947db59d3a88ef8b5167e21f5e0894f657efc4e6f909e12d122b5bfac5f  artifacts/1074-subscription-recovery-only.log
+
+1074-build.log
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.09
+
+1074-linux-proxy-configuration-only.log
+Proxy configuration activation and rollback checks passed.
+
+1074-linux-proxy-residency-only.log
+Proxy residency and independent assembly checks passed: 33
+
+1074-linux-proxy-subscription-boundary-only.log
+Proxy task responsibility checks passed: 49
+PASS SUBSCRIPTION BOUNDARY 1: The production subscription route rejects unauthenticated requests without constructing a service
+PASS SUBSCRIPTION BOUNDARY 2: Missing idempotency key is rejected before allocating a business scope
+PASS SUBSCRIPTION BOUNDARY 3: Loss of control at durable admission leaves no subscription work or staged record
+PASS SUBSCRIPTION BOUNDARY 4: Late loss of control withholds the accepted operation ID
+PASS SUBSCRIPTION BOUNDARY 5: Batch key cannot authorize activation
+PASS SUBSCRIPTION BOUNDARY 6: Another workspace or actor cannot replay the receipt
+PASS SUBSCRIPTION BOUNDARY 7: The production route retains HTTP 202 acceptance
+PASS SUBSCRIPTION BOUNDARY 8: A completed HTTP request and its replay leave exactly one independent task scope
+PASS SUBSCRIPTION BOUNDARY 9: A current read-only observer can poll the accepted host operation on a new device
+PASS SUBSCRIPTION BOUNDARY 10: Read revocation after ledger lookup withheld the operation
+PASS SUBSCRIPTION BOUNDARY 11: The actual host waits for subscription asynchronous cleanup on shutdown
+PASS SUBSCRIPTION BOUNDARY 12: The background audit retains the actor value after the HTTP context ends
+PASS SUBSCRIPTION BOUNDARY 23: Reusing a key for another subscription is refused: Refresh
+PASS SUBSCRIPTION BOUNDARY 31: Reusing a key for another subscription is refused: Activate
+Subscription background boundary checks passed: 52
+
+1074-linux-subscription-recovery-only.log
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1074-managed.log
+    28 个警告
+    0 个错误
+
+已用时间 00:00:06.29
+
+1074-proxy-configuration-only.log
+Proxy configuration activation and rollback checks passed.
+
+1074-proxy-residency-only.log
+Proxy residency and independent assembly checks passed: 33
+
+1074-proxy-subscription-boundary-only.log
+Proxy task responsibility checks passed: 48
+PASS SUBSCRIPTION BOUNDARY 1: The production subscription route rejects unauthenticated requests without constructing a service
+PASS SUBSCRIPTION BOUNDARY 2: Missing idempotency key is rejected before allocating a business scope
+PASS SUBSCRIPTION BOUNDARY 3: Loss of control at durable admission leaves no subscription work or staged record
+PASS SUBSCRIPTION BOUNDARY 4: Late loss of control withholds the accepted operation ID
+PASS SUBSCRIPTION BOUNDARY 5: Batch key cannot authorize activation
+PASS SUBSCRIPTION BOUNDARY 6: Another workspace or actor cannot replay the receipt
+PASS SUBSCRIPTION BOUNDARY 7: The production route retains HTTP 202 acceptance
+PASS SUBSCRIPTION BOUNDARY 8: A completed HTTP request and its replay leave exactly one independent task scope
+PASS SUBSCRIPTION BOUNDARY 9: A current read-only observer can poll the accepted host operation on a new device
+PASS SUBSCRIPTION BOUNDARY 10: Read revocation after ledger lookup withheld the operation
+PASS SUBSCRIPTION BOUNDARY 11: The actual host waits for subscription asynchronous cleanup on shutdown
+PASS SUBSCRIPTION BOUNDARY 12: The background audit retains the actor value after the HTTP context ends
+PASS SUBSCRIPTION BOUNDARY 23: Reusing a key for another subscription is refused: Refresh
+PASS SUBSCRIPTION BOUNDARY 31: Reusing a key for another subscription is refused: Activate
+Subscription background boundary checks passed: 52
+
+1074-subscription-recovery-only.log
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

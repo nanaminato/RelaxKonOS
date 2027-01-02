@@ -14,6 +14,8 @@ Implemented:
 - Fixed Linux package paths and squid.service lifecycle through closed Helper operations. Root ownership, non-writable paths and symlink checks apply to managed configuration files.
 - Status, existing authorization policies, durable operation ledger, idempotency keys and auditing. Linux User Mode blocks this API family. Windows mutation is unsupported, but the contract still answers there with an authoritative unsupported status.
 
+For maintenance, read `status.recoveryRequired` from `GET /api/v1.0/gateway-proxy/squid/configuration`. The standalone `GET /status` route has been removed. The server checks the original login and permissions before dispatch and before returning results. Account and service actions also require management access at queue admission. An accepted task can continue after an HTTP 403. After regaining access, retry with the same account, key and payload to recover the original operation.
+
 Under `/api/v1.0/gateway-proxy/squid`, readers with `ProxyRead` can request `GET /native/configuration` and `GET /native/status`. These read the native configuration and service evidence independently of the saved draft. A partial response may omit listeners. A configuration entry alone does not prove that the proxy accepts traffic.
 
 Controllers with `ProxyManage` can send a `SquidListenerIntent` to `POST /native/listener/preview` and the returned review to `POST /native/listener/validate`. A stale review returns 409. These calls do not write configuration. The draft renderer accepts `SquidConfiguration` at `POST /configuration/preview` and `POST /configuration/validate`. Service actions use `POST /lifecycle` with a unique `Idempotency-Key` of up to 160 characters. Poll the operation URL in the 202 response.

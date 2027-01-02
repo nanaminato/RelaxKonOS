@@ -1,0 +1,133 @@
+2027-01-02 +08:00. Windows loopback, Linux isolated Docker, Windows desktop harness. Final exit codes 0. No package operation.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1082-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1082-build.log -Tail 6;if($c){exit $c};foreach($case in 'squid-only','observations-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1082-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1082-$case.log" -Tail 8;if($c){exit $c}}
+foreach ($case in 'squid-only','observations-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1082-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1082-linux-$case.log" -Tail 4;if($c){exit $c}}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$script=(Get-Content Tests/Server/run-squid-source-linux.sh -Raw).Split("-ec '",2)[1].Trim().TrimEnd("'").Replace("`r","");docker run --rm --network none --pull never --read-only --user 0:0 --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --tmpfs /etc/squid:rw,nosuid,nodev,noexec,mode=0755 -v "${runner}:/tests:ro" -e DOTNET_EnableDiagnostics=0 --entrypoint /bin/sh rk-stateless-local:1012-agent -ec $script *> artifacts/1082-source.log;$c=$LASTEXITCODE;Get-Content artifacts/1082-source.log -Tail 5;exit $c
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v quiet *> artifacts/1082-client-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1082-client-build.log -Tail 5;if($c){exit $c};dotnet Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll --squid-only *> artifacts/1082-client.log;$c=$LASTEXITCODE;Get-Content artifacts/1082-client.log -Tail 8;exit $c
+$env:ANDROID_USER_HOME='D:\environments\Android\.android'; & {Get-Date -Format o;docker image inspect rk-stateless-local:1012-agent --format '{{.Id}}';Get-Service -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {($_.Name -replace 'S-1-5-[0-9-]+','[SID]')+' '+$_.Status};Get-Process -Name '*RelaxKon*' -ErrorAction SilentlyContinue | ForEach-Object {$_.ProcessName};"Remote configuration present: $(Test-Path .codex-scratch/remote-acceptance/connections.local.md)";adb devices | ForEach-Object {$_ -replace '^\S+\s+(device|offline|unauthorized)$','[redacted] $1'}} |Tee-Object artifacts/1082-probe.log
+Python selector check without launching the package fixture
+import ast
+from pathlib import Path
+path=Path('Tests/ManagedRuntimes/squid-package-proof.py')
+s=path.read_text(encoding='utf-8')
+tree=ast.parse(s)
+compile(tree,str(path),'exec')
+assert '/gateway-proxy/squid/status' not in s
+checks=[n for n in ast.walk(tree) if isinstance(n,ast.Subscript) and isinstance(n.value,ast.Call) and isinstance(n.value.func,ast.Name) and n.value.func.id=='value' and '/gateway-proxy/squid/configuration' in ast.unparse(n.value)]
+assert len(checks)==4
+for node in checks:
+ for recovery in (False,True):
+  def value(path,token):
+   assert path=='/api/v1.0/gateway-proxy/squid/configuration' and token=='fixture'
+   return dict(status=dict(recoveryRequired=recovery))
+  assert eval(compile(ast.Expression(node),str(path),'eval'),dict(value=value,api='/api/v1.0',token='fixture'))['recoveryRequired'] is recovery
+print('PASS package script compile and four status selectors with both recovery values. Fixture only. No package actions.')
+
+SHA256
+ca3a2c1683a125b340d7caddc4b57cff1a7d06c776f4148ae2e8f1aa2488c469  RelaxKonOS.Server/Endpoints/GatewayProxyEndpoints.cs
+20b05a6d93c12a0a125a51b63a6f2ba790d200d5cc89f941dc6c125c3c2dbf27  RelaxKonOS.Server/Endpoints/SquidObservationEndpoints.cs
+065e1a6007e5e644dbdc8a5be0d94ab26374f264cd166280bc7139c24491ae93  Shared/RelaxKonOS.Protocol/GatewayProxy/SquidContracts.cs
+d81a3a3a883b5e230011411f18bcdc51807c6246000dea88fbced938be938b2a  Tests/ManagedRuntimes/squid-package-proof.py
+07fdfa7acb10183ca4ef91dc75651f26ea66c91af8ec5fc326a59d38eae83175  Tests/Server/RelaxKonOS.Server.Tests/SquidGatewayChecks.cs
+234c802b6d240ec606c9d9a0f7f57bc4c0a2b1c402ef289b3a125ad3fae54be6  Tests/Server/RelaxKonOS.Server.Tests/SquidObservationHttpChecks.cs
+7c48d2050c916663a36c65883b07b423e62a51f294bd9c346816dc54ed48dd85  RelaxKonOS.Server/Endpoints/ProxyRequestAccess.cs
+6cfe91d01102599e048c4041dd25baf7dce817e68be1b711c2ba8bbb8a28d58c  Tests/Server/run-squid-source-linux.sh
+5624cd10d728fbfe0d923f63c50fb1b92dde2145e916afee66efea9c016f2193  Tests/Client/RelaxKonOS.WindowPreviews.Tests/SquidObservationChecks.cs
+e592035b864b957b17e0c6e8e5f7dfec0231676b68c38fdc3400faaa15bf419b  Tests/Client/RelaxKonOS.WindowPreviews.Tests/SquidWorkspaceChecks.cs
+2d1cceadcbdd6730b8b9a0ba67286ef8f675684456d0c8c0bd007dbc1e4e1e98  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+82bad6ab2d7a8abeabe27d1e3e5828cc434f4e45ddd64503648ed9739edd0953  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+82be0ac07ac21521ccf8f9703ca651edf734d3bfdb05f2e23bdb440f70d43109  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+5c71ceba503310d0c2c6505434fcd603de2bbfb52086b65e3856e520b7dc45ff  artifacts/1082-build.log
+b8a131d0aad55b423a9af4dbde58fc0781d5d1685201f41e313019c6aea54ccc  artifacts/1082-client-build.log
+ba34adba66dc3ea8f592e6f13d6f81023a62b4efbee8755d9e969b6074316011  artifacts/1082-client.log
+6db8d8c31507a2da0de126e31c1bcb810cbd1873f19f6e8543a8652a4c94122b  artifacts/1082-linux-observations-only.log
+ee11a134dbed68c922d549f66b28b0bc2c75fc46f6b6e6daa9a9681bb7d1b950  artifacts/1082-linux-squid-only.log
+68a36c5e67ea27b09b24a13a0ce5ce27886a0dc143bf3651b59de4e7338268cc  artifacts/1082-observations-only.log
+e1f02037607232c19a8e767ae940b3357a96fdcb91ff4f127198314fd3641d9a  artifacts/1082-package.log
+ffaf40e447d873286f1d8608ae60a4b67d8f07166fc34153c940a072e47b9975  artifacts/1082-probe.log
+203fcfc317880000e68e923a228538b389a12054c2d3baac5deee73dc864aeeb  artifacts/1082-source.log
+ee11a134dbed68c922d549f66b28b0bc2c75fc46f6b6e6daa9a9681bb7d1b950  artifacts/1082-squid-only.log
+
+1082-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.09
+
+1082-client-build.log
+    123 个警告
+    0 个错误
+
+已用时间 00:01:36.27
+
+1082-client.log
+PASS Squid listener preview, explicit validation and draft invalidation.
+PASS Squid native workspace localization, ordered rows, recovery gaps and scope retirement.
+Squid workspace permissions, draft preservation, replacement confirmation, idempotent recovery, lifecycle and layout checks passed.
+PASS Squid desktop preview authorization, stale approvals, receipt mismatch and late revocation.
+PASS Squid desktop scoped reads, mixed instance rejection, partial evidence and supersession.
+Squid SDK grants, operation scope, and session lifetime checks passed.
+
+1082-linux-observations-only.log
+PASS Squid authenticated listener submission, explicit confirmation, immutable receipt after generation change.
+PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.
+PASS Squid principal replacement denied before Helper dispatch and after native read.
+PASS Squid isolated HTTP observation without snapshots, authorization, partial coverage and late invalidation.
+Observation authorization and revocation checks passed.
+
+1082-linux-squid-only.log
+PASS Squid host reconciliation validates both configurations in running and stopped states.
+PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).
+PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.
+PASS Squid fixed observation request, private IPC shape and malformed responses.
+PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.
+PASS Squid service entry, package default, process conflicts and observation continuity.
+PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.
+PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.
+PASS Squid isolated validator command, package ownership, failure states and post-parse drift.
+PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.
+PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.
+PASS Squid native graph order, byte ranges, identity, revision, gaps, limits and cancellation.
+PASS Squid Kestrel anonymous 401, status and full apply 404, denied lifecycle receipt and single execution.
+PASS Squid old status retired, maintenance recovery retained, account and lifecycle admission refused, accepted account replayed once.
+Squid gateway configuration, injection, ACL ordering, wire and Helper boundary checks passed.
+
+1082-observations-only.log
+PASS Squid authenticated listener submission, explicit confirmation, immutable receipt after generation change.
+PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.
+PASS Squid principal replacement denied before Helper dispatch and after native read.
+PASS Squid isolated HTTP observation without snapshots, authorization, partial coverage and late invalidation.
+Observation authorization and revocation checks passed.
+
+1082-package.log
+PASS package script compile and four status selectors with both recovery values. Fixture only. No package actions.
+
+1082-probe.log
+2027-01-02T02:59:43.8654677+08:00
+sha256:b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f
+RelaxKonOSPersonalHelper-[SID] Running
+RelaxKonOS.PrivilegedHelper
+RelaxKonOS.Server
+Remote configuration present: False
+List of devices attached
+
+
+1082-source.log
+PASS Squid Linux pinned file and directory reads and rejected unsafe fixtures.
+
+1082-squid-only.log
+PASS Squid host reconciliation validates both configurations in running and stopped states.
+PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).
+PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.
+PASS Squid fixed observation request, private IPC shape and malformed responses.
+PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.
+PASS Squid service entry, package default, process conflicts and observation continuity.
+PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.
+PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.
+PASS Squid isolated validator command, package ownership, failure states and post-parse drift.
+PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.
+PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.
+PASS Squid native graph order, byte ranges, identity, revision, gaps, limits and cancellation.
+PASS Squid Kestrel anonymous 401, status and full apply 404, denied lifecycle receipt and single execution.
+PASS Squid old status retired, maintenance recovery retained, account and lifecycle admission refused, accepted account replayed once.
+Squid gateway configuration, injection, ACL ordering, wire and Helper boundary checks passed.

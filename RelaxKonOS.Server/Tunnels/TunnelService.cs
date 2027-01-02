@@ -20,6 +20,10 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         return result;
     }
 
+    public Task<TunnelRuntimeMode?> GetRuntimeModeAsync(Guid id, string userId, CancellationToken ct) =>
+        db.TunnelServerProfiles.Where(x => x.Id == id && x.UserId == userId)
+            .Select(x => (TunnelRuntimeMode?)x.RuntimeMode).SingleOrDefaultAsync(ct);
+
     public async Task<TunnelServerProfileDto?> GetProfileAsync(Guid id, string userId, CancellationToken ct)
     {
         var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
@@ -28,7 +32,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         return await DescribeAsync(profile, true, ct);
     }
 
-    public async Task<TunnelServerProfileDto> UpsertProfileAsync(Guid? id, UpsertTunnelServerProfileRequest request, string userId, CancellationToken ct)
+    public async Task<TunnelServerProfileDto> UpsertProfileAsync(Guid? id, UpsertTunnelServerProfileRequest request, string userId, Func<Task<bool>> canCommit, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var invalid = execution.ValidateProfile(request);
@@ -37,6 +41,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         TunnelServerProfile entity;
         if (id is null)
         {
+            if (request.ExpectedRevision is not null) throw new TunnelRevisionConflictException();
             if (await db.TunnelServerProfiles.CountAsync(x => x.UserId == userId, ct) >= 32) throw new TunnelValidationException("tunnel.profile_limit_exceeded");
             entity = new TunnelServerProfile { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now, Revision = 1 };
             db.TunnelServerProfiles.Add(entity);
@@ -56,6 +61,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
             await secrets.DeleteProfileSecretsAsync(entity.Id, ct);
         await audit.RecordAsync(userId, id is null ? "profile.create" : "profile.update", entity.Id, "succeeded", null, ct);
         var response = await DescribeAsync(entity, true, ct);
+        if (!await canCommit()) throw new TunnelAccessDeniedException();
         await transaction.CommitAsync(ct);
         return response;
     }
@@ -69,11 +75,10 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         var profile = await db.TunnelServerProfiles.SingleOrDefaultAsync(p => p.Id == id && p.UserId == userId, ct)
             ?? throw new TunnelNotFoundException();
         EnsureRevision(expected, profile.Revision);
-        if (profile.Revision is < 1 or long.MaxValue) throw new TunnelRevisionConflictException();
         return profile;
     }
 
-    public async Task SetProfileTokenAsync(Guid id, SetTunnelProfileTokenRequest request, string userId, CancellationToken ct)
+    public async Task SetProfileTokenAsync(Guid id, SetTunnelProfileTokenRequest request, string userId, Func<Task<bool>> canCommit, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var profile = await ProfileForWriteAsync(id, userId, request.ExpectedRevision, ct);
@@ -83,6 +88,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         profile.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         await audit.RecordAsync(userId, "profile.token.write", id, "succeeded", null, ct);
+        if (!await canCommit()) throw new TunnelAccessDeniedException();
         await transaction.CommitAsync(ct);
     }
 
@@ -92,7 +98,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
     public async Task<TunnelDefinitionDto?> GetTunnelAsync(Guid id, string userId, CancellationToken ct) =>
         (await db.TunnelDefinitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct)) is { } entity ? ToDto(entity) : null;
 
-    public async Task<TunnelDefinitionDto> UpsertTunnelAsync(Guid? id, UpsertTunnelDefinitionRequest request, string userId, CancellationToken ct)
+    public async Task<TunnelDefinitionDto> UpsertTunnelAsync(Guid? id, UpsertTunnelDefinitionRequest request, string userId, Func<Task<bool>> canCommit, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var invalid = execution.ValidateDefinition(request);
@@ -102,12 +108,15 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         TunnelDefinition entity;
         if (id is null)
         {
+            if (request.ExpectedRevision is not null) throw new TunnelRevisionConflictException();
             if (await db.TunnelDefinitions.CountAsync(x => x.ServerProfileId == request.ServerProfileId && x.UserId == userId, ct) >= 128) throw new TunnelValidationException("tunnel.definition_limit_exceeded");
             entity = new TunnelDefinition { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now, Revision = 1 };
             db.TunnelDefinitions.Add(entity);
         }
         else
         {
+            if (db.TunnelDefinitions.Local.FirstOrDefault(x => x.Id == id) is { } cached)
+                await db.Entry(cached).ReloadAsync(ct);
             entity = await db.TunnelDefinitions.SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct) ?? throw new TunnelNotFoundException();
             EnsureRevision(request.ExpectedRevision, entity.Revision);
             entity.Revision++;
@@ -119,13 +128,14 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { throw new TunnelValidationException("tunnel.endpoint_conflict"); }
         await audit.RecordAsync(userId, id is null ? "tunnel.create" : "tunnel.update", entity.Id, "succeeded", null, ct);
+        if (!await canCommit()) throw new TunnelAccessDeniedException();
         await transaction.CommitAsync(ct);
         return ToDto(entity);
     }
 
     private static void EnsureRevision(long? expected, long actual)
     {
-        if (expected is null || expected != actual) throw new TunnelRevisionConflictException();
+        if (actual is < 1 or long.MaxValue || expected != actual) throw new TunnelRevisionConflictException();
     }
     private async Task<TunnelServerProfileDto> DescribeAsync(TunnelServerProfile x, bool includeCredentials, CancellationToken ct)
     {
@@ -139,3 +149,5 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
 
 public sealed class TunnelRevisionConflictException() : Exception("tunnel.revision_conflict");
 public sealed class TunnelNotFoundException() : Exception("tunnel.not_found");
+
+public sealed class TunnelAccessDeniedException() : Exception("tunnel.access_denied");

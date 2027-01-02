@@ -217,7 +217,12 @@ internal static class MihomoTunHttpAcceptance
                 _ => null
             };
             if (role is null) return Task.FromResult(AuthenticateResult.NoResult());
-            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "private-http-" + role), new("role", role) };
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, role == "controller" ? "b1200000-0000-0000-0000-000000000001" : "b1200000-0000-0000-0000-000000000002"),
+                new("sid", Guid.NewGuid().ToString()), new("device_id", Guid.NewGuid().ToString()),
+                new("workspace_id", "b1200000-0000-0000-0000-000000000003"), new("role", role)
+            };
             if (identity is "Bearer installer" or "Bearer elevated-installer")
             {
                 claims.Add(new("permission", "manage"));

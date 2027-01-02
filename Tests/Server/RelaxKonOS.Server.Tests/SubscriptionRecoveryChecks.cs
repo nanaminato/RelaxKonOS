@@ -12,6 +12,14 @@ using RelaxKonOS.Server.Stateless;
 
 internal static class SubscriptionRecoveryChecks
 {
+    private sealed class TestFeed : IProxySubscriptionDownloader
+    {
+        public Task<ProxySubscriptionDownload> DownloadAsync(string url, ProxySubscriptionDownloadRoute route,
+            CancellationToken ct, RelaxKonOS.ServerModule.Proxy.Contracts.IProxySubscriptionNormalizer? normalizer = null) =>
+            Task.FromResult(new ProxySubscriptionDownload(new Uri(url), "mode: rule\nrules:\n  - DOMAIN,private-fixture.test,DIRECT\n"));
+        public Task<ProxySubscriptionDownloadOptionsDto> GetDownloadOptionsAsync(CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static void WindowsPolicy(string root)
     {
@@ -107,6 +115,7 @@ internal static class SubscriptionRecoveryChecks
         var failAuditOn = 0;
         int revokeAfter = 0;
         Action? beforeCommit = null;
+        string? replaceClaim = null;
         var exports = 0;
         var imports = 0;
         var platform = OperatingSystem.IsWindows() ? RelaxKonOS.Protocol.Common.HostPlatformKind.Windows
@@ -126,8 +135,8 @@ internal static class SubscriptionRecoveryChecks
             {
                 var profiles = original.Services.GetRequiredService<IProxyProfileRepository>();
                 var subscriptions = original.Services.GetRequiredService<IProxySubscriptionRepository>();
-                var profile = await profiles.UpsertAsync(null, "Draft", MihomoEngine.Id, null, default);
-                before = await subscriptions.CreateAsync("Feed", profile.Id, source, ProxySubscriptionDownloadRoute.SystemProxy, default);
+                var profile = await profiles.UpsertAsync(null, "Draft", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
+                before = await subscriptions.CreateAsync("Feed", profile.Id, source, ProxySubscriptionDownloadRoute.SystemProxy, static () => Task.FromResult(true), default);
                 if (deviceReview)
                 {
                     await using var destination = await StartAsync("fresh");
@@ -135,7 +144,7 @@ internal static class SubscriptionRecoveryChecks
                     using var destinationHttp = Client(destination);
                     var destinationProfiles = destination.Services.GetRequiredService<IProxyProfileRepository>();
                     var destinationStore = destination.Services.GetRequiredService<IProxySubscriptionRepository>();
-                    var running = await destinationProfiles.UpsertAsync(null, "Active", MihomoEngine.Id, null, default);
+                    var running = await destinationProfiles.UpsertAsync(null, "Active", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
                     await destinationProfiles.SetActiveAsync(running.Id, default);
                     Console.WriteLine($"READY {before.Id:D} {originHttp.BaseAddress!.Port} {destinationHttp.BaseAddress!.Port} {reviewId}");
                     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -166,6 +175,63 @@ internal static class SubscriptionRecoveryChecks
                     Check(blocked.StatusCode == HttpStatusCode.Conflict &&
                         (await subscriptions.GetAsync(before.Id, default))?.Url == source,
                         "deleting an inactive profile detached a subscription");
+                foreach (var path in new[] { ProxyApiRoutes.Profiles, $"{ProxyApiRoutes.Profiles}/{profile.Id:D}", ProxyApiRoutes.Subscriptions })
+                {
+                    revokeAfter = 3;
+                    using var withheld = await http.GetAsync(path);
+                    Check(withheld.StatusCode == HttpStatusCode.Forbidden && withheld.Headers.CacheControl?.NoStore == true &&
+                        (await withheld.Content.ReadAsByteArrayAsync()).Length == 0, "Revoked proxy list or detail response.");
+                }
+                var create = new UpsertProxyProfileRequest("Control", MihomoEngine.Id);
+                replaceClaim = "workspace_id";
+                revokeAfter = 3;
+                using (var deniedCreate = await http.PostAsJsonAsync(ProxyApiRoutes.Profiles, create))
+                    Check(deniedCreate.StatusCode == HttpStatusCode.Forbidden && (await profiles.ListAsync(default)).Count == 1,
+                        "Changed workspace committed profile creation.");
+                using var created = await http.PostAsJsonAsync(ProxyApiRoutes.Profiles, create);
+                Check(created.StatusCode == HttpStatusCode.Created, "Profile creation failed.");
+                var control = (await created.Content.ReadFromJsonAsync<ProxyProfileDto>())!;
+                var update = create with { Name = "Edited", ExpectedRevision = control.Revision };
+                var resource = $"{ProxyApiRoutes.Profiles}/{control.Id:D}";
+                using (var invalidCreate = await http.PostAsJsonAsync(ProxyApiRoutes.Profiles, update))
+                using (var missingRevision = await http.PutAsJsonAsync(resource, create))
+                    Check(invalidCreate.StatusCode == HttpStatusCode.Conflict && missingRevision.StatusCode == HttpStatusCode.Conflict,
+                        "Create with revision or update without revision accepted.");
+                replaceClaim = "device_id";
+                revokeAfter = 3;
+                using (var deniedUpdate = await http.PutAsJsonAsync(resource, update))
+                    Check(deniedUpdate.StatusCode == HttpStatusCode.Forbidden && await profiles.GetAsync(control.Id, default) == control,
+                        "Revoked profile edit remained in SQLite.");
+                using var edited = await http.PutAsJsonAsync(resource, update);
+                using var staleEdit = await http.PutAsJsonAsync(resource, update);
+                Check(edited.StatusCode == HttpStatusCode.OK && staleEdit.StatusCode == HttpStatusCode.Conflict &&
+                    (await staleEdit.Content.ReadAsStringAsync()).Contains(ProxyProblemCodes.ProfileRevisionConflict) &&
+                    (await profiles.GetAsync(control.Id, default))?.Revision == control.Revision + 1, "Stale profile revision accepted.");
+                Console.WriteLine("PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.");
+                var import = new ImportProxySubscriptionRequest("https://feed.example.test/synthetic", "Import");
+                var folder = Path.Combine(original.Services.GetRequiredService<IProxyPlatformPaths>().GetProtectedConfigurationDirectory(), "profiles");
+                foreach (var at in new[] { 4, 6, 7 })
+                {
+                    revokeAfter = at;
+                    using var refused = await http.PostAsJsonAsync(ProxyApiRoutes.Subscriptions, import);
+                    Check(refused.StatusCode == HttpStatusCode.Forbidden && revokeAfter == 0 &&
+                        (await profiles.ListAsync(default)).Count == 2 && (await subscriptions.ListAsync(default)).Count == 1 &&
+                        (!Directory.Exists(folder) ? 0 : Directory.GetFiles(folder, "*.yaml").Length) == (at == 7 ? 1 : 0),
+                        $"Subscription rollback or retained YAML mismatch at {at}: {refused.StatusCode}.");
+                }
+                using var imported = await http.PostAsJsonAsync(ProxyApiRoutes.Subscriptions, import);
+                Check(imported.StatusCode == HttpStatusCode.Created, "Subscription creation failed.");
+                var feed = (await imported.Content.ReadFromJsonAsync<ProxySubscriptionDto>())!;
+                var contentPath = $"{ProxyApiRoutes.Subscriptions}/{feed.Id:D}/content";
+                using var allowedContent = await http.GetAsync(contentPath);
+                Check(allowedContent.StatusCode == HttpStatusCode.OK && (await allowedContent.Content.ReadAsStringAsync()).Contains("private-fixture"),
+                    $"Missing synthetic subscription content. Status {allowedContent.StatusCode}.");
+                replaceClaim = "sid";
+                revokeAfter = 3;
+                using var deniedContent = await http.GetAsync(contentPath);
+                Check(deniedContent.StatusCode == HttpStatusCode.Forbidden && (await deniedContent.Content.ReadAsByteArrayAsync()).Length == 0,
+                    "Session replacement disclosed subscription content.");
+                Console.WriteLine("PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.");
                 BusinessRecoveryKeyChecks.ExposeTestKey(keyFile);
                 using (var shared = await http.PostAsync(export, null))
                     Check(shared.StatusCode == HttpStatusCode.Conflict &&
@@ -180,6 +246,24 @@ internal static class SubscriptionRecoveryChecks
                         "Uninitialized recovery key permitted an export.");
                 await File.WriteAllBytesAsync(keyFile, key);
                 Console.WriteLine("PASS subscription export refused a zero recovery key without issuing a backup.");
+                foreach (var claim in new[] { "sid", "device_id", "workspace_id", "app_id", "sub", null })
+                {
+                    replaceClaim = claim;
+                    revokeAfter = 3;
+                    using var deniedExport = await http.PostAsync(export, null);
+                    Check(deniedExport.StatusCode == HttpStatusCode.Forbidden &&
+                        (await deniedExport.Content.ReadAsByteArrayAsync()).Length == 0 && revokeAfter == 0,
+                        "Late actor change or revocation delivered a subscription backup.");
+                }
+                beforeCommit = () => original.Configuration[binding + "KeyFile"] = keyFile + ".absent";
+                revokeAfter = 3;
+                using (var missingKey = await http.PostAsync(export, null))
+                    Check(missingKey.StatusCode == HttpStatusCode.Conflict &&
+                        (await missingKey.Content.ReadAsStringAsync()).Contains(ProxyProblemCodes.SubscriptionRecoveryUnavailable),
+                        "Lost key binding delivered a subscription backup.");
+                beforeCommit = null;
+                original.Configuration[binding + "KeyFile"] = keyFile;
+                Console.WriteLine("PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.");
                 using var result = await http.PostAsync(export, null);
                 Check(result.StatusCode == HttpStatusCode.OK && result.Headers.CacheControl?.NoStore == true, "export");
                 backup = (await result.Content.ReadFromJsonAsync<ProxySubscriptionBackup>())!;
@@ -200,7 +284,7 @@ internal static class SubscriptionRecoveryChecks
             using var client = Client(fresh);
             var store = fresh.Services.GetRequiredService<IProxySubscriptionRepository>();
             var drafts = fresh.Services.GetRequiredService<IProxyProfileRepository>();
-            var active = await drafts.UpsertAsync(null, "Active", MihomoEngine.Id, null, default);
+            var active = await drafts.UpsertAsync(null, "Active", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
             await drafts.SetActiveAsync(active.Id, default);
             var destinationSubject = subject;
             var rebound = backup.Data;
@@ -230,6 +314,9 @@ internal static class SubscriptionRecoveryChecks
                 await Restore(request with { Data = backup.Data }, HttpStatusCode.BadRequest);
                 await Restore(request with { Data = transferred }, HttpStatusCode.BadRequest);
             }
+            await Restore(request with { Data = BusinessTransferChecks.WithCredentialWatermark(rebound, keyFile) },
+                HttpStatusCode.BadRequest);
+            Console.WriteLine("PASS authenticated subscription intent with a credential watermark rejected.");
             await Restore(request with { Confirmed = false }, HttpStatusCode.BadRequest);
             foreach (var url in new[] { "", source.Replace("https:", "http:"), "https://localhost/test", "https://other.example.test",
                 "https://feed.example.test:444", "https://user@feed.example.test/", "https://feed.example.test/#token" })
@@ -244,8 +331,12 @@ internal static class SubscriptionRecoveryChecks
             await Restore(request, HttpStatusCode.Conflict);
             fresh.Configuration[binding + "KeyFile"] = keyFile;
             Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1, "rejected import left data");
-            revokeAfter = 2;
-            await Restore(request, HttpStatusCode.Forbidden);
+            foreach (var claim in new[] { "sid", "device_id", "workspace_id", "app_id", "sub", null })
+            {
+                replaceClaim = claim;
+                revokeAfter = 2;
+                await Restore(request, HttpStatusCode.Forbidden);
+            }
             beforeCommit = () => fresh.Configuration[binding + "KeyFile"] = keyFile + ".absent";
             revokeAfter = 2;
             await Restore(request, HttpStatusCode.Conflict, ProxyProblemCodes.SubscriptionRecoveryUnavailable);
@@ -254,6 +345,7 @@ internal static class SubscriptionRecoveryChecks
             Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1,
                 "Late revocation left a subscription or profile.");
             Console.WriteLine("PASS subscription restore rolled back both rows on late role loss and recovery binding change.");
+            Console.WriteLine("PASS subscription restore refused changed subject, session, device, workspace and app at commit.");
             Volatile.Write(ref failAuditOn, 1);
             await Restore(request, HttpStatusCode.ServiceUnavailable, ProxyProblemCodes.SubscriptionAuditUnavailable);
             Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1,
@@ -287,7 +379,7 @@ internal static class SubscriptionRecoveryChecks
                 return response.StatusCode;
             }
             var stale = await Review(item.Id);
-            await drafts.UpsertAsync(item.ProfileId, "Renamed", MihomoEngine.Id, 1, default);
+            await drafts.UpsertAsync(item.ProfileId, "Renamed", MihomoEngine.Id, 1, static () => Task.FromResult(true), default);
             await Restore(request, HttpStatusCode.Conflict);
             Check((await drafts.ListAsync(default)).Count == 2 && (await drafts.GetActiveAsync(default))?.Id == active.Id
                 && (await store.ListAsync(default)).Count == 1, "partial insert or active switch");
@@ -296,8 +388,19 @@ internal static class SubscriptionRecoveryChecks
             using (var blocked = await client.PostAsync(Removal(item.Id) + "/review", null))
                 Check(blocked.StatusCode == HttpStatusCode.Conflict, "active profile accepted");
             await drafts.SetActiveAsync(active.Id, default);
+            replaceClaim = "sid";
+            revokeAfter = 2;
+            using (var withheld = await client.PostAsync(Removal(item.Id) + "/review", null))
+                Check(withheld.StatusCode == HttpStatusCode.Forbidden &&
+                    (await withheld.Content.ReadAsByteArrayAsync()).Length == 0, "Removal review disclosed to another session.");
+            Console.WriteLine("PASS subscription removal review withheld after session replacement.");
             var plan = await Review(item.Id);
             Check(!plan.ProfileMissing && plan.ProfileId == item.ProfileId, "wrong reviewed profile");
+            replaceClaim = "device_id";
+            revokeAfter = 2;
+            Check(await Apply(plan) == HttpStatusCode.Forbidden && await store.GetAsync(item.Id, default) != null,
+                "Subscription deletion committed under a replacement device.");
+            Console.WriteLine("PASS subscription removal rolled back on device replacement at commit.");
             Check(await Apply(plan, Guid.NewGuid()) == HttpStatusCode.Conflict &&
                 await Apply(plan with { Proof = "modified" }) == HttpStatusCode.Conflict &&
                 await Apply(plan with { ProfileMissing = true }) == HttpStatusCode.Conflict, "tampered confirmation accepted");
@@ -412,7 +515,7 @@ internal static class SubscriptionRecoveryChecks
                 return result.StatusCode;
             }
             var staleProfile = await ReviewProfile();
-            await drafts.UpsertAsync(item.ProfileId, "Edited", MihomoEngine.Id, staleProfile.Revision, default);
+            await drafts.UpsertAsync(item.ProfileId, "Edited", MihomoEngine.Id, staleProfile.Revision, static () => Task.FromResult(true), default);
             Check(await RemoveProfile(staleProfile) == HttpStatusCode.Conflict, "stale profile");
             var reviewed = await ReviewProfile();
             Check(await RemoveProfile(reviewed, Guid.NewGuid()) == HttpStatusCode.Conflict &&
@@ -449,6 +552,11 @@ internal static class SubscriptionRecoveryChecks
                 sql.CommandText = "DROP TRIGGER profile_side_effect;";
                 sql.ExecuteNonQuery();
             }
+            replaceClaim = "workspace_id";
+            revokeAfter = 2;
+            Check(await RemoveProfile(reviewed) == HttpStatusCode.Forbidden &&
+                await drafts.GetAsync(item.ProfileId, default) != null, "Profile deletion survived a replaced workspace.");
+            Console.WriteLine("PASS profile removal rolled back on workspace replacement at commit.");
             var removals = await Task.WhenAll(RemoveProfile(reviewed), RemoveProfile(reviewed));
             Check(removals.Order().SequenceEqual([HttpStatusCode.OK, HttpStatusCode.Conflict]), "profile replay");
             var resultRoute = $"{ProxyApiRoutes.ProfileRemovalReceipts}/{reviewed.PlanId}";
@@ -457,6 +565,16 @@ internal static class SubscriptionRecoveryChecks
                 await drafts.GetAsync(item.ProfileId, default) == null && (await drafts.GetActiveAsync(default))?.Id == active.Id,
                 "profile receipt and retention");
             Console.WriteLine("PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.");
+            replaceClaim = "sid";
+            revokeAfter = 3;
+            using (var late = await client.PostAsJsonAsync(ProxyApiRoutes.SubscriptionRestore, request))
+            {
+                Check(late.StatusCode == HttpStatusCode.Forbidden && late.Headers.Location == null &&
+                    (await late.Content.ReadAsByteArrayAsync()).Length == 0 &&
+                    (await store.ListAsync(default)).Count == 1 && (await drafts.ListAsync(default)).Count == 2 &&
+                    (await drafts.GetActiveAsync(default))?.Id == active.Id, "Late restore disclosed or repeated a committed import.");
+            }
+            Console.WriteLine("PASS post-commit session replacement withheld response and location with one inactive import.");
             await fresh.StopAsync();
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (var file in Directory.GetFiles(root.FullName, "*", SearchOption.AllDirectories))
@@ -504,9 +622,19 @@ internal static class SubscriptionRecoveryChecks
             builder.Configuration[binding + "KeyFile"] = keyFile;
             builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>(
                 "test", options => options.ClaimsIssuer = user.ToString("D"));
-            builder.Services.AddAuthorization(options => options.AddPolicy("ProxyManage", p => p.RequireRole("manager").RequireAssertion(_ =>
+            builder.Services.AddAuthorization(options => options.AddPolicy("ProxyRead", p => p.RequireAuthenticatedUser()
+                .RequireAssertion(_ => revokeAfter == 0 || --revokeAfter > 0)));
+            builder.Services.AddAuthorization(options => options.AddPolicy("ProxyManage", p => p.RequireRole("manager").RequireAssertion(auth =>
             {
                 if (revokeAfter == 0 || --revokeAfter > 0) return true;
+                if (replaceClaim is { } claim)
+                {
+                    var identity = (System.Security.Claims.ClaimsIdentity)auth.User.Identity!;
+                    if (identity.FindFirst(claim) is { } old) identity.RemoveClaim(old);
+                    identity.AddClaim(new(claim, Guid.NewGuid().ToString("D")));
+                    replaceClaim = null;
+                    return true;
+                }
                 if (beforeCommit == null) return false;
                 beforeCommit();
                 return true;
@@ -526,6 +654,13 @@ internal static class SubscriptionRecoveryChecks
                     : Path.Combine(directory.FullName, "state")));
             builder.Services.AddSingleton<IProxyProfileRepository, SqliteProxyProfileRepository>();
             builder.Services.AddSingleton<IProxySubscriptionRepository, SqliteProxySubscriptionRepository>();
+            builder.Services.AddScoped<IProxyProfileService, ProxyProfileService>();
+            builder.Services.AddScoped<IProxySubscriptionService, ProxySubscriptionService>();
+            builder.Services.AddSingleton<IProxySubscriptionDownloader, TestFeed>();
+            builder.Services.AddScoped<IProxyConfigurationTransactionService>(sp => new ProxyConfigurationTransactionService(
+                sp.GetRequiredService<IProxyPlatformPaths>(), new ProxyEngineRegistry([new TransactionTestEngine()]),
+                sp.GetRequiredService<IProxyProfileRepository>(), new StaticProxySecretStore(), new MihomoControllerOptions(),
+                sp.GetRequiredService<MihomoPublicationStore>()));
             builder.Services.AddScoped<ProxySubscriptionRecovery>();
             builder.Services.AddScoped<ProxyRecordRemoval>();
             builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>();
@@ -566,7 +701,11 @@ internal static class SubscriptionRecoveryChecks
                 await next(context);
             });
             app.UseAuthorization();
-            if (!deviceReview) app.MapSubscriptionRemovalEndpoints();
+            if (!deviceReview)
+            {
+                app.MapSubscriptionRemovalEndpoints();
+                app.MapProxyRecordEndpoints();
+            }
             app.MapSubscriptionRecoveryEndpoints();
             app.MapProxyProfileRemovalEndpoints();
             await app.StartAsync();

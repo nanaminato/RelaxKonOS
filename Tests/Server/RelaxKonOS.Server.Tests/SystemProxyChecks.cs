@@ -2,6 +2,37 @@ internal static class SystemProxyChecks
 {
     public static async Task RunAsync()
     {
+        using (var fixture = new Fixture())
+        {
+            var current = await fixture.Reader.GetAsync(default);
+            var original = await File.ReadAllTextAsync(fixture.Active);
+            var request = Request(current with { MixedPort = 8123 });
+            var allowed = true;
+            await fixture.Publication.Gate.WaitAsync();
+            var blocked = fixture.Service.UpdateAsync(request, () => Task.FromResult(allowed), default);
+            allowed = false;
+            fixture.Publication.Gate.Release();
+            TestAssert.Assert(await blocked == ProxyProblemCodes.PermissionDenied, "Waiter retained proxy control.");
+            foreach (var denyOn in new[] { 2, 3 })
+            {
+                var checks = 0;
+                TestAssert.Assert(await fixture.Service.UpdateAsync(request, () => Task.FromResult(++checks != denyOn), default)
+                    == ProxyProblemCodes.PermissionDenied && checks == denyOn &&
+                    (await fixture.Publication.ReadAsync(default)).DirectReload == null &&
+                    !File.Exists(Path.Combine(fixture.Paths.GetStateDirectory(), "mihomo-publication.protected.schedule")) &&
+                    await File.ReadAllTextAsync(fixture.Active) == original && fixture.Host.Calls.Count == 0 &&
+                    !Directory.EnumerateFiles(fixture.Paths.GetProtectedConfigurationDirectory(), ".settings-*").Any(),
+                    "Revoked settings write published a reload checkpoint or changed the host.");
+            }
+            File.Delete(fixture.Active);
+            var trust = Request(current with { AllowInsecureSubscriptionSources = !current.AllowInsecureSubscriptionSources });
+            var attempts = 0;
+            TestAssert.Assert(await fixture.Service.UpdateAsync(trust, () => Task.FromResult(++attempts == 1), default)
+                == ProxyProblemCodes.PermissionDenied && await fixture.Reader.GetAsync(default) == current &&
+                !File.Exists(Path.Combine(fixture.Paths.GetStateDirectory(), "mihomo-settings.json.new")),
+                "Uninstalled runtime accepted a settings change after loss of control.");
+            Console.WriteLine("PASS settings revoked while waiting, before checkpoint, at protected rename and before local trust save.");
+        }
         var capabilities = new ProxySystemProxyCapabilities(true, false, true, true);
         var wire = JsonSerializer.Serialize(capabilities);
         TestAssert.Assert(wire.Contains("\"supported\":true") && wire.Contains("\"supportsPac\":false"), "Helper capability names must match the public wire contract.");
@@ -25,19 +56,19 @@ internal static class SystemProxyChecks
             var original = await File.ReadAllTextAsync(fixture.Active);
             var current = await fixture.Reader.GetAsync(default);
             fixture.Host.Capabilities = new(false, false, false, false);
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true }), default) == ProxyProblemCodes.NotSupported,
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true }), static () => Task.FromResult(true), default) == ProxyProblemCodes.NotSupported,
                 "Unavailable writer was enabled.");
             fixture.Host.Capabilities = capabilities;
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true, SystemProxy = ProxySystemProxyOptionsDto.Default with { UsePac = true } }), default)
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true, SystemProxy = ProxySystemProxyOptionsDto.Default with { UsePac = true } }), static () => Task.FromResult(true), default)
                 == ProxyProblemCodes.NotSupported, "Linux PAC was accepted.");
             TestAssert.Assert(fixture.Host.Calls.Count == 0 && await File.ReadAllTextAsync(fixture.Active) == original, "Capability rejection mutated configuration.");
             fixture.Host.Problem = ProxyProblemCodes.SystemProxyConflict;
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true, MixedPort = 8123 }), default) == ProxyProblemCodes.SystemProxyConflict,
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true, MixedPort = 8123 }), static () => Task.FromResult(true), default) == ProxyProblemCodes.SystemProxyConflict,
                 "Host conflict was discarded.");
             TestAssert.Assert(await File.ReadAllTextAsync(fixture.Active) == original && !(await fixture.Reader.GetAsync(default)).SystemProxyEnabled,
                 "Failed host application did not roll back YAML and saved settings.");
             fixture.Host.Problem = ProxyProblemCodes.PrivilegedOperationUnavailable;
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { MixedPort = 8123 }), default) is null,
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { MixedPort = 8123 }), static () => Task.FromResult(true), default) is null,
                 "Absent helper blocked an unrelated setting while the proxy was disabled.");
             TestAssert.Assert(await fixture.Reconciler.ReconcileSystemProxyAsync(true, default) == ProxyProblemCodes.PrivilegedOperationUnavailable,
                 "Startup hid unavailable recovery.");
@@ -48,7 +79,7 @@ internal static class SystemProxyChecks
             var file = Path.Combine(fixture.Paths.GetStateDirectory(), "mihomo-settings.json");
             var external = JsonSerializer.Serialize(current with { LogLevel = "error" });
             fixture.Host.BeforeApply = () => File.WriteAllText(file, external);
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { LogLevel = "info" }), default) == ProxyProblemCodes.RecoveryRequired,
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { LogLevel = "info" }), static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired,
                 "An independent settings edit should leave an acknowledged direct update pending.");
             var pending = (await fixture.Publication.ReadAsync(default)).DirectReload!;
             var recovery = new RelaxKonOS.Server.ManagedRuntimes.MihomoRuntimeRecoveryService(fixture.Publication,
@@ -75,7 +106,7 @@ internal static class SystemProxyChecks
             var current = await fixture.Reader.GetAsync(default);
             var original = await File.ReadAllTextAsync(fixture.Active);
             fixture.Host.BeforeApply = () => Directory.CreateDirectory(Path.Combine(fixture.Paths.GetStateDirectory(), "mihomo-settings.json")); // Fail persistence after the valid read and host apply.
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true }), default) == ProxyProblemCodes.ConfigApplyFailed,
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true }), static () => Task.FromResult(true), default) == ProxyProblemCodes.ConfigApplyFailed,
                 "Failed persistence was reported as a successful proxy enable.");
             TestAssert.Assert(fixture.Host.Calls.Count == 2 && !fixture.Host.Calls[1].Settings.SystemProxyEnabled && fixture.Host.Calls[1].Enforce,
                 "Persistence failure did not compensate host settings.");
@@ -85,14 +116,14 @@ internal static class SystemProxyChecks
         {
             var current = await fixture.Reader.GetAsync(default);
             var enabled = current with { SystemProxyEnabled = true, MixedPort = 8123, SystemProxy = ProxySystemProxyOptionsDto.Default with { GuardEnabled = true } };
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(enabled), default) is null, "Supported Linux writer was rejected.");
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(enabled), static () => Task.FromResult(true), default) is null, "Supported Linux writer was rejected.");
             TestAssert.Assert((await fixture.Reader.GetAsync(default)).SystemProxyEnabled, "Applied settings were not saved.");
             await fixture.Reconciler.ReconcileSystemProxyAsync(false, default);
             TestAssert.Assert(fixture.Host.Calls[^1].Enforce, "Configured guard did not enforce the host proxy.");
             var before = fixture.Host.Calls.Count;
             fixture.Host.BlockNext = true;
             using var caller = new CancellationTokenSource();
-            var disable = fixture.Service.UpdateAsync(Request(enabled with { SystemProxyEnabled = false }), caller.Token);
+            var disable = fixture.Service.UpdateAsync(Request(enabled with { SystemProxyEnabled = false }), static () => Task.FromResult(true), caller.Token);
             await fixture.Host.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             caller.Cancel();
             var guard = fixture.Reconciler.ReconcileSystemProxyAsync(false, default);
@@ -111,7 +142,7 @@ internal static class SystemProxyChecks
             await fixture.Publication.BeginAsync(Guid.NewGuid(), 0,
                 new RelaxKonOS.Protocol.ManagedRuntimes.MihomoPublishedRuntime("# pending publication\n", [], 9090,
                     "pending-controller-secret", [new("127.0.0.1", 7890)]), default);
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { MixedPort = 8123 }), default) == ProxyProblemCodes.RecoveryRequired
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { MixedPort = 8123 }), static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired
                 && await fixture.Reconciler.ReconcileSystemProxyAsync(true, default) == ProxyProblemCodes.RecoveryRequired
                 && await File.ReadAllTextAsync(fixture.Active) == original && fixture.Host.Calls.Count == 0,
                 "Settings or the system-proxy guard bypassed a pending managed publication.");
@@ -123,7 +154,7 @@ internal static class SystemProxyChecks
             await File.WriteAllBytesAsync(Path.Combine(fixture.Paths.GetStateDirectory(), "mihomo-settings.json"),
                 JsonSerializer.SerializeToUtf8Bytes(saved));
             var changed = saved with { MixedPort = 8123 };
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(changed), default) == ProxyProblemCodes.RecoveryRequired,
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(changed), static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired,
                 "The port switch must retain its original unconfirmed host receipt.");
             var pending = (await fixture.Publication.ReadAsync(default)).DirectReload!;
             await fixture.Publication.DeferTrackedHostGuardUnderGateAsync(await fixture.Publication.ReadAsync(default));
@@ -145,7 +176,7 @@ internal static class SystemProxyChecks
             };
             await File.WriteAllBytesAsync(Path.Combine(fixture.Paths.GetStateDirectory(), "mihomo-settings.json"),
                 JsonSerializer.SerializeToUtf8Bytes(saved));
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(saved with { MixedPort = 8123 }), default)
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(saved with { MixedPort = 8123 }), static () => Task.FromResult(true), default)
                 == ProxyProblemCodes.RecoveryRequired, "The candidate receipt should still be pending.");
             TestAssert.Assert(await fixture.Reconciler.ReconcileSystemProxyAsync(true, default) is null
                 && fixture.Host.Calls is [{ Enforce: true } call] && call.Settings == saved
@@ -158,10 +189,10 @@ internal static class SystemProxyChecks
             var current = await fixture.Reader.GetAsync(default);
             var candidate = current with { SystemProxyEnabled = true };
             TestAssert.Assert(await fixture.Service.UpdateAsync(Request(candidate with
-                { SystemProxy = ProxySystemProxyOptionsDto.Default with { BypassList = "<local>" } }), default) == ProxyProblemCodes.ConfigInvalid
+                { SystemProxy = ProxySystemProxyOptionsDto.Default with { BypassList = "<local>" } }), static () => Task.FromResult(true), default) == ProxyProblemCodes.ConfigInvalid
                 && (await fixture.Publication.ReadAsync(default)).DirectReload is null && fixture.Host.TrackedId is null,
                 "Invalid Linux proxy policy must fail before the original checkpoint or native mutation.");
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(candidate), default) == ProxyProblemCodes.RecoveryRequired,
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(candidate), static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired,
                 "The original host acknowledgement was intentionally lost.");
             var pending = (await fixture.Publication.ReadAsync(default)).DirectReload!;
             TestAssert.Assert(pending.TrackedHostPolicy && fixture.Host.TrackedId == pending.OperationId && fixture.Host.Calls.Count == 0,
@@ -177,7 +208,7 @@ internal static class SystemProxyChecks
         {
             fixture.Host.Supported = true;
             var current = await fixture.Reader.GetAsync(default);
-            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true }), default) == ProxyProblemCodes.RecoveryRequired
+            TestAssert.Assert(await fixture.Service.UpdateAsync(Request(current with { SystemProxyEnabled = true }), static () => Task.FromResult(true), default) == ProxyProblemCodes.RecoveryRequired
                 && await fixture.Reconciler.ReconcileSystemProxyAsync(true, default) is null,
                 "The original guard authority must continue when the receipt is unavailable.");
             var pending = (await fixture.Publication.ReadAsync(default)).DirectReload!;

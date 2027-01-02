@@ -97,7 +97,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
 
     // Direct callers hold Gate through checkpoint, dispatch, application commit and cleanup.
     internal async Task<MihomoDirectReload> BeginDirectReloadAsync(string? previous, string candidate, CancellationToken ct,
-        MihomoProfilePublication? profile = null, Guid? operationId = null)
+        MihomoProfilePublication? profile = null, Guid? operationId = null, Func<Task>? requireCurrent = null)
     {
         var state = await ReadAsync(ct);
         if (state.Published is not null || state.Pending is not null || state.DirectReload is not null)
@@ -107,7 +107,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             || state.SubscriptionRefreshCompletions?.ContainsKey(checkpoint.OperationId) == true
             || state.SubscriptionActivationCompletions?.ContainsKey(checkpoint.OperationId) == true)
             throw new RuntimePolicyException("runtime.idempotency_conflict");
-        await SaveAsync(state with { Revision = checked(state.Revision + 1), DirectReload = checkpoint }, ct);
+        await SaveAsync(state with { Revision = checked(state.Revision + 1), DirectReload = checkpoint }, ct, requireCurrent);
         return checkpoint;
     }
 
@@ -374,8 +374,8 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
 
     public Task<MihomoPublicationState> BeginConfigurationAsync(Guid operationId, long expectedRevision,
         MihomoPublishedRuntime candidate, RuntimeConfigurationPlan plan, CancellationToken ct, MihomoSettingsPublication? settings = null,
-        MihomoProfilePublication? profile = null, MihomoTunNetworkIntent? tunIntent = null) =>
-        BeginCoreAsync(operationId, expectedRevision, candidate, plan, null, null, ct, settings, profile, tunIntent);
+        MihomoProfilePublication? profile = null, MihomoTunNetworkIntent? tunIntent = null, Func<Task>? requireCurrent = null) =>
+        BeginCoreAsync(operationId, expectedRevision, candidate, plan, null, null, ct, settings, profile, tunIntent, requireCurrent);
 
     public Task<MihomoPublicationState> BeginInstallationAsync(Guid operationId, long expectedRevision,
         MihomoPublishedRuntime candidate, RuntimeChangePlan plan, CancellationToken ct) =>
@@ -393,7 +393,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
     private async Task<MihomoPublicationState> BeginCoreAsync(Guid operationId, long expectedRevision,
         MihomoPublishedRuntime candidate, RuntimeConfigurationPlan? plan, RuntimeChangePlan? installationPlan,
         RuntimeChangePlan? removalPlan, CancellationToken ct, MihomoSettingsPublication? settings = null,
-        MihomoProfilePublication? profile = null, MihomoTunNetworkIntent? tunIntent = null)
+        MihomoProfilePublication? profile = null, MihomoTunNetworkIntent? tunIntent = null, Func<Task>? requireCurrent = null)
     {
         if (operationId == Guid.Empty) throw new RuntimePolicyException("runtime.operation_id_invalid");
         MihomoRuntimeMaterial.Validate(candidate);
@@ -419,7 +419,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
         if (current.SubscriptionActivationCompletions?.ContainsKey(operationId) == true)
             throw new RuntimePolicyException("runtime.idempotency_conflict");
         var next = current with { Revision = checked(current.Revision + 1), Pending = new MihomoPendingPublication(operationId, candidate, identity, plan, installationPlan, removalPlan, settings, profile, tunIntent) };
-        await SaveAsync(next, ct);
+        await SaveAsync(next, ct, requireCurrent);
         return next;
     }
 
@@ -488,7 +488,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
         return next;
     }
 
-    private async Task SaveAsync(MihomoPublicationState state, CancellationToken ct)
+    private async Task SaveAsync(MihomoPublicationState state, CancellationToken ct, Func<Task>? requireCurrent = null)
     {
         Validate(state);
         var directory = Path.GetDirectoryName(StatePath)!;
@@ -503,13 +503,16 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
         {
             var bytes = _protector.Protect(plain);
             if (bytes.Length > MaximumBytes) throw new RuntimePolicyException("runtime.publication_state_invalid");
-            await TrySaveScheduleAsync(SHA256.HashData(bytes), state.Pending?.OperationId ?? state.DirectReload?.OperationId, ct);
-            await SaveAtomicAsync(StatePath, bytes, ct);
+            if (requireCurrent != null) await requireCurrent();
+            await SaveAtomicAsync(StatePath, bytes, ct, requireCurrent: requireCurrent);
+            // The schedule is a rebuildable index. Only advertise committed work.
+            await TrySaveScheduleAsync(SHA256.HashData(bytes), state.Pending?.OperationId ?? state.DirectReload?.OperationId,
+                CancellationToken.None);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    private static async Task SaveAtomicAsync(string path, byte[] bytes, CancellationToken ct, UnixFileMode? mode = null)
+    private static async Task SaveAtomicAsync(string path, byte[] bytes, CancellationToken ct, UnixFileMode? mode = null, Func<Task>? requireCurrent = null)
     {
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".publication";
         try
@@ -518,6 +521,7 @@ public sealed class MihomoPublicationStore(IProxyPlatformPaths paths, IDataProte
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             await using (var output = new FileStream(temporary, options)) { await output.WriteAsync(bytes, ct); output.Flush(true); }
             if (!OperatingSystem.IsWindows() && mode is { } preservedMode) File.SetUnixFileMode(temporary, preservedMode);
+            if (requireCurrent != null) await requireCurrent();
             ct.ThrowIfCancellationRequested();
             RuntimeSourceStore.RequireNoLinks(path);
             File.Move(temporary, path, true);

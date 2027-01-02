@@ -1,0 +1,108 @@
+2027-01-02 +08:00 | PowerShell
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1073-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1073-build.log -Tail 6;if($c){exit $c};foreach($case in 'subscription-recovery-only','business-transfer-only','proxy-subscription-boundary-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1073-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1073-$case.log" -Tail 8;if($c){exit $c}};foreach ($case in 'subscription-recovery-only','business-transfer-only','proxy-subscription-boundary-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1073-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1073-linux-$case.log" -Tail 4;if($c){exit $c}}
+$env:ANDROID_USER_HOME='D:\environments\Android\.android';$devices=adb devices;$c=$LASTEXITCODE;if($c){exit $c};$devices|Select-Object -Skip 1|Where-Object {$_ -match '\s+device$'}|Measure-Object|Select-Object Count;Get-Service |Where-Object {$_.Name -like 'RelaxKonOS*'}|Select-Object Name,Status | Format-List
+ADB connected 0. RelaxKonOSPersonalHelper (SID omitted) Running.
+Test-Path .codex-scratch/remote-acceptance/connections.local.md -> False
+First Linux transfer attempt: /test/RelaxKonOS.Server missing. Final rerun uses the dotnet host for child Server processes.
+SHA256
+dc52654c27c03295508e94af86b3a6d328af05de52c021c37012285a4f68b668  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+1f865803f2a225b9aed4d0837f1935442b5f46d98e63e6d68a6df8c4578a59a1  RelaxKonOS.Server/Endpoints/ProxySubscriptionRemovalEndpoints.cs
+9aba47e0d606c0b07221bfd2b29f8599822b814ec04a645e337f028898bd046d  Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs
+4bbcc910903b6fe54ee82fc40b563c90a6154f1439a23baac1fabacc917c40bd  Tests/Server/RelaxKonOS.Server.Tests/BusinessTransferChecks.cs
+b129710737a353eef331ab818b7065db6f6ca8fbccc9d5ec4889e54e03c232a0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+c74ef1c21caa93d960995c175aee68782361369129e3e4688b54a39331c7df72  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5beb887152a3c3471aeb049a412796fedd51731a9cf3010b82275a4e022f22a6  artifacts/1073-build.log
+5fad23aecc00ae1d11d0b1a67ecb8ab10d555cffa1389adbf9bad49c681d41e5  artifacts/1073-business-transfer-only.log
+e7530659ca6b1cf5e54c73c31b7098ca3d234712bac36e722822f13382d82eb5  artifacts/1073-linux-business-transfer-only.log
+00f96ef7d25e3d01b1de027bf902b5a3f3d0188d465001d7b10f16d0edaa2265  artifacts/1073-linux-proxy-subscription-boundary-only.log
+71e450006675a780c8763d4bdf91cbb9fa61e17ead77a4fde910c71256146ff0  artifacts/1073-linux-subscription-recovery-only.log
+571e04dcc566f02042dd3a66954bb1ccd2c5df3dc3514782e8e9d50886473942  artifacts/1073-proxy-subscription-boundary-only.log
+98885947db59d3a88ef8b5167e21f5e0894f657efc4e6f909e12d122b5bfac5f  artifacts/1073-subscription-recovery-only.log
+
+1073-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:06.78
+
+1073-business-transfer-only.log
+PASS recovery key handle, hard link, directory replacement, permissions, length and duplicate subject.
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1073-linux-business-transfer-only.log
+PASS recovery key handle, hard link, directory replacement, permissions, length and duplicate subject.
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1073-linux-proxy-subscription-boundary-only.log
+PASS SUBSCRIPTION BOUNDARY 43: A quarantined recovery owner leaves the original ledger unchanged after storage becomes writable
+PASS SUBSCRIPTION BOUNDARY 44: A fresh recovery owner reports interruption without replaying or inferring publication success
+Subscription background boundary checks passed: 44
+
+1073-linux-subscription-recovery-only.log
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1073-proxy-subscription-boundary-only.log
+PASS SUBSCRIPTION BOUNDARY 43: A quarantined recovery owner leaves the original ledger unchanged after storage becomes writable
+PASS SUBSCRIPTION BOUNDARY 44: A fresh recovery owner reports interruption without replaying or inferring publication success
+Subscription background boundary checks passed: 44
+
+1073-subscription-recovery-only.log
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
