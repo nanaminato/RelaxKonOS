@@ -37,7 +37,9 @@ internal static class SmbReadChecks
             {
                 ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = path
             }).Build();
-            WindowsSmbOwnershipLedger Open() => new(config, new TestHostEnvironment(temporary.FullName));
+            var creationKeys = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+            WindowsSmbOwnershipLedger Open() => new(config, new TestHostEnvironment(temporary.FullName), creationKeys);
+            await ShareReadSessionChecks.CheckNativeCallerAsync(transport, Open(), deadline.Token);
             var provider = new WindowsSmbFileServiceProvider(adapter, Open());
             var before = await provider.ObserveSharesAsync(deadline.Token);
             TestAssert.Assert(before.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status ==
@@ -85,6 +87,29 @@ internal static class SmbReadChecks
             insert.Parameters.AddWithValue("$id", creation.ToString("N"));
             await insert.ExecuteNonQueryAsync(deadline.Token);
             await VerifyCorruptReceiptAsync();
+            insert.CommandText = "UPDATE smb_windows_ownership_ledger SET creation_snapshot=snapshot_hash WHERE share_id='fixture'";
+            TestAssert.Assert(await insert.ExecuteNonQueryAsync(deadline.Token) == 1, "Missing synthetic ownership.");
+            var missing = await provider.ObserveSharesAsync(deadline.Token);
+            TestAssert.Assert(missing.Summary.Outcome == ObservationOutcome.Partial &&
+                missing.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status == ObservationSourceStatus.Failed &&
+                missing.Items.All(i => i.Ownership == ShareOwnershipEvidence.Unknown && !i.Resource.Value.Managed),
+                "A syntactically valid row without its protected creation was accepted.");
+            insert.CommandText = "DELETE FROM smb_windows_ownership_ledger WHERE share_id='fixture'";
+            var hash = new string('B', 64);
+            TestAssert.Assert(await insert.ExecuteNonQueryAsync(deadline.Token) == 1 &&
+                await Open().TryReserveCreationAsync("fixture", hash, creation, deadline.Token) &&
+                await Open().TryCompleteAsync(new("fixture", "fixture", hash, "", true, creation, null, creation),
+                    hash, deadline.Token), "Cannot prepare an authenticated isolated ledger.");
+            TestAssert.Assert((await provider.ObserveSharesAsync(deadline.Token)).Summary.Sources
+                .Single(s => s.SourceId == "windows.ownership").Status == ObservationSourceStatus.Failed,
+                "A protected state without a creation journal authorized ownership.");
+            await ShareJournalChecks.RecordCreationAsync(new(config, new TestHostEnvironment(temporary.FullName), creationKeys),
+                creation, "fixture", new string('B', 64), new string('B', 64));
+            var authenticated = await provider.ObserveSharesAsync(deadline.Token);
+            TestAssert.Assert(authenticated.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status ==
+                ObservationSourceStatus.Succeeded && (await Open().ListAsync(deadline.Token)).Count == 1,
+                "The isolated protected creation receipt was not recognized.");
+            Console.WriteLine("PASS native Windows inventory preserved while private ledger rejected missing proof and accepted bound operation.");
             insert.CommandText = """
                 UPDATE smb_windows_ownership_ledger SET share_id='fixture.', share_name='fixture.',
                     normalized_name='FIXTURE.', creation_snapshot=snapshot_hash WHERE share_id='fixture'

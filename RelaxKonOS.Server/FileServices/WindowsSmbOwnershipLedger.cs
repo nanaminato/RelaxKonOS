@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using RelaxKonOS.Protocol.FileServices;
 using Microsoft.Data.Sqlite;
+using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.FileServices;
@@ -31,17 +32,57 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
     private readonly StorageOptions _settings;
     private readonly string _root;
 
-    public WindowsSmbOwnershipLedger(IConfiguration configuration, IHostEnvironment environment)
+    private readonly ShareOperationJournal _journal;
+    private readonly IDataProtector _state;
+
+    private static byte[] StateDigest(WindowsSmbOwnershipRecord record) =>
+        SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            record.Id, record.Name, record.PathHash, record.SnapshotHash, record.ReconciliationRequired,
+            record.CreationOperation, record.CreationSnapshot, record.PendingOperation
+        }));
+
+    public WindowsSmbOwnershipLedger(IConfiguration configuration, IHostEnvironment environment, IDataProtectionProvider keys)
     {
+        _journal = new(configuration, environment, keys);
+        _state = keys.CreateProtector("RelaxKonOS.Smb.Ownership.v1");
         _settings = configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
         _root = environment.ContentRootPath;
     }
 
     private const string Select = """
         SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required,
-               creation_operation, creation_snapshot, pending_operation, normalized_name
+               creation_operation, creation_snapshot, pending_operation, normalized_name, protected_state
         FROM smb_windows_ownership_ledger
         """;
+
+    // Read both rows from one SQLite snapshot. A name reservation still awaits
+    // native creation and cannot be presented as a recorded share.
+    private const string WithReceipt = """
+        SELECT ownership.*, receipt.target_hash, receipt.pending, receipt.generation,
+               receipt.protected_record, receipt.owner_hash
+        FROM (
+        """ + Select + """
+        ) AS ownership LEFT JOIN smb_share_operations AS receipt
+          ON receipt.operation_id = ownership.creation_operation
+        """;
+
+    private WindowsSmbOwnershipRecord ReadAuthenticated(SqliteDataReader row)
+    {
+        var record = Read(row);
+        try
+        {
+            if (row[9] is not byte[] proof ||
+                !CryptographicOperations.FixedTimeEquals(_state.Unprotect(proof), StateDigest(record)))
+                throw new InvalidDataException("SMB ownership state mismatch.");
+        }
+        catch (CryptographicException error)
+        {
+            throw new InvalidDataException("SMB ownership state unavailable.", error);
+        }
+        if (record.HasCreationReceipt) _journal.RequireCreation(row, record, 10);
+        return record;
+    }
 
     private static WindowsSmbOwnershipRecord Read(SqliteDataReader row)
     {
@@ -85,22 +126,22 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
     {
         await using var connection = await OpenAsync(ct);
         await using var command = connection.CreateCommand();
-        command.CommandText = Select + " WHERE share_id=$id";
+        command.CommandText = WithReceipt + " WHERE share_id=$id";
         command.Parameters.AddWithValue("$id", id);
         await using var row = await command.ExecuteReaderAsync(ct);
-        return await row.ReadAsync(ct) ? Read(row) : null;
+        return await row.ReadAsync(ct) ? ReadAuthenticated(row) : null;
     }
 
     public async Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct)
     {
         await using var connection = await OpenAsync(ct);
         await using var command = connection.CreateCommand();
-        command.CommandText = Select;
+        command.CommandText = WithReceipt;
         await using var rows = await command.ExecuteReaderAsync(ct);
         var result = new Dictionary<string, WindowsSmbOwnershipRecord>(StringComparer.Ordinal);
         while (await rows.ReadAsync(ct))
         {
-            var record = Read(rows);
+            var record = ReadAuthenticated(rows);
             result.Add(record.Id, record);
         }
         return result;
@@ -113,10 +154,12 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO smb_windows_ownership_ledger(share_id, share_name, path_hash, snapshot_hash,
-                reconciliation_required, updated_at, normalized_name, creation_operation, pending_operation)
-            VALUES ($name, $name, $path, '', 1, CURRENT_TIMESTAMP, $normalized, $operation, $operation)
+                reconciliation_required, updated_at, normalized_name, creation_operation, pending_operation, protected_state)
+            VALUES ($name, $name, $path, '', 1, CURRENT_TIMESTAMP, $normalized, $operation, $operation, $state)
             ON CONFLICT DO NOTHING;
             """;
+        command.Parameters.AddWithValue("$state", _state.Protect(StateDigest(
+            new(name, name, pathHash, "", true, operation, null, operation))));
         command.Parameters.AddWithValue("$name", name);
         command.Parameters.AddWithValue("$normalized", name.ToUpperInvariant());
         command.Parameters.AddWithValue("$path", pathHash);
@@ -132,15 +175,22 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
             operation == Guid.Empty || operation == expected.CreationOperation) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        command.Transaction = transaction;
+        if (!await MatchesAsync(transaction, expected, ct)) return false;
         command.CommandText = """
             UPDATE smb_windows_ownership_ledger SET reconciliation_required=1, pending_operation=$operation,
-                updated_at=CURRENT_TIMESTAMP
+                protected_state=$state, updated_at=CURRENT_TIMESTAMP
             WHERE share_id=$id AND share_name=$name AND normalized_name=$normalized
                 AND path_hash=$path AND snapshot_hash=$snapshot
                 AND creation_operation=$creation AND creation_snapshot=$original
                 AND pending_operation IS NULL AND reconciliation_required=0;
             """;
         command.Parameters.AddWithValue("$operation", operation.ToString("N"));
+        command.Parameters.AddWithValue("$state", _state.Protect(StateDigest(expected with
+        {
+            ReconciliationRequired = true, PendingOperation = operation
+        })));
         command.Parameters.AddWithValue("$id", expected.Id);
         command.Parameters.AddWithValue("$name", expected.Name);
         command.Parameters.AddWithValue("$normalized", expected.Name.ToUpperInvariant());
@@ -148,7 +198,10 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         command.Parameters.AddWithValue("$snapshot", expected.SnapshotHash);
         command.Parameters.AddWithValue("$creation", expected.CreationOperation!.Value.ToString("N"));
         command.Parameters.AddWithValue("$original", expected.CreationSnapshot!);
-        return await command.ExecuteNonQueryAsync(ct) == 1;
+        if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
+        ct.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return true;
     }
 
     public Task<bool> TryReleaseUnsentAsync(WindowsSmbOwnershipRecord reservation, CancellationToken ct) =>
@@ -169,6 +222,9 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
                 : !reservation.HasCreationReceipt || !Digest(reservation.SnapshotHash)) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        command.Transaction = transaction;
+        if (!await MatchesAsync(transaction, reservation, ct)) return false;
         // Never delete a creation receipt. Only an empty, unsent name reservation
         // can disappear. A cancelled edit preserves both original hashes.
         const string match = """
@@ -183,7 +239,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
             : """
               UPDATE smb_windows_ownership_ledger SET snapshot_hash=$snapshot,
                   creation_snapshot=COALESCE(creation_snapshot, $snapshot), pending_operation=NULL,
-                  reconciliation_required=0, updated_at=CURRENT_TIMESTAMP
+                  reconciliation_required=0, protected_state=$state, updated_at=CURRENT_TIMESTAMP
               """) + match;
         command.Parameters.AddWithValue("$operation", operation.ToString("N"));
         command.Parameters.AddWithValue("$name", reservation.Name);
@@ -193,8 +249,31 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         command.Parameters.AddWithValue("$creation", creation.ToString("N"));
         command.Parameters.AddWithValue("$original", (object?)reservation.CreationSnapshot ?? DBNull.Value);
         if (fingerprint != null || creation != operation)
-            command.Parameters.AddWithValue("$snapshot", fingerprint ?? reservation.SnapshotHash);
-        return await command.ExecuteNonQueryAsync(ct) == 1;
+        {
+            var settled = reservation with
+            {
+                SnapshotHash = fingerprint ?? reservation.SnapshotHash,
+                CreationSnapshot = reservation.CreationSnapshot ?? fingerprint,
+                ReconciliationRequired = false, PendingOperation = null
+            };
+            command.Parameters.AddWithValue("$snapshot", settled.SnapshotHash);
+            command.Parameters.AddWithValue("$state", _state.Protect(StateDigest(settled)));
+        }
+        if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
+        ct.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return true;
+    }
+
+    private async Task<bool> MatchesAsync(SqliteTransaction transaction, WindowsSmbOwnershipRecord expected, CancellationToken ct)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = WithReceipt + " WHERE share_id=$id";
+        command.Parameters.AddWithValue("$id", expected.Id);
+        await using var row = await command.ExecuteReaderAsync(ct);
+        try { return await row.ReadAsync(ct) && ReadAuthenticated(row) == expected; }
+        catch (InvalidDataException) { return false; }
     }
 
     public static string PathHash(string path) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(path))));

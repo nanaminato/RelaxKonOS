@@ -14,23 +14,26 @@ namespace RelaxKonOS.Server.FileServices;
 internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, SessionValidityService validity,
     IAuthorizationService authorization, IFileServiceManager manager, ShareReferences references, IShareDirectoryReader directories)
 {
-    internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal user, CancellationToken ct)
+    // Scope equality alone cannot detect replacement with a principal for the same login.
+    private static readonly object RequestActor = new();
+
+    internal Task<ObservationScope?> CaptureManagementAsync(HttpContext context, CancellationToken ct) =>
+        CaptureAsync(context, ct, manage: true);
+
+    internal async Task<ObservationScope?> CaptureAsync(HttpContext context, CancellationToken ct, bool manage = false)
     {
+        var user = context.User;
+        if (context.Items.TryGetValue(RequestActor, out var original) && !ReferenceEquals(user, original))
+            return null;
+        if (manage && (!(await authorization.AuthorizeAsync(user, context, "FileServicesRead")).Succeeded ||
+            !(await authorization.AuthorizeAsync(user, context, "FileServicesManage")).Succeeded))
+            return null;
         var scope = await scopes.CreateAsync(user, ObservationPolicy.Smb, ct);
         if (scope?.SessionId is not { } session || !long.TryParse(user.FindFirstValue("security_version"), out var version)
             || !validity.IsActiveSession(scope.SubjectId, session, scope.WorkspaceId, scope.DeviceId,
-                user.FindFirstValue("amr") ?? "", version)) return null;
+                user.FindFirstValue("amr") ?? "", version) || !ReferenceEquals(user, context.User)) return null;
+        context.Items[RequestActor] = user;
         return scope;
-    }
-
-    internal async Task<ObservationScope?> CaptureManagementAsync(HttpContext context, CancellationToken ct)
-    {
-        var actor = context.User;
-        if (!(await authorization.AuthorizeAsync(actor, context, "FileServicesRead")).Succeeded ||
-            !(await authorization.AuthorizeAsync(actor, context, "FileServicesManage")).Succeeded)
-            return null;
-        var scope = await CaptureAsync(actor, ct);
-        return ReferenceEquals(actor, context.User) ? scope : null;
     }
 
     internal async Task<IResult> PendingAsync(HttpContext context, ShareOperationJournal journal,
@@ -82,18 +85,18 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
     internal async Task<IResult> ReadAsync(HttpContext context, string? shareRef, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var scope = await CaptureAsync(context.User, ct);
+        var scope = await CaptureAsync(context, ct);
         if (scope == null) return Results.Forbid();
         if (shareRef != null && !references.Valid(scope, shareRef)) return Results.NotFound();
 
         var live = await manager.ObserveSharesAsync(ct);
         ct.ThrowIfCancellationRequested();
-        if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
+        if (scope != await CaptureAsync(context, ct)) return Results.Forbid();
         if (shareRef == null)
         {
             var actor = context.User;
             var canManage = (await authorization.AuthorizeAsync(actor, context, "FileServicesManage")).Succeeded;
-            if (scope != await CaptureAsync(actor, ct) || !ReferenceEquals(actor, context.User)) return Results.Forbid();
+            if (scope != await CaptureAsync(context, ct)) return Results.Forbid();
             return Results.Ok(references.Bind(scope, FileServiceEndpoints.RestrictShareActions(live, canManage)));
         }
 
@@ -102,15 +105,15 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
         var item = references.Resolve(scope, shareRef, live);
         if (item == null) return Results.Conflict();
         var directory = await directories.ReadAsync(context.User, scope, item.Resource.Value.Path, ct);
-        if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
+        if (scope != await CaptureAsync(context, ct)) return Results.Forbid();
         if (directory != null)
         {
             var fresh = await manager.ObserveSharesAsync(ct);
-            if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
+            if (scope != await CaptureAsync(context, ct)) return Results.Forbid();
             item = references.Resolve(scope, shareRef, fresh);
             if (item == null) return Results.Conflict();
             var verified = await directories.ReadAsync(context.User, scope, item.Resource.Value.Path, ct);
-            if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
+            if (scope != await CaptureAsync(context, ct)) return Results.Forbid();
             if (verified != directory) return Results.Conflict();
             live = fresh;
         }

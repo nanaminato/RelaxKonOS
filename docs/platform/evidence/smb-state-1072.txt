@@ -1,0 +1,151 @@
+2027-01-02 +08:00 | Windows native reads, simulated uninstall roots, Linux container
+PowerShell
+dotnet build RelaxKonOS.PrivilegedHelper --no-restore -v quiet *> artifacts/1072-helper.log;if($LASTEXITCODE){Get-Content artifacts/1072-helper.log -Tail 4;exit $LASTEXITCODE};dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1072-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1072-build.log | Select-Object -First 6; Get-Content artifacts/1072-build.log -Tail 4;if($c){exit $c};foreach ($case in 'smb-samples-only','file-services-only','managed-component-cleanup-only'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1072-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1072-$case.log" -Tail 5; if($c){exit $c}};dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --smb-windows-inventory RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe *> artifacts/1072-windows.log;$c=$LASTEXITCODE;Get-Content artifacts/1072-windows.log -Tail 9;if($c){exit $c};dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --host-storage-only *> artifacts/1072-host-storage-only.log;$c=$LASTEXITCODE;Get-Content artifacts/1072-host-storage-only.log -Tail 4;exit $c
+foreach ($case in 'file-services-only','host-storage-only','managed-component-cleanup-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1072-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1072-linux-$case.log" -Tail 4;if($c){exit $c}}
+python -IBu Tests/Deployment/uninstall_sqlite_revision_checks.py RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe *> artifacts/1072-uninstall.log;$c=$LASTEXITCODE;Get-Content artifacts/1072-uninstall.log -Tail 8;exit $c
+
+SHA256
+9e5986b3012ac38329e71b2f68c084f13d01eb09952ccd128280a12f9ce20020  RelaxKonOS.Server/FileServices/WindowsSmbOwnershipLedger.cs
+3804aba122b179f0a9dcb1f7f92feb78b1c53f3ae0fc0666e044d19bf416c92b  RelaxKonOS.Server/Storage/Sqlite/HostGlobalMigrationRunner.cs
+77271b292843fbeddd991f39791fa93f79172f81502d449297dce737a67dd98f  RelaxKonOS.Server/FileServices/ShareOperationJournal.cs
+839fde2005ef92bf2ae7415a5bfe1a35e1e24daf2b9bc3c5a007ad1a920bd83c  Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs
+0b50dde974c06f48805105d06e2da394fc951d7e28045a54ec6e3100ae0cedd1  Tests/Server/RelaxKonOS.Server.Tests/ShareJournalChecks.cs
+cb7b082c613bcb919c99c3a3cc86f734fe3c6bf188a4eaaac6928387def9f5ac  Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs
+5a950cf937b2c924b452ee4e2fde70b405a9dc5c702a2961546d1d70bcaff5f6  Tests/Deployment/uninstall_sqlite_revision_checks.py
+a9faac3cd6b7174d41f5cce2b1dbb440c2b2173e35aaf6e0b3b7bc5dd7c86ddb  Tests/Server/RelaxKonOS.Server.Tests/ManagedComponentCleanupChecks.cs
+33c359d156abc01aca362a49df2713f6a9e474c5b2c97fdcc749837db98a1a67  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+c3f1f571498ce1f9c906e7b1adcbb9b1a1ad74a38935a02365cadcc6fbbb8a29  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe
+f59bd3f90b32be749fcd738bfd605374455cbe58c0889a421a479736c007ec3c  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.dll
+43f8b62d88d2edc50d13dd1380cd24a6dab3ba254c382f093dbdafde04861155  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+49b5e79c6a32541dce602be334b83bd9edeae84c10cd96e811546c29be3d4169  artifacts/1072-build.log
+666c55d4510f47abfe6b711cad606736b3a0bb7ebbc3fc6e156103201a16df5f  artifacts/1072-file-services-only.log
+6c58aa7f41b5af7813d31b42d647129410a7ea728636412ab7ce6cdd7e0202f8  artifacts/1072-helper.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1072-host-storage-only.log
+abb7af0c5576a008ad13fa96ddc1d103d2bb622ca590061f3772721ebcfb3b48  artifacts/1072-linux-file-services-only.log
+c5ccd52e15fb2d48dae304881072311304428bed46c6137da19090a70e32a688  artifacts/1072-linux-host-storage-only.log
+25144c5a569dbf81d6864a24a0d7da20e7e8e1c9a91b80ea7ed679dd0a81a4ed  artifacts/1072-linux-managed-component-cleanup-only.log
+25144c5a569dbf81d6864a24a0d7da20e7e8e1c9a91b80ea7ed679dd0a81a4ed  artifacts/1072-managed-component-cleanup-only.log
+dd9ccb816d60c03c634b9845fce64b76248b2ffc9c44639f88e5ab88efb79317  artifacts/1072-smb-samples-only.log
+f2a461b7b90e3496c688931581e0728dcdc977a482b6f67f94e03940beb2193f  artifacts/1072-uninstall.log
+1c40abedba8068956bbc44ef4e6882669e6bc063d96c7c584c06cdfa3e558055  artifacts/1072-windows.log
+
+1072-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:06.83
+
+1072-file-services-only.log
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+
+1072-helper.log
+    0 个警告
+    0 个错误
+
+已用时间 00:00:04.23
+
+1072-host-storage-only.log
+PASS host schema 47 Docker, firewall and SMB journal checks, future schema refusal and pre-Git migration
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB protected current snapshot and pending operation rejected matching forged inputs after reopen.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB settlement rechecked creation proof on completion and unsent release.
+PASS SMB creation proof survived reopen. Missing receipt, foreign keys and substituted creation fingerprint blocked reads and reservation.
+PASS SMB 46 to 47 preserved unsealed ownership without granting management or empty-ledger cleanup.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1072-linux-file-services-only.log
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+
+1072-linux-host-storage-only.log
+PASS host schema 47 Docker, firewall and SMB journal checks, future schema refusal and pre-Git migration
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB protected current snapshot and pending operation rejected matching forged inputs after reopen.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB settlement rechecked creation proof on completion and unsent release.
+PASS SMB creation proof survived reopen. Missing receipt, foreign keys and substituted creation fingerprint blocked reads and reservation.
+PASS SMB 46 to 47 preserved unsealed ownership without granting management or empty-ledger cleanup.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1072-linux-managed-component-cleanup-only.log
+PASS Windows and Linux SMB maintenance probe, WAL, pending work, foreign receipts and malformed ledgers.
+Managed component cleanup failure/receipt checks passed.
+
+1072-managed-component-cleanup-only.log
+PASS Windows and Linux SMB maintenance probe, WAL, pending work, foreign receipts and malformed ledgers.
+Managed component cleanup failure/receipt checks passed.
+
+1072-smb-samples-only.log
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+
+1072-uninstall.log
+PASS user stable approval
+PASS user wal before programs denied
+PASS user smb-corrupt before programs denied
+PASS user smb-receipt before programs denied
+PASS user subscription-claim before programs denied
+PASS user main before programs denied
+PASS user journal before programs denied
+PASS user tailscale-operations before programs denied
+PASS user tailscale-login before programs denied
+PASS user compose-root before programs denied
+PASS user nginx-root before programs denied
+PASS user git-root before programs denied
+PASS user git-ledger before programs denied
+PASS user wal before data denied
+PASS user smb-corrupt before data denied
+PASS user smb-receipt before data denied
+PASS user subscription-claim before data denied
+PASS user main before data denied
+PASS user journal before data denied
+PASS user tailscale-operations before data denied
+PASS user tailscale-login before data denied
+PASS user compose-root before data denied
+PASS user nginx-root before data denied
+PASS user git-root before data denied
+PASS user git-ledger before data denied
+PASS system stable approval
+PASS system wal before programs denied
+PASS system smb-corrupt before programs denied
+PASS system smb-receipt before programs denied
+PASS system subscription-claim before programs denied
+PASS system main before programs denied
+PASS system journal before programs denied
+PASS system tailscale-operations before programs denied
+PASS system tailscale-login before programs denied
+PASS system compose-root before programs denied
+PASS system nginx-root before programs denied
+PASS system git-root before programs denied
+PASS system git-ledger before programs denied
+PASS system wal before data denied
+PASS system smb-corrupt before data denied
+PASS system smb-receipt before data denied
+PASS system subscription-claim before data denied
+PASS system main before data denied
+PASS system journal before data denied
+PASS system tailscale-operations before data denied
+PASS system tailscale-login before data denied
+PASS system compose-root before data denied
+PASS system nginx-root before data denied
+PASS system git-root before data denied
+PASS system git-ledger before data denied
+
+1072-windows.log
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native parent and private SQLite reservation: complete=True, changed operation and path refused, exact release restored previous coverage.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS native Windows inventory preserved while private ledger rejected missing proof and accepted bound operation.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS Windows SMB invalid names rejected at reservation, observation, change, release, completion and purge preflight.

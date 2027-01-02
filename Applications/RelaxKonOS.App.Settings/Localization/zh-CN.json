@@ -422,6 +422,7 @@
         "settings.apps.clear_data.permissions": "权限审批决定",
         "settings.apps.clear_data.permissions_hint": "删除此设备上的允许和拒绝决定；下次打开应用时会重新审批。",
         "settings.apps.clear_data.server": "服务端应用数据",
+        "settings.apps.clear_data.server_unavailable": "请在已登录的 RelaxKonOS 工作区取得控制权后再清除服务器设置。",
         "settings.apps.clear_data.server_hint": "删除此 RelaxKonOS 账户中该应用的全部私有设置。",
         "settings.apps.clear_data.action": "清除数据",
         "settings.apps.clear_data.complete_local": "已清除本地应用数据。",

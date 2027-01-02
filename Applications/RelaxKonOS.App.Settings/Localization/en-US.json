@@ -422,6 +422,7 @@
         "settings.apps.clear_data.permissions": "Permission decisions",
         "settings.apps.clear_data.permissions_hint": "Remove this device's allowed and denied decisions; the app will ask again when opened.",
         "settings.apps.clear_data.server": "Server application data",
+        "settings.apps.clear_data.server_unavailable": "To clear server settings, sign in to a RelaxKonOS workspace and take control.",
         "settings.apps.clear_data.server_hint": "Remove all private settings for this application in your current RelaxKonOS account.",
         "settings.apps.clear_data.action": "Clear data",
         "settings.apps.clear_data.complete_local": "Local application data was cleared.",

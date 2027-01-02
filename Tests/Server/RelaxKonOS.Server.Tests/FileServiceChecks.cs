@@ -213,7 +213,7 @@ public static partial class FileServiceChecks
                 {
                     ["Storage:Provider"] = storage, ["Storage:DatabasePath"] = missingDb
                 }).Build();
-                var durable = new WindowsSmbOwnershipLedger(ledgerConfig, new TestHostEnvironment(shareDirectory.FullName));
+                var durable = new WindowsSmbOwnershipLedger(ledgerConfig, new TestHostEnvironment(shareDirectory.FullName), new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
                 var observer = new WindowsSmbFileServiceProvider(sharePlatform, durable);
                 var nativeOnly = await observer.ObserveSharesAsync(default);
                 Check(nativeOnly.Summary.Outcome == ObservationOutcome.Partial &&

@@ -28,8 +28,16 @@ public sealed class MihomoSettingsService(
     private static readonly HashSet<string> LogLevels = new(StringComparer.OrdinalIgnoreCase) { "silent", "error", "warning", "info", "debug" };
     private SemaphoreSlim Gate => publication.Gate;
 
-    public async Task<string?> UpdateAsync(UpdateProxySettingsRequest request, CancellationToken cancellationToken)
+    public async Task<string?> UpdateAsync(UpdateProxySettingsRequest request, Func<Task<bool>> canPublish, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(canPublish);
+        async Task RequireCurrent()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await canPublish()) throw new AccessEnded();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         if (request.MixedPort is < 1 or > 65535 || !LogLevels.Contains(request.LogLevel)) return ProxyProblemCodes.ConfigInvalid;
         if (request.SystemProxyEnabled)
         {
@@ -48,11 +56,12 @@ public sealed class MihomoSettingsService(
         MihomoDirectReload? checkpoint = null;
         try
         {
+            await RequireCurrent();
             var state = await publication.ReadAsync(cancellationToken);
             if (state.Pending is not null) return ProxyProblemCodes.RecoveryRequired;
             var previous = await ReadAsync(cancellationToken);
             if (state.Published is not null)
-                return await UpdateManagedUnderGateAsync(settings, previous, state, cancellationToken);
+                return await UpdateManagedUnderGateAsync(settings, previous, state, RequireCurrent, cancellationToken);
             if (await publication.UncoordinatedWriteProblemAsync(cancellationToken) is { } publicationProblem) return publicationProblem;
             var directory = paths.GetProtectedConfigurationDirectory();
             var active = Path.Combine(directory, "active.yaml");
@@ -61,7 +70,7 @@ public sealed class MihomoSettingsService(
                 // Subscription trust is host-level rather than a Mihomo YAML option. Let an
                 // operator change it before importing a subscription or installing the runtime.
                 if (!CanPersistWithoutRuntime(previous, settings)) return ProxyProblemCodes.RuntimeNotInstalled;
-                await WriteAsync(settings, cancellationToken);
+                await WriteAsync(settings, cancellationToken, RequireCurrent);
                 return null;
             }
             var original = await File.ReadAllTextAsync(active, cancellationToken);
@@ -98,7 +107,7 @@ public sealed class MihomoSettingsService(
                 cancellationToken.ThrowIfCancellationRequested();
                 try { execution = MihomoDirectPublicationCode.Acquire(DirectPublication); }
                 catch (InvalidDataException) { return ProxyProblemCodes.ConfigApplyFailed; }
-                checkpoint = await publication.BeginDirectReloadAsync(original, updated, cancellationToken);
+                checkpoint = await publication.BeginDirectReloadAsync(original, updated, cancellationToken, requireCurrent: RequireCurrent);
                 File.Move(temporary, active, overwrite: true);
                 // The published file must be resolved under this gate even when the caller leaves.
                 var completionToken = CancellationToken.None;
@@ -154,6 +163,7 @@ public sealed class MihomoSettingsService(
         }
         catch (Exception error) when (checkpoint is not null && error is (IOException or UnauthorizedAccessException or ArgumentException))
         { return ProxyProblemCodes.RecoveryRequired; }
+        catch (AccessEnded) { return ProxyProblemCodes.PermissionDenied; }
         catch (RuntimePolicyException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (InvalidDataException) { return ProxyProblemCodes.RecoveryRequired; }
         catch (IOException) { return ProxyProblemCodes.ConfigApplyFailed; }
@@ -163,7 +173,7 @@ public sealed class MihomoSettingsService(
     }
 
     private async Task<string?> UpdateManagedUnderGateAsync(ProxySettingsDto settings, ProxySettingsDto previous,
-        MihomoPublicationState state, CancellationToken ct)
+        MihomoPublicationState state, Func<Task> requireCurrent, CancellationToken ct)
     {
         if (managedPublication is null || managedRuntime is null) return ProxyProblemCodes.NotSupported;
         try
@@ -177,7 +187,7 @@ public sealed class MihomoSettingsService(
             var plan = new RuntimeConfigurationPlan(observed.Installation.InstallationId, observed.Installation.HostId,
                 "mihomo", observed.Installation.StateRevision, observed.ActiveRevisionId!.Value, state.Identity!,
                 MihomoPublicationStore.Identity(candidate.Yaml), operationId.ToString("N"));
-            var result = await managedPublication.PublishUnderGateAsync(operationId, state.Revision, plan, candidate, ct, intent);
+            var result = await managedPublication.PublishUnderGateAsync(operationId, state.Revision, plan, candidate, ct, intent, requireCurrent: requireCurrent);
             return result.Outcome == MihomoPublicationOutcome.Confirmed ? null
                 : result.Outcome == MihomoPublicationOutcome.RecoveryRequired ? ProxyProblemCodes.RecoveryRequired : ProxyProblemCodes.ConfigApplyFailed;
         }
@@ -188,13 +198,21 @@ public sealed class MihomoSettingsService(
     private Task<ProxySettingsDto> ReadAsync(CancellationToken cancellationToken) =>
         ProxySettingsReader.ReadAsync(paths, cancellationToken);
 
-    private async Task WriteAsync(ProxySettingsDto settings, CancellationToken cancellationToken)
+    private sealed class AccessEnded : Exception;
+
+    private async Task WriteAsync(ProxySettingsDto settings, CancellationToken cancellationToken, Func<Task>? requireCurrent = null)
     {
         var directory = paths.GetStateDirectory(); Directory.CreateDirectory(directory); SetPrivateDirectory(directory);
         var path = Path.Combine(directory, "mihomo-settings.json");
         var temporary = path + ".new";
-        await using (var output = File.Create(temporary)) await JsonSerializer.SerializeAsync(output, settings, cancellationToken: cancellationToken);
-        File.Move(temporary, path, overwrite: true);
+        try
+        {
+            await using (var output = File.Create(temporary))
+                await JsonSerializer.SerializeAsync(output, settings, cancellationToken: cancellationToken);
+            if (requireCurrent != null) await requireCurrent();
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally { File.Delete(temporary); }
     }
 
     private static bool CanPersistWithoutRuntime(ProxySettingsDto previous, ProxySettingsDto updated) =>

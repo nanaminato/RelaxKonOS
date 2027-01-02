@@ -47,6 +47,8 @@ internal sealed class SettingsAccess
         _http.RequestAborted.ThrowIfCancellationRequested();
     }
 
+    internal Guid UserId => _login.UserId;
+
     internal void RequireControl() => CheckAsync(WorkspaceEndpoints.ManagePolicy).GetAwaiter().GetResult();
 
     internal static RouteHandlerBuilder Protect(RouteHandlerBuilder route, string policy)

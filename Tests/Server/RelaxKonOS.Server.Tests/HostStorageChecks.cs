@@ -1040,6 +1040,24 @@ private static async Task VerifyPurgeSafetyAsync(string root)
             Run("DELETE FROM p4_task_claims; INSERT INTO p4_task_claims SELECT * FROM saved_claim; DROP TABLE saved_claim");
         }
         Console.WriteLine("PASS subscription purge refused invalid slot, executor, operation, task and completed fetch.");
+        Run("CREATE TEMP TABLE original_owner AS SELECT * FROM db_backup_executors");
+        foreach (var change in new[] { "DueAtUtcTicks=NULL", "DueAtUtcTicks=DueAtUtcTicks+10000000",
+            "DueAtUtcTicks=9223372036854775807", "OperationId='invalid'", "ExecutorId='invalid'" })
+        {
+            Run("PRAGMA foreign_keys=OFF; PRAGMA ignore_check_constraints=ON; UPDATE db_backup_executors SET " + change);
+            TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Invalid backup owner permitted purge: " + change);
+            Run("DELETE FROM db_backup_executors; INSERT INTO db_backup_executors SELECT * FROM original_owner");
+        }
+        Run("DELETE FROM db_backup_executors");
+        TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Missing backup executor permitted purge.");
+        Run("INSERT INTO db_backup_executors SELECT * FROM original_owner; DROP TABLE original_owner; PRAGMA ignore_check_constraints=OFF; PRAGMA foreign_keys=ON");
+        var earlier = Guid.NewGuid().ToString("D").ToUpperInvariant();
+        Run($"INSERT INTO db_backup_claims SELECT ScheduleId,InstanceId,DueAtUtc-1,'{earlier}','Failed',NULL FROM db_backup_claims");
+        TestAssert.Assert(PurgeSafety.InspectDatabase(root).Settled, "Earlier failed backup blocked a settled owner.");
+        Run($"UPDATE db_backup_claims SET DueAtUtc=DueAtUtc+2 WHERE OperationId='{earlier}'");
+        TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Superseded backup executor allowed purge.");
+        Run($"DELETE FROM db_backup_claims WHERE OperationId='{earlier}'");
+        Console.WriteLine("PASS PostgreSQL purge verifies exact owner, due second, history and latest same-policy claim.");
         Run("UPDATE db_backup_claims SET ManifestDigest=ManifestDigest || char(0) || 'hidden'");
         TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Trailing NUL hidden in a backup digest allowed purge.");
         Run("UPDATE db_backup_claims SET State='Failed'");
@@ -1120,6 +1138,12 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     TestAssert.Assert(!PurgeSafety.SmbOwnershipEmpty(file) && !PurgeSafety.DockerSettled(file)
         && !PurgeSafety.InspectDatabase(root).Settled, "Unknown host schema allowed cleanup or deactivation.");
     Run($"DELETE FROM relaxkonos_host_schema_migrations WHERE version={futureVersion}");
+    Run("""
+        DELETE FROM relaxkonos_host_schema_migrations WHERE version=47;
+        ALTER TABLE smb_windows_ownership_ledger DROP COLUMN protected_state;
+        """);
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.SmbOwnershipEmpty(file) &&
+        !PurgeSafety.InspectDatabase(root).Settled, "Schema 46 must migrate before SMB cleanup.");
     Run("""
         DELETE FROM relaxkonos_host_schema_migrations WHERE version=46;
         ALTER TABLE proxy_subscriptions DROP COLUMN pending_draft_executor;
@@ -1212,7 +1236,8 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         ["Storage:Provider"] = "sqlite",
         ["Storage:DatabasePath"] = databasePath
     }).Build();
-    var smb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
+    var creationKeys = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+    var smb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root), creationKeys);
     var create = Guid.NewGuid();
     var update = Guid.NewGuid();
     var pathHash = new string('A', 64);
@@ -1247,6 +1272,8 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await ReplaceReservationField("creation_snapshot", null);
     TestAssert.Assert(await smb.GetAsync("fixture", default) == reserved &&
         await smb.TryCompleteAsync(reserved, snapshot, default), "SMB creation was not exclusive or bound to its operation.");
+    await ShareJournalChecks.RecordCreationAsync(new(smbConfiguration, new TestHostEnvironment(root), creationKeys),
+        create, "fixture", pathHash, snapshot);
     var share = (await smb.GetAsync("fixture", default))!;
     TestAssert.Assert(share.HasCreationReceipt && share.CreationOperation == create &&
         !await smb.TryReleaseUnsentAsync(reserved, default) &&
@@ -1256,7 +1283,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         !await smb.TryBeginChangeAsync(share with { SnapshotHash = "stale" }, update, default) &&
         await smb.TryBeginChangeAsync(share, update, default), "SMB change did not compare the current snapshot.");
     Console.WriteLine("PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.");
-    var reopenedSmb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
+    var reopenedSmb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root), creationKeys);
     var pendingChange = share with { ReconciliationRequired = true, PendingOperation = update };
     foreach (var (field, original, replacement) in new[]
     {
@@ -1270,9 +1297,9 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         await ReplaceReservationField(field, replacement);
         TestAssert.Assert(!await reopenedSmb.TryCompleteAsync(pendingChange, snapshot, default),
             $"SMB change completed despite drift in {field}.");
-        if (field == "normalized_name")
+        if (field is "normalized_name" or "snapshot_hash")
         {
-            try { await smb.ListAsync(default); throw new InvalidOperationException("Inconsistent SMB name accepted."); }
+            try { await smb.ListAsync(default); throw new InvalidOperationException("Inconsistent SMB state accepted."); }
             catch (InvalidDataException) { }
         }
         await ReplaceReservationField(field, original);
@@ -1283,6 +1310,23 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         await reopenedSmb.TryCompleteAsync(pendingChange, new string('C', 64), default) &&
         await smb.GetAsync(share.Id, default) == (share with { SnapshotHash = new string('C', 64) }),
         "SMB change lost its pending state or replaced the original receipt.");
+    var forged = share with { SnapshotHash = new string('F', 64) };
+    await ReplaceReservationField("snapshot_hash", forged.SnapshotHash);
+    TestAssert.Assert(!await smb.TryBeginChangeAsync(forged, Guid.NewGuid(), default),
+        "Replacing a settled snapshot authorized a change.");
+    await ReplaceReservationField("snapshot_hash", new string('C', 64));
+    var changed = (await reopenedSmb.GetAsync(share.Id, default))!;
+    var nextEdit = Guid.NewGuid();
+    TestAssert.Assert(await smb.TryBeginChangeAsync(changed, nextEdit, default), "Missing second edit.");
+    var replacementId = Guid.NewGuid();
+    await ReplaceReservationField("pending_operation", replacementId.ToString("N"));
+    var swapped = changed with { PendingOperation = replacementId, ReconciliationRequired = true };
+    TestAssert.Assert(!await smb.TryReleaseUnsentAsync(swapped, default) &&
+        !await smb.TryCompleteAsync(swapped, snapshot, default), "Replaced operation settled an edit.");
+    await ReplaceReservationField("pending_operation", nextEdit.ToString("N"));
+    TestAssert.Assert(await reopenedSmb.TryReleaseUnsentAsync(swapped with { PendingOperation = nextEdit }, default)
+        && await smb.GetAsync(share.Id, default) == changed, "Exact edit release did not restore authenticated state.");
+    Console.WriteLine("PASS SMB protected current snapshot and pending operation rejected matching forged inputs after reopen.");
     Console.WriteLine("PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.");
     await ShareJournalChecks.RunAsync(root, smbConfiguration);
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
@@ -1334,8 +1378,8 @@ internal static async Task VerifyProxyHostProfileRepositoryAsync(string root)
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     var repository = new SqliteProxyProfileRepository(new TestHostEnvironment(root), Options.Create(new StorageOptions { DatabasePath = databasePath }));
     var removal = ProfileRemoval(root, databasePath);
-    var first = await repository.UpsertAsync(null, "Primary", MihomoEngine.Id, null, CancellationToken.None);
-    var second = await repository.UpsertAsync(null, "Fallback", MihomoEngine.Id, null, CancellationToken.None);
+    var first = await repository.UpsertAsync(null, "Primary", MihomoEngine.Id, null, static () => Task.FromResult(true), CancellationToken.None);
+    var second = await repository.UpsertAsync(null, "Fallback", MihomoEngine.Id, null, static () => Task.FromResult(true), CancellationToken.None);
     TestAssert.Assert(await repository.GetActiveAsync(default) is null, "Draft profiles must not appear as active.");
     var active = await repository.SetActiveAsync(first.Id, CancellationToken.None);
     TestAssert.Assert(active?.IsActive == true && (await repository.ListAsync(CancellationToken.None)).Count == 2, "Host-global Proxy profiles were not persisted.");
@@ -1344,10 +1388,10 @@ internal static async Task VerifyProxyHostProfileRepositoryAsync(string root)
         "Switching the active Proxy profile did not allow the previous profile to be deleted.");
     try
     {
-        await repository.UpsertAsync(first.Id, "Stale edit", MihomoEngine.Id, active!.Revision, default);
+        await repository.UpsertAsync(first.Id, "Stale edit", MihomoEngine.Id, active!.Revision, static () => Task.FromResult(true), default);
         throw new InvalidOperationException("An update recreated a removed profile.");
     }
-    catch (ProxyProfileValidationException ex) when (ex.ProblemCode == ProxyProblemCodes.ConfigApplyFailed) { }
+    catch (ProxyProfileValidationException ex) when (ex.ProblemCode == ProxyProblemCodes.ProfileRevisionConflict) { }
     TestAssert.Assert(await repository.GetAsync(first.Id, default) is null, "Removed profile reappeared.");
     TestAssert.Assert(await repository.GetActiveAsync(default) is { } selected && selected.Id == second.Id,
         "Overview must read the newly selected profile directly from the same repository.");
@@ -1360,27 +1404,27 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var environment = new TestHostEnvironment(root);
     var options = Options.Create(new StorageOptions { DatabasePath = databasePath });
     var profiles = new SqliteProxyProfileRepository(environment, options);
-    var profile = await profiles.UpsertAsync(null, "Subscription profile", MihomoEngine.Id, null, CancellationToken.None);
+    var profile = await profiles.UpsertAsync(null, "Subscription profile", MihomoEngine.Id, null, static () => Task.FromResult(true), CancellationToken.None);
     var keys = Path.Combine(root, "proxy-subscription-keys");
     var repository = new SqliteProxySubscriptionRepository(environment, options, DataProtectionProvider.Create(keys));
     var url = "https://example.com/secret-token";
     var removal = ProfileRemoval(root, databasePath);
-    var failed = await profiles.UpsertAsync(null, "Failed import", MihomoEngine.Id, null, default);
+    var failed = await profiles.UpsertAsync(null, "Failed import", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
     await removal.RollbackImportAsync(failed);
     TestAssert.Assert(await profiles.GetAsync(failed.Id, default) == null, "Failed import left a draft.");
-    var adopted = await profiles.UpsertAsync(null, "Adopted", MihomoEngine.Id, null, default);
-    var edited = await profiles.UpsertAsync(adopted.Id, "Edited", MihomoEngine.Id, adopted.Revision, default);
+    var adopted = await profiles.UpsertAsync(null, "Adopted", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
+    var edited = await profiles.UpsertAsync(adopted.Id, "Edited", MihomoEngine.Id, adopted.Revision, static () => Task.FromResult(true), default);
     await removal.RollbackImportAsync(adopted);
     TestAssert.Assert(await profiles.GetAsync(adopted.Id, default) == edited, "Import compensation lost an edit.");
-    var removed = await profiles.UpsertAsync(null, "Removed draft", MihomoEngine.Id, null, default);
+    var removed = await profiles.UpsertAsync(null, "Removed draft", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
     TestAssert.Assert(await RemoveProfileAsync(removal, removed.Id), "Unreferenced draft was not removable.");
     try
     {
-        await repository.CreateAsync("Example", removed.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, default);
+        await repository.CreateAsync("Example", removed.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, static () => Task.FromResult(true), default);
         throw new InvalidOperationException("Import published a subscription after its profile disappeared.");
     }
     catch (ProxySubscriptionException ex) when (ex.ProblemCode == ProxyProblemCodes.SubscriptionInvalid) { }
-    var created = await repository.CreateAsync("Example", profile.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, CancellationToken.None);
+    var created = await repository.CreateAsync("Example", profile.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, static () => Task.FromResult(true), CancellationToken.None);
     TestAssert.Assert(!await RemoveProfileAsync(removal, profile.Id), "Removal detached an existing subscription.");
     var stored = await repository.GetAsync(created.Id, CancellationToken.None);
     TestAssert.Assert(stored?.Url == url && stored.DownloadRoute == ProxySubscriptionDownloadRoute.SystemProxy && (await repository.ListAsync(CancellationToken.None)).Single().Name == "Example",
@@ -1392,14 +1436,14 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     TestAssert.Assert(!string.Equals((string?)await command.ExecuteScalarAsync(), url, StringComparison.Ordinal),
         "Proxy subscription URL was stored in plaintext.");
 
-    var racing = await profiles.UpsertAsync(null, "Concurrent draft", MihomoEngine.Id, null, default);
+    var racing = await profiles.UpsertAsync(null, "Concurrent draft", MihomoEngine.Id, null, static () => Task.FromResult(true), default);
     var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     async Task<bool> AttachAsync()
     {
         await start.Task;
         try
         {
-            await repository.CreateAsync("Concurrent feed", racing.Id, url, ProxySubscriptionDownloadRoute.Direct, default);
+            await repository.CreateAsync("Concurrent feed", racing.Id, url, ProxySubscriptionDownloadRoute.Direct, static () => Task.FromResult(true), default);
             return true;
         }
         catch (ProxySubscriptionException ex) when (ex.ProblemCode == ProxyProblemCodes.SubscriptionInvalid)
@@ -1468,7 +1512,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     }
     finally { publication.Gate.Release(); }
     var reopened = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases(), publication, repository);
-    var settled = await reopened.EnqueueAsync("draft-batch", batch.Kind, (_, _) => throw new Exception("Replayed draft batch"), default);
+    var settled = await reopened.EnqueueIdentifiedAsync("draft-batch", batch.Kind, (_, _, _, _) => throw new Exception("Replayed draft batch"), default);
     using var reconciled = JsonDocument.Parse(await File.ReadAllTextAsync(ledgerPath));
     var steps = reconciled.RootElement[0].GetProperty("Batch").Deserialize<ProxyOperationStore.RefreshStep[]>()!;
     TestAssert.Assert(settled is { State: ProxyOperationState.Interrupted, Stage: "batch_interrupted", CompletedAt: not null }
@@ -1537,7 +1581,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     command.CommandText = "DROP TRIGGER reject_draft_abandonment;";
     await command.ExecuteNonQueryAsync();
     var unappliedQueue = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases(), publication, repository);
-    var notApplied = await unappliedQueue.EnqueueAsync("unapplied", single.Kind, (_, _) => throw new Exception("Replayed draft"), default);
+    var notApplied = await unappliedQueue.EnqueueIdentifiedAsync("unapplied", single.Kind, (_, _, _, _) => throw new Exception("Replayed draft"), default);
     TestAssert.Assert(notApplied is { State: ProxyOperationState.Failed, ProblemCode: ProxyProblemCodes.ConfigApplyFailed, CompletedAt: not null }
         && await repository.ReadDraftRefreshReceiptAsync(unappliedId, created.Id, default) == new ProxyDraftRefreshReceipt(false, notApplied.CompletedAt.Value)
         && await File.ReadAllTextAsync(path) == singleCandidate

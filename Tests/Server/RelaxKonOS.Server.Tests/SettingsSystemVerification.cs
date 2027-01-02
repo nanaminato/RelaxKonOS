@@ -104,8 +104,11 @@ internal static class SettingsSystemVerification
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         int revokeAt = 0;
+        var revokedSessions = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
         builder.Services.AddAuthorization(options =>
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => revokeAt == 0 || Interlocked.Decrement(ref revokeAt) != 0));
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (user, _) =>
+                !revokedSessions.ContainsKey(user.FindFirst("sid")?.Value ?? "") &&
+                (revokeAt == 0 || Interlocked.Decrement(ref revokeAt) != 0)));
         builder.Services.AddSignalR();
         builder.Services.AddSingleton(new RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore(Path.Combine(root, "runtime-settings.json")));
         builder.Services.AddSingleton<SettingsSubscriptions>();
@@ -116,7 +119,9 @@ internal static class SettingsSystemVerification
                 options.SerializerOptions.Converters.Add(converter);
         });
         builder.Services.AddSingleton<IWorkspaceRepository>(workspaces);
-        builder.Services.AddSingleton<IRegistryRepository, InMemoryRegistryRepository>();
+        builder.Services.AddSingleton<InMemoryRegistryRepository>();
+        builder.Services.AddSingleton<IRegistryRepository>(sp => sp.GetRequiredService<InMemoryRegistryRepository>());
+        builder.Services.AddSingleton<IAppSettingsRepository, InMemoryAppSettingsRepository>();
         var users = new InMemoryUserRepository();
         users.Add(new User { Id = owner, Username = "settings-owner", PlatformIdentity = "settings-owner" });
         builder.Services.AddSingleton<IUserRepository>(users);
@@ -142,13 +147,15 @@ internal static class SettingsSystemVerification
         {
             var subject = context.Request.Headers["X-Test-Subject"].FirstOrDefault() ?? owner.ToString();
             context.User = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString()), new Claim("sid", Guid.NewGuid().ToString()), new Claim("device_id", Guid.NewGuid().ToString()), new Claim("role", "controller"), new Claim("jti", "registry-test")
+                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString()), new Claim("sid", context.Request.Headers["X-Test-Session"].FirstOrDefault() ?? Guid.NewGuid().ToString()),
+                new Claim("device_id", Guid.NewGuid().ToString()), new Claim("role", context.Request.Headers.ContainsKey("X-Test-Session") ? "observer" : "controller"), new Claim("jti", "registry-test")
             ], "settings-test"));
             await next(context);
         });
         app.UseAuthorization();
         app.MapWorkspaceEndpoints();
         app.MapRegistryEndpoints();
+        app.MapAppSettingsEndpoints();
         app.MapHub<SettingsChangesHub>(RelaxKonOsEndpoints.SettingsChangesHubPath);
         await app.StartAsync();
         var rejectedRequests = new List<(string Correlation, int Status)>();
@@ -322,6 +329,8 @@ internal static class SettingsSystemVerification
             await VerifyWindowLayoutsAsync(http, workspace.Id, auth, () => revokeAt = 2);
             await VerifyWallpaperHttpAsync(http, workspace.Id, route, auth);
             await WallpaperPersistenceChecks.RunAsync(root, app.Services.GetRequiredService<WorkspaceWallpaperStore>());
+            await SettingsNotificationsVerification.VerifyExplorerResetAsync(http, address, owner, workspace.Id,
+                id => revokedSessions.TryAdd(id.ToString(), 0));
             await SettingsNotificationsVerification.RunAsync(address, owner, workspace.Id, async () =>
             {
                 var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;

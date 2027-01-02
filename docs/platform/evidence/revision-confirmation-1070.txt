@@ -1,0 +1,127 @@
+1070 | 2027-01-02 +08:00 | Windows x64, temporary test HTTP hosts, local Docker Desktop. No changes to installed services.
+Run separately in PowerShell at repo root. Gradle 9.7.1 offline. Cached BusyBox and isolated Linux runtime.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1070-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1070-build.log | Select-Object -First 6; Get-Content artifacts/1070-build.log -Tail 4;if($c){exit $c};foreach ($case in 'catalog-update-only'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1070-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1070-$case.log" -Tail 5; if($c){exit $c}}
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -p:RunAnalyzers=false -v quiet *> artifacts/1070-client-build.log;$c=$LASTEXITCODE;rg 'error (CS|MSB|NETSDK)' artifacts/1070-client-build.log|Select-Object -First 4;Get-Content artifacts/1070-client-build.log -Tail 4;if($c){exit $c};dotnet run --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --deployments-only *> artifacts/1070-desktop.log;$c=$LASTEXITCODE;Get-Content artifacts/1070-desktop.log -Tail 9;exit $c
+dotnet build Client/RelaxKonOS.Client.Desktop --no-restore -v quiet *> artifacts/1070-production.log;$c=$LASTEXITCODE;rg "error (CS|MSB|NETSDK)" artifacts/1070-production.log|Select-Object -First 4;Get-Content artifacts/1070-production.log -Tail 4;exit $c
+$gradle=(Get-ChildItem "$env:GRADLE_USER_HOME/wrapper/dists/gradle-9.7.1-all/*/gradle-9.7.1/bin/gradle.bat"|Select-Object -First 1).FullName;Push-Location Client/RelaxKonOS.Client.Android; & $gradle --offline --max-workers=3 -PrelaxkonIsolatedReview=true :app:testDebugUnitTest --tests '*Deployment*' --tests '*MobileRecoveryHttpTest' :app:compileDebugAndroidTestKotlin *> ../../artifacts/1070-android.log;$c=$LASTEXITCODE;Pop-Location;rg '^e: | FAILED|What went wrong|BUILD (SUCCESSFUL|FAILED)' artifacts/1070-android.log|Select-Object -First 12;Get-Content artifacts/1070-android.log -Tail 3;exit $c
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --catalog-update-only *> artifacts/1070-linux.log;$c=$LASTEXITCODE;Get-Content artifacts/1070-linux.log -Tail 4;exit $c
+$image=docker image inspect busybox:1.37 --format '{{.Id}}';if($LASTEXITCODE){throw 'BusyBox missing'};foreach ($mode in 'user','system'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --deployment-retain-live $image $mode *> "artifacts/1070-retain-$mode.log"; $c=$LASTEXITCODE;Write-Output "$mode $c";Get-Content "artifacts/1070-retain-$mode.log" -Tail 6;if($c){exit $c}}
+$parseErrors=$null;$script=(Resolve-Path examples/application-deployments/scripts/run-deployment-flow.ps1).Path;[void][System.Management.Automation.Language.Parser]::ParseFile($script,[ref]$null,[ref]$parseErrors);if($parseErrors){throw $parseErrors[0]};Write-Output 'PASS example syntax';git diff --check
+python -m py_compile Tests/Server/deployment-template-live.py Tests/Server/deployment-compose-live.py Tests/Server/deployment-secret-live.py Tests/Server/deployment-site-live.py Tests/Server/RelaxKonOS.Server.Tests/Fixtures/ContainerApplications/verify_live.py
+Final builds and runs exited 0. Production desktop 16 warnings, desktop tests 123 warnings, server tests 7 warnings. Temporary HTTP hosts reported XML keys without an encryptor.
+Android suites (tests / failures / errors / skipped)
+app.relaxkonos.mobile.core.net.ApplicationDeploymentWireTest [12, 0, 0, 0]
+app.relaxkonos.mobile.core.net.DeploymentDefinitionHttpTest [1, 0, 0, 0]
+app.relaxkonos.mobile.core.net.DeploymentHttpTest [17, 0, 0, 0]
+app.relaxkonos.mobile.core.net.DeploymentRevisionHttpTest [3, 0, 0, 0]
+app.relaxkonos.mobile.core.net.DeploymentRevisionSourceTest [3, 0, 0, 0]
+app.relaxkonos.mobile.core.net.MobileRecoveryHttpTest [8, 0, 0, 0]
+app.relaxkonos.mobile.data.DeploymentBrowserTest [29, 0, 0, 0]
+app.relaxkonos.mobile.data.DeploymentControlJournalTest [4, 0, 0, 0]
+app.relaxkonos.mobile.data.DeploymentControlRepositoryTest [11, 0, 0, 0]
+app.relaxkonos.mobile.data.DeploymentDefinitionRepositoryTest [10, 0, 0, 0]
+app.relaxkonos.mobile.data.DeploymentRevisionRepositoryTest [9, 0, 0, 0]
+app.relaxkonos.mobile.servercenter.ServerCenterDeploymentClientTest [11, 0, 0, 0]
+app.relaxkonos.mobile.servercenter.ServerDeploymentRecordRulesTest [7, 0, 0, 0]
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentCreateFormTest [6, 0, 0, 0]
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentDefinitionDraftTest [7, 0, 0, 0]
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentDefinitionEditorTest [7, 0, 0, 0]
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentLabelsTest [3, 0, 0, 0]
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentRevisionEditorTest [4, 0, 0, 0]
+Total [152, 0, 0, 0]
+SHA256
+ac2847d3fb035c5e3657659c485a78aa6c5c4c09f028d869fcfe92a8356203f4  Shared/RelaxKonOS.Protocol/ApplicationDeployments/ApplicationDeploymentRequests.cs
+8206efa6e2dc3de84b6c9e6bfd03bcb47aa6869dddad4921947346f5639e4781  RelaxKonOS.Server/Endpoints/ApplicationDeploymentEndpoints.cs
+6d2a2eb994543036d3fcb555df708b2476f07c2b229fd20ca1894f7e5fcb4b3e  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+0280e1e7e90a4999e3dcccab58405872379f8bce80c3fe6d29cefc416640e364  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentCoordinator.cs
+8352df0461e5757b3b34d98c6e29ca6589e8bfcb27ede65733e02261e2a8a841  Applications/RelaxKonOS.App.ApplicationDeployments/ApplicationDeploymentsViewModel.cs
+d997b7b684a4bcbfd55bd5d0aec00d92d32aac0f54375db773c0652cd375afa2  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+b7fa1b1aa43b1a2e8cbfc4476f03000ebf3c9d2e7d11e224c7bd7afd664e4ea1  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+ac8046347c14442e7bd15b0de2d93ff1380727b4449f24a666a5c37ff0dfbcd6  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/RelaxKonDeploymentsApi.kt
+a3e0cfaccc6a390b586b16857e2ccba346e7e69b9b889e142a435bf961b0cd9e  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/DeploymentBrowser.kt
+ec499cde405853071d17ba53f7fb9c168f7912686fe77c549381e07b2cd7f51f  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/DeploymentControlJournal.kt
+c2850497613f0201e37a09a262c6dbe5aab2da838837ad7153f539a09eda7996  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/DeploymentRepository.kt
+dd6f0db14878d3f7427b8883126581f188a75f1938f42f6bd59f7afddb075067  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentsScreen.kt
+8d1da644c980255d1813e7da8d8a3fe9a4f2dfe0ff2ae3ef71d158ad1df2a3e9  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentControlRecovery.kt
+cc27efbf8b8509fcaacf517f7b8cea1df60d5cd61618804601756b5d512caad5  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/FakeGateway.kt
+19559448c8ac5e0cdb7508d56e97845120bd46e63152da7370ff075922299e06  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentSubmissionFlowTest.kt
+99ec26cc9d4f5e49ca61755fa09ca2b91c2297d47aa666d2acc6c9924a5aeab9  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/DeploymentBrowserTest.kt
+137735faf0aaa0f8d3bba8446768560c13995d6fb387397f558c437799fde576  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/DeploymentHttpTest.kt
+8f029ac0d3899b4d38812441fcb597b93fe22229b464330f2909b0ccdce0c774  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/DeploymentControlRepositoryTest.kt
+db3e23704bc46ce45381b153a1251fa8fd1b57cb5a5cfe6414a1952dbfc4e7c3  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/DeploymentControlJournalTest.kt
+e59c82927b0b643554b9085fb6ed96b0440199563d6bef6ff9d3f3e737b48d64  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/MobileRecoveryHttpTest.kt
+b72abd56512211728c1e10585293ad3c49b3fe1788553e4571bfd56845ffa499  examples/application-deployments/scripts/run-deployment-flow.ps1
+5fc8e03ca929249812e19a1b220985d77fd80b0d3937afcee005e159399bf608  Tests/Server/deployment-template-live.py
+2fe13b638e4b7c81e8834169813d39ba195bcd6dd588bcd0402ebc42b6994aee  Tests/Server/deployment-compose-live.py
+ca28fb87e2de37cbdaf7a2c55c33758f3145b02e263780cb4fc0d243cfacc1d5  Tests/Server/deployment-secret-live.py
+f99914152b2c7524d13bd6380b2f6b2ad5db000d234e0c7cd88536acf997dc0a  Tests/Server/deployment-site-live.py
+63c14825d2cd21f09038d4b9f4dbb74f000fe1009bc66bd808650074c1f650a5  Tests/Server/RelaxKonOS.Server.Tests/Fixtures/ContainerApplications/verify_live.py
+40075a084b893f10cb2bb3fe32ea26a2cba93c1cd3e5e23b89a90eae99a7f0ba  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+029827c653c65e939c5f77621e38ba6b7ed44b6a13462806456d865fbc41d456  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+71581d02104be529750fb43158f296602798b14e107d23991e0aa1e13d4902db  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ApplicationDeployments.dll
+7bb18eab051e2bfbaa46753c2cab37d1bc142391f78c129031a540b21e73186e  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+231d759c245f72784f2c9dfbb61617ffe81be1f9113f8a38830e5e7175a2e129  artifacts/1070-android.log
+2bdd4b41acab91c113494837ac2aa66f65cf65cfdcd21e9e1f026fd0ac337cf2  artifacts/1070-build.log
+4f8efb0cf4b15e4826c1ccb5b8cba2ea195a157ffba131088b1f9b1ff3e8175c  artifacts/1070-catalog-update-only.log
+1a51ebaaa5f6f61c1acb3a75e5d95b02560eff97662265a475063fa09446becd  artifacts/1070-client-build.log
+92d7b43a1a718072c71d9287a59ae01321be7aa48dcc65612a4840f0c84fd6a9  artifacts/1070-desktop.log
+c7bae45890b0f13090373a27fcb8d01f50e71dfc499191acef3902ae7ef71a84  artifacts/1070-linux.log
+bbbdefe44e7be93572748be392d2e93ba0dd0e00f70c8243be4a6210752f9bfc  artifacts/1070-production.log
+ad88abbc86bb1d28beef7dd0fdc2c425c27014f6f0a5c8ef3cea440284e4cba2  artifacts/1070-retain-system.log
+956a8804a928dc44182b2889786930ebfc64260942a2eb92521d114686e65225  artifacts/1070-retain-user.log
+e8051750faf2624a7c72bac0aaadbd9c0a84163e4ee5c316fec183df5c2a8185  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.ApplicationDeploymentWireTest.xml
+d4a24b4677faee118019a742a39f5dd9300d039117b2fc56ddf41d5af1f52d88  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.DeploymentDefinitionHttpTest.xml
+2dfbc1c5673c7637bdea48770215c243df387381727d7166c5afd0402d6e8921  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.DeploymentHttpTest.xml
+2246e94dcfd7ddf6d6401224070537aac431a8020372cf59ddb3023fd07d0c4e  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.DeploymentRevisionHttpTest.xml
+2c4c683030fdf7cda94f61ccefca2bc46dce97ee8604662afb6f7c994009a2e5  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.DeploymentRevisionSourceTest.xml
+fff1048c33fc47ba5e941499fe17c99c2b10c390d9f9cda96da50e19a9b495a0  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.MobileRecoveryHttpTest.xml
+8b5543e68bcafbd6c0e95800b893c01d14f225cb0d79a81748dc39538651a88a  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.DeploymentBrowserTest.xml
+aa7b4326d636778fd9ed98e33086036f766fe0ef10c936b8322df3b7629ce423  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.DeploymentControlJournalTest.xml
+a5cde94dfe3af7bf440287ede017838e10a910bc25f2153a063773ce2473cab0  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.DeploymentControlRepositoryTest.xml
+9c4176a28f2a2fcc69141a17c315739908cb2d8e443c3636735a8513042c1dcb  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.DeploymentDefinitionRepositoryTest.xml
+d819bb5686565a30bff6d342b2ca1bc1996ef53a85853358175d6841eb98ea42  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.DeploymentRevisionRepositoryTest.xml
+af39be104f91aa139d83ae837f440e75b931708e244eb24ea3c4bd688e44d418  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.servercenter.ServerCenterDeploymentClientTest.xml
+2a60e5cdf752195a4f49a1052247e327d03699f5f5998f9fd7c278f440929bcf  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.servercenter.ServerDeploymentRecordRulesTest.xml
+2955e8b1f6964adf9a4d435ca819ab110a9349dd7919d3d5d897f3bdb2497a12  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.deployments.DeploymentCreateFormTest.xml
+e990927de5423918c94934145e5c6d1704fd84bec652f07342ffc2538feafc86  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.deployments.DeploymentDefinitionDraftTest.xml
+31a5b60f676be1bb116b81bf51091364fcd41a7e19563b8eba96d512764939bf  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.deployments.DeploymentDefinitionEditorTest.xml
+7b56178d755100e3037d13cef51f697e586ad0099e779a4fd916f256d98229d0  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.deployments.DeploymentLabelsTest.xml
+65e515a3b37dd572ac6482cd39257f00e3c6f8fc5e53049e7f79326b87597ac3  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.deployments.DeploymentRevisionEditorTest.xml
+
+1070-android.log
+BUILD SUCCESSFUL in 4s
+
+1070-catalog-update-only.log
+PASS rollback and reinstall refused old request, empty revision and stale version before allocation.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+
+1070-desktop.log
+PASS deployment SDK rejects same-application foreign actions and accepts the requested stop.
+
+1070-linux.log
+PASS rollback and reinstall refused old request, empty revision and stale version before allocation.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+
+1070-retain-system.log
+Resolved System mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved System mode, native log engine: True.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1070-retain-user.log
+Resolved User mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved User mode, native log engine: True.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.

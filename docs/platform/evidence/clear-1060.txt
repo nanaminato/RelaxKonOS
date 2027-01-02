@@ -1,0 +1,83 @@
+1060 | Windows x64 | 2027-01-02 UTC+08 | isolated local data and headless desktop fixtures
+Local Release package. Checksum generated from this build, not a store signature.
+Initial package checks failed at logged-out HTTPS and missing layout confirmation. Updated fixtures, recompiled test runner and reran all final checks.
+Commands in PowerShell from repository root
+$p='Tests/Client/RelaxKonOS.WindowPreviews.Tests';
+dotnet build $p -c Release --no-restore -v quiet *> artifacts/clear-1060-build.log;
+if($LASTEXITCODE){rg -m5 'error (CS|MSB)' artifacts/clear-1060-build.log;
+exit 1};
+$runner="$p/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe";
+foreach($t in 'app-settings-session-only','settings-only','settings-window-only'){& $runner "--$t" *> "artifacts/clear-1060-$t.log";
+Write-Output "$t $LASTEXITCODE"};
+$package='artifacts/clear-1060/relaxkonos.settings.roapp';
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.Settings/RelaxKonOS.App.Settings.csproj --configuration Release --no-build --output $package *> artifacts/clear-1060-pack.log;
+if($LASTEXITCODE){Get-Content artifacts/clear-1060-pack.log -Tail 6;
+exit 1};
+(Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii -LiteralPath "$package.sha256";
+$runner="Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe";
+& $runner --settings-package-only (Resolve-Path artifacts/clear-1060).Path *> artifacts/clear-1060-package.log;
+Write-Output "package $LASTEXITCODE";
+Get-Content artifacts/clear-1060-package.log -Tail 4
+$p='Tests/Client/RelaxKonOS.WindowPreviews.Tests';
+dotnet build $p -c Release --no-restore --no-dependencies -v quiet *> artifacts/clear-1060-build.log;
+if($LASTEXITCODE){rg -m5 'error (CS|MSB)' artifacts/clear-1060-build.log;
+exit 1};
+$runner="$p/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe";
+& $runner --settings-package-only (Resolve-Path artifacts/clear-1060).Path *> artifacts/clear-1060-package.log;
+Write-Output "package $LASTEXITCODE";
+Get-Content artifacts/clear-1060-package.log -Tail 4
+$p='Tests/Client/RelaxKonOS.WindowPreviews.Tests';
+$runner="$p/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe";
+foreach($t in 'app-settings-session-only','settings-only','settings-window-only'){& $runner "--$t" *> "artifacts/clear-1060-$t.log";
+Write-Output "$t $LASTEXITCODE"}
+
+SHA256
+56294ffe32149f48a2aa28f227632c4971435e31240ebfccda0d6032b060b903  Client/RelaxKonOS.Client/Services/AppPermissions/AppDataManager.cs
+f4efa1ce1b8e65e8ac90c5567563a4d0c924b5ada053bd28a744c9331e397b0d  Client/RelaxKonOS.Client/Apps/Settings/SettingsWindow.cs
+ed53887a59712d55b6027c29cbbb0e2b570092e3ff02994b9e539abec019727c  Framework/RelaxKonOS.Settings.Contracts/ISettingsInstalledAppsSource.cs
+e4d05d373d78ce9c01146eaff5bc8fc69aeda7e0dd378b302a32bfac2ba77607  Tests/Client/RelaxKonOS.WindowPreviews.Tests/SettingsWindowChecks.cs
+a05963d8797ce1a1ec4b1689ff1de2ed2606e9f7619a1ebf7ecbee8fbb6b02da  Framework/RelaxKonOS.Settings.Contracts/ISettingsPackagePresentation.cs
+1995a422eb63624f65cdb05b90183239d708597e7ba31b275397277445ce4eb2  Applications/RelaxKonOS.App.Settings/Views/InstalledAppsEditor.cs
+e616b3f81035591bb22a51d48fe5e0c3ce80d927a39b824d44fc487300bbdb1e  Applications/RelaxKonOS.App.Settings/Views/SettingsPackagePresentation.cs
+0e012797e3cc5e83c61c95762e4d1f8d11035ecca51515bce542c8536243845f  Applications/RelaxKonOS.App.Settings/Views/AppDataClearDialogView.axaml
+c4418e0f8fbf6914b43aec5ab1102cd10051197bff48454399cf8bf339878e73  Applications/RelaxKonOS.App.Settings/Views/AppDataClearDialogViewModel.cs
+04ef7a0e51bdfb6e01edc1bfd965b529d105555f37da1558c72262f4436b0433  Applications/RelaxKonOS.App.Settings/manifest.json
+428dd830dd3272c3cafa239c1623c9851be9d228c9b375256c4cfc06a6298022  Tests/Client/RelaxKonOS.WindowPreviews.Tests/AppSettingsSessionChecks.cs
+e07cf37166bdaa07a8be42051de0bf15b722ae09c65efff67e344fec91ed8a25  Tests/Client/RelaxKonOS.WindowPreviews.Tests/SettingsInteractionChecks.cs
+6d7592074989f2a16f1129a548027c578390dc055ac72c074aba28890e18acb4  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+7fc8247061eefb6086ee396bdb32ec3631ebe39c2c3409154cd9f20b154d15aa  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+2bb862c3f2524b56fb8575b59b6124de8a54d146bba4e51a9fb38772fecb2222  artifacts/clear-1060/relaxkonos.settings.roapp
+
+deccce86bf5ec6efdd4cd4591c5b63cd8edb0d48bdff0c5cd17a56eaea8a7802  artifacts/clear-1060-build.log  exit=0  2027-01-02T00:24:17
+    81 个警告
+    0 个错误
+
+已用时间 00:01:32.99
+
+0710bc324497a5f45d6a8f49a447c2bdbe59af25509b73361d3ec124de707ad0  artifacts/clear-1060-app-settings-session-only.log  exit=0  2027-01-02T00:24:43
+PASS application data confirmation bound login, origin, selection and control, SSH local only, retained local data on 403 and late change, single-use clear and independent local-only reset.
+PASS app settings observer, address change, 401 downgrade, stale 404, conditional write and clear.
+
+c3796057d282ead376366b3c189a20ae4bb05fb1ac5099679a314bd47ba0044b  artifacts/clear-1060-settings-only.log  exit=0  2027-01-02T00:24:49
+PASS: Time zone completion, revision reuse, manual changes, unknown-outcome recovery and failure prompt.
+PASS: Host name completion, revision reuse, manual changes, recovery and failure prompt (Immediate).
+PASS: Host name completion, revision reuse, manual changes, recovery and failure prompt (HostRestart).
+PASS: zh-CN default association shortcut, edit collision and 64-entry limit.
+PASS: en-US default association shortcut, edit collision and 64-entry limit.
+PASS: ja-JP default association shortcut, edit collision and 64-entry limit.
+PASS: Settings real targets, scrolling, keyboard focus, disabled/hidden controls and three languages. Headless page screenshots saved.
+PASS: Remote adapters, invalid input, authorization cancellation, confirmation, uncertain-write no replay and three-language network previews.
+
+17a3ea358b3cd944c3391f29cb487023c2b528cc5c537771434be652d390dd63  artifacts/clear-1060-settings-window-only.log  exit=0  2027-01-02T00:25:00
+PASS: Full Settings window drawer, Escape/Ctrl+F, search/back/scroll, save failure/retry/durability/source reset, three languages and magnified access.
+
+8236cafd3e288b2f7ccf8b829ce192a16788391afb04c5b905e223eb0efa9b45  artifacts/clear-1060-pack.log  exit=0  2027-01-02T00:18:29
+Built D:\RelaxKon\RelaxKonOS\artifacts\clear-1060\relaxkonos.settings.roapp
+
+1372c449a2ff61d127fe7e43416544a4daf1a45ea7f7081d4bbe8f649b94caa9  artifacts/clear-1060-package.log  exit=0  2027-01-02T00:24:31
+PASS installed Settings refused logged-out HTTPS, opened for a current login and closed on logout.
+PASS: installed Settings accent undo, wallpaper labels, layout rejection, retry and reset.
+PASS installed Settings local reset dialog disabled server deletion and cancelled cleanly.
+PASS: installed Settings permission filters, draft visibility and unique app search.
+PASS: installed Settings opens the production host workspace and dispatches deep links.
+PASS: Full Settings window drawer, Escape/Ctrl+F, search/back/scroll, save failure/retry/durability/source reset, three languages and magnified access.

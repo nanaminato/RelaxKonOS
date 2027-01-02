@@ -137,9 +137,7 @@ public static class BrowserEndpoints
             StateRestoreResult<BrowserExportBundle> result;
             try
             {
-                result = EncryptedBusinessStateVault.Restore<BrowserExportBundle>(
-                    EncryptedBusinessStateVault.Decode(request.Data), BrowserStateBoundary.BookmarkDomain,
-                    scope.HostId, scope.SubjectId, 0, scope.Key);
+                result = scope.RestoreDefinition<BrowserExportBundle>(request.Data, BrowserStateBoundary.BookmarkDomain);
             }
             catch (JsonException) { return Results.Problem(statusCode: 400, title: "InvalidBackup"); }
             if (result.Outcome != StateRestoreOutcome.Restored)

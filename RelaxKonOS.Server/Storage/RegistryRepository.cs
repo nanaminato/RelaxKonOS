@@ -66,6 +66,19 @@ public sealed class InMemoryRegistryRepository : IRegistryRepository
             return UpsertLocked(next);
         }
     }
+    internal int ResetExplorer(Guid userId, Action clearPrivate)
+    {
+        RegistryEntry[] resets;
+        lock (_gate)
+        {
+            resets = ExplorerReset.Plan(userId, _entries.Values);
+            clearPrivate();
+            foreach (var reset in resets) _entries[Key(reset)] = reset;
+        }
+        foreach (var reset in resets) Notify(reset);
+        return resets.Length;
+    }
+
     public bool Delete(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name)
     {
         lock (_gate)

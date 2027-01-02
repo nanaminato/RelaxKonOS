@@ -86,7 +86,7 @@ public static partial class FileServiceChecks
             if (scenario is "revoked" or "revoked-audit")
             {
                 audit.FailAudit = scenario == "revoked-audit";
-                ledger.AfterReserve = () => http.User = new ClaimsPrincipal();
+                ledger.AfterReserve = () => http.User = audit.FailAudit ? new ClaimsPrincipal() : user.Clone();
                 Check(await execution.ApplyAsync(http, request, default) is ForbidHttpResult && audit.LastActor == user,
                     "Creation outcome or audit moved to a replacement caller.");
                 http.User = user;
@@ -109,7 +109,10 @@ public static partial class FileServiceChecks
             Check(replay.OperationId == result.OperationId && native.Shares.Count == 1 &&
                 native.CreationCalls == (scenario == "collision" ? 0 : 1), "Creation replay repeated a native operation.");
             if (scenario == "normal")
-                Check(result is { Stage: ShareOperationStage.ConfigurationOnly, NativeCommitted: true,
+                Check(await services.GetRequiredService<ShareOperationJournal>().FindAsync(
+                        (await reads.CaptureAsync(new DefaultHttpContext { User = user }, default))!, request.OperationId, default)
+                        is { CreationProof: not null, Recovery: null } &&
+                    result is { Stage: ShareOperationStage.ConfigurationOnly, NativeCommitted: true,
                         LedgerState: ShareRecordState.Recorded, AuditState: ShareRecordState.Recorded } &&
                     owner?.HasCreationReceipt == true && owner.CreationOperation == request.OperationId &&
                     owner.PendingOperation == null && owner.CreationSnapshot == owner.SnapshotHash,
@@ -135,7 +138,7 @@ public static partial class FileServiceChecks
         var manager = new FileServiceManager(new CreationResolver(windows));
         var reads = ActivatorUtilities.CreateInstance<ShareReadSession>(services, manager, refs);
         var http = new DefaultHttpContext { User = user };
-        var scope = (await reads.CaptureAsync(user, default))!;
+        var scope = (await reads.CaptureAsync(new DefaultHttpContext { User = user }, default))!;
         var location = new ShareCreationLocation("New", Path.GetFullPath("private-directory"));
         async Task<ShareCreationContext> Issue() =>
             ((Ok<ShareCreationContext>)await reads.CreationContextAsync(http, location, default)).Value!;

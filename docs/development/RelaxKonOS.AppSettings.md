@@ -2,7 +2,7 @@
 
 应用配置接口逐次检查工作区会话和令牌角色。观察端可读取授权范围内的配置，保存与删除需要当前控制权。退出后会话失去读取权限。控制权不能替代归属、修订和文档校验。
 
-请求固定初始登录身份，成功返回前再次授权，响应禁止缓存。私有文档在内存锁内变更前或 SQLite 写入后提交前复核控制权。撤权返回 403，已完成的提交不会因响应阶段的撤权被撤销。删除应用配置时，私有文档和 Explorer 注册表配置分别复核和提交。两者没有跨存储原子性，若交接发生在两步之间，需重新读取各自的结果。参见[验收 1057](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#settings-1057)。
+请求固定初始登录身份，成功返回前再次授权，响应禁止缓存。私有文档在内存锁内变更前或 SQLite 写入后提交前复核控制权。撤权返回 403，已完成的提交不会因响应阶段的撤权被撤销。清空资源管理器配置时，服务端在同一 SQLite 事务删除该用户的应用私有文档并重置已有的工作区视图。注册表先等待旧刷盘结束，提交后才更新缓存和发送修订通知。内存模式在两个仓储锁内完成同一操作。详见[验收 1059](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#explorer-1059)。
 
 Explorer 的工作空间 `view` 使用注册表受管根。未保存时 GET 返回默认文档、修订 0 和 ETag `"0"`，协议及 SDK 的 UpdatedAt 可空。首次保存使用 `If-Match: "0"`，后续保存使用实际读取的修订。注册表编辑和 Explorer 编辑共用该修订。损坏的受管文档返回 409，调用方不能将错误当成缺失。
 
@@ -36,6 +36,7 @@ Explorer 的工作空间 `view` 使用注册表受管根。未保存时 GET 返�
 ```
 GET /api/v1.0/app-settings/{appId}/{scope}/{key}
 PUT /api/v1.0/app-settings/{appId}/{scope}/{key}
+DELETE /api/v1.0/app-settings/{appId}
 ```
 
 `GET` 未找到返回 `404`，成功返回：

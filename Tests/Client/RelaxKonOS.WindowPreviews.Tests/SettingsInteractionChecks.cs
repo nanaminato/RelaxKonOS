@@ -94,12 +94,23 @@ internal static class SettingsInteractionChecks
 
     private static void CheckClearDialog(string culture, LocalizationService localization)
     {
+        RelaxKonOS.Settings.Contracts.AppDataClearSelection? local = null;
+        var restricted = new AppDataClearDialogViewModel("Local", false, key => localization.Get(key, key), result => local = result);
+        var restrictedView = new AppDataClearDialogView { DataContext = restricted };
+        var localWindow = new Window { Content = restrictedView, Width = 320, Height = 300 };
+        localWindow.Show();
+        Dispatcher.UIThread.RunJobs();
+        Check(!restrictedView.FindControl<CheckBox>("ClearServerDataOption")!.IsEnabled, "Unavailable server option was enabled.");
+        restricted.ClearServerData = true;
+        restricted.ClearCommand.Execute(null);
+        Check(local is { ClearServerData: false }, "Local-only dialog submitted a server clear.");
+        localWindow.Close();
         foreach (var mode in new[] { -1, 0, 1, 2, 3 })
         {
             var calls = 0;
             RelaxKonOS.Settings.Contracts.AppDataClearSelection? result = null;
             var editor = new AppDataClearDialogViewModel(string.Format(localization.Get("settings.apps.clear_data_title", "{0}"), "Workspace Manager"),
-                key => localization.Get(key, key), value => { result = value; calls++; });
+                true, key => localization.Get(key, key), value => { result = value; calls++; });
             var view = new AppDataClearDialogView { DataContext = editor };
             var window = new Window { Content = view, Width = 320, Height = 300 };
             window.Show();
@@ -549,10 +560,12 @@ internal static class SettingsInteractionChecks
         Check(source.Writes == 2 && source.Data.LinkOpenTarget == BrowserLinkOpenTarget.HostBrowser &&
             source.Data.HomePage == "https://other.example/" && !editor.BrowserRetryVisible, "Retry overwrote the browser home page.");
         var clear = new TaskCompletionSource<SettingsAppDataClearResult?>();
-        editor.RequestClearDataAsync = _ => clear.Task;
+        Func<bool>? stillSelected = null;
+        editor.RequestClearDataAsync = (_, current) => { stillSelected = current; return clear.Task; };
         editor.ClearSelectedAppDataCommand.Execute(null);
-        Check(editor.IsClearingData, "Clear command failed to lock.");
+        Check(editor.IsClearingData && stillSelected?.Invoke() == true, "Clear command failed to bind its selection.");
         editor.SelectApplication("example.documents");
+        Check(stillSelected?.Invoke() == false, "Changing application did not invalidate clear approval.");
         clear.SetResult(new(false, false));
         Dispatcher.UIThread.RunJobs();
         Check(!editor.IsClearingData && !editor.HasActionStatus && !editor.HasBrowserSettingsStatus,

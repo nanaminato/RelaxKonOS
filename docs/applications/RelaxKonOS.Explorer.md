@@ -1,5 +1,10 @@
 # RelaxKonOS Explorer 模块设计
 
+## 服务端配置清空
+
+设置应用中选择清除服务器数据，经 AppDataManager 和 AppSettingsClient 清空当前用户的资源管理器配置。该操作不删除文件、业务数据或应用包。已保存的工作区视图替换为系统默认值并推进共享修订，未保存过的工作区不新建配置。已经同步到规范默认值且没有错误的视图保持不变。返回的 deleted 计入清掉的私有文档和实际重置的视图数量。旧编辑按旧修订保存会收到 409，应重新读取。已打开标签的临时视图仍由用户控制。详见[验收 1059](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#explorer-1059)。
+
+
 > 桌面文件管理器：UI 移植自 [Jaya File Manager](https://github.com/waliarubal/Jaya)（BSD-3-Clause），所有文件操作经 Server 端 REST API 执行，复用宿主 OS 用户/权限体系。
 >
 > - Windows 11 体验优化的当前完成项、验证与后续 API 计划见 [`RelaxKonOS.Explorer.Progress.md`](RelaxKonOS.Explorer.md)（2026-09-06）

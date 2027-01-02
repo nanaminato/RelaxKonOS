@@ -14,13 +14,18 @@ internal enum ShareReservation { Accepted, Replay, Conflict, Busy }
 // The minimal before-image is protected with the host key ring; it is never part of the HTTP receipt.
 internal sealed record PriorShareGrant(string Sid, FileShareAccess? Access);
 internal sealed record ShareRecovery(string Provider, string Name, string? Description, bool? ReadOnly,
-    string BeforeRevision, string ExpectedAfterDigest, IReadOnlyList<PriorShareGrant>? PriorGrants = null, bool Creating = false);
+    string BeforeRevision, string ExpectedAfterDigest, IReadOnlyList<PriorShareGrant>? PriorGrants = null, bool Creating = false,
+    string? CreationPathHash = null);
 internal sealed record ShareJournalEntry(Guid HostRun, string Owner, string Target, string IntentDigest, long Generation,
     ShareRecovery? Recovery, ShareChangeResult Result)
 {
     // Local compare-and-swap token. Never include it in the encrypted payload or HTTP receipt.
     [System.Text.Json.Serialization.JsonIgnore]
     internal string ProtectedRecord { get; init; } = "";
+
+    // The terminal record retains only an authenticated link to the original
+    // creation. No before-image or mutable current fingerprint is retained.
+    public string? CreationProof { get; init; }
 
     internal bool Pending => Result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching
         or ShareOperationStage.NativeCommitted or ShareOperationStage.Unknown or ShareOperationStage.ReconciliationRequired;
@@ -161,10 +166,33 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         return Decode(row, id, owner);
     }
 
-    private ShareJournalEntry Decode(SqliteDataReader row, Guid id, string owner)
+    private static string CreationDigest(string name, string pathHash, string fingerprint) =>
+        Hash(new { Domain = "windows.netshare.creation", name, pathHash, fingerprint });
+
+    internal void RequireCreation(SqliteDataReader row, WindowsSmbOwnershipRecord record, int offset)
     {
-        if (row[3] is not byte[] ciphertext || row[0] is not string target ||
-            row[1] is not long pending || row[2] is not long generation) throw new InvalidDataException();
+        if (record.CreationOperation is not { } id || record.CreationSnapshot is not { } original ||
+            row[offset + 4] is not string owner) throw new InvalidDataException();
+        try
+        {
+            var entry = Decode(row, id, owner, offset);
+            if (entry.Recovery != null || entry.Result is not
+                { Stage: ShareOperationStage.ConfigurationOnly, NativeCommitted: true,
+                  LedgerState: ShareRecordState.Recorded, AuditState: ShareRecordState.Recorded,
+                  VerificationState: ShareVerificationState.ConfigurationOnly } ||
+                entry.CreationProof != CreationDigest(record.Name, record.PathHash, original))
+                throw new InvalidDataException("SMB creation evidence mismatch.");
+        }
+        catch (Exception error) when (error is CryptographicException or JsonException)
+        {
+            throw new InvalidDataException("SMB creation evidence unavailable.", error);
+        }
+    }
+
+    private ShareJournalEntry Decode(SqliteDataReader row, Guid id, string owner, int offset = 0)
+    {
+        if (row[offset + 3] is not byte[] ciphertext || row[offset] is not string target ||
+            row[offset + 1] is not long pending || row[offset + 2] is not long generation) throw new InvalidDataException();
         var sealedEntry = ciphertext;
         if (pending == 0)
         {
@@ -184,7 +212,13 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
             prior.Result.OperationId != result.OperationId || !Transition(prior.Result, result))
             throw new InvalidOperationException("Invalid SMB operation transition.");
         var next = prior with { Generation = checked(prior.Generation + 1), Result = result };
-        if (!next.Pending) next = next with { Recovery = null };
+        if (!next.Pending)
+        {
+            var proof = prior.Recovery is { Creating: true, Provider: "windows.netshare", CreationPathHash: { } path } creation &&
+                result.Stage == ShareOperationStage.ConfigurationOnly
+                ? CreationDigest(creation.Name, path, creation.ExpectedAfterDigest) : null;
+            next = next with { Recovery = null, CreationProof = proof };
+        }
         await using var connection = Open(write: true);
         await using var command = connection.CreateCommand();
         command.CommandText = """

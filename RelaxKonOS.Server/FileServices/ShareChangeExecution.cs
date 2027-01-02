@@ -36,7 +36,8 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
 {
     private abstract record Submission(ShareRecovery Recovery);
     private sealed record CreationSubmission(ShareCreationPlan Plan) : Submission(new ShareRecovery(
-        "windows.netshare", Plan.Share.Name, null, null, Plan.Intent.ExpectedRevision!, Plan.Evidence.Fingerprint, Creating: true));
+        "windows.netshare", Plan.Share.Name, null, null, Plan.Intent.ExpectedRevision!, Plan.Evidence.Fingerprint, Creating: true,
+        CreationPathHash: WindowsSmbOwnershipLedger.PathHash(Plan.Share.Path)));
 
     private sealed record Publication(string ShareRef, FileShareItem Target, DirectorySecurityEvidence Directory,
         string ExpectedAfterRevision, WindowsSmbOwnershipRecord? Ownership, string AuditAction,

@@ -303,10 +303,10 @@ internal static class PurgeSafety
         var backups = tables.TryGetValue("db_backup_claims", out var backupTable);
         if ((subscriptions && subscriptionTable != "p4_task_claims") ||
             (backups && backupTable != "db_backup_claims")) return false;
-        if (!backups) return true;
-        check.CommandText = "SELECT NOT EXISTS (SELECT 1 FROM db_backup_claims WHERE " +
-            Databases.PostgreSqlBackupClaimLedger.Unsettled + ")";
-        return check.ExecuteScalar() is 1L;
+        var executors = tables.TryGetValue("db_backup_executors", out var executorTable);
+        if (!backups && !executors) return true;
+        return backups && executorTable == "db_backup_executors" &&
+            check.Transaction != null && Databases.PostgreSqlBackupClaimEvidence.Settled(check.Transaction);
     }
 
     internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions, bool ProxyProfiles, bool Tunnels,

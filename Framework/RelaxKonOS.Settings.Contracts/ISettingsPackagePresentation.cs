@@ -16,7 +16,7 @@ public interface ISettingsPackagePresentation : ISettingsPageContentFactory
         ISystemLanguage language, Func<string, string> labels, CancellationToken cancellationToken);
     Control CreatePerformanceOptions(Func<WindowEffects> read, Action<WindowEffects> save, Action close,
         Func<string, string> labels);
-    Control CreateClearData(string title, Func<string, string> labels, Action<AppDataClearSelection?> complete);
+    Control CreateClearData(string title, bool canClearServerData, Func<string, string> labels, Action<AppDataClearSelection?> complete);
 }
 
 public readonly record struct WindowEffects(bool ShowShadows, bool ShowWindowContents, bool ShowThumbnails);

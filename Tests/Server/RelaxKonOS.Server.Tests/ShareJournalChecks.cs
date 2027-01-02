@@ -7,6 +7,27 @@ using RelaxKonOS.Server.Observations;
 
 internal static class ShareJournalChecks
 {
+    internal static async Task RecordCreationAsync(ShareOperationJournal journal, Guid operation, string name,
+        string pathHash, string fingerprint)
+    {
+        var owner = new ObservationScope("fixture", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), null, ObservationPolicy.Smb, null);
+        var entry = (await journal.ReserveReviewedAsync(owner, operation, "fixture",
+            new ShareRecovery("windows.netshare", name, null, null, "before", fingerprint,
+                Creating: true, CreationPathHash: pathHash), default)).Entry!;
+        var sent = await journal.AdvanceAsync(entry, entry.Result with
+            { Stage = ShareOperationStage.Dispatching, NativeCommitted = null }, default);
+        var committed = await journal.AdvanceAsync(sent, sent.Result with
+            { Stage = ShareOperationStage.NativeCommitted, NativeCommitted = true }, default);
+        var done = await journal.AdvanceAsync(committed, committed.Result with
+        {
+            Stage = ShareOperationStage.ConfigurationOnly, VerificationState = ShareVerificationState.ConfigurationOnly,
+            LedgerState = ShareRecordState.Recorded, AuditState = ShareRecordState.Recorded
+        }, default);
+        TestAssert.Assert(done.Recovery == null && done.CreationProof != null &&
+            await journal.FindAsync(owner, operation, default) == done, "Missing authenticated creation link.");
+    }
+
     internal static async Task WriteSettledAsync(string path)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -59,7 +80,7 @@ internal static class ShareJournalChecks
             });
         TestAssert.Assert(await Run() is IStatusCodeHttpResult { StatusCode: 503 } && writes == 0 && !File.Exists(path),
             "Audit preflight created storage or allowed dispatch without a durable sink.");
-        var ledger = new WindowsSmbOwnershipLedger(isolated, host);
+        var ledger = new WindowsSmbOwnershipLedger(isolated, host, DataProtectionProvider.Create(keys));
         var operations = new ShareOperationJournal(isolated, host, DataProtectionProvider.Create(keys));
         await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
         TestAssert.Assert(await ledger.TryReserveCreationAsync("old", new string('A', 64), operation, default) &&
@@ -87,9 +108,58 @@ internal static class ShareJournalChecks
             TestAssert.Assert(Convert.ToInt32(await sql.ExecuteScalarAsync()) == 1,
                 "Failed audit insert committed retention cleanup or exposed the raw path.");
         }
-        var old = await operations.ReserveAsync(owner, operation, intent, "old", recovery, default);
-        TestAssert.Assert(old.Status == ShareReservation.Accepted && (await ledger.ListAsync(default)).Count == 1 &&
-            (await operations.FindAsync(owner, operation, default)) != null, "Missing first installation evidence.");
+        async Task DeniedAsync(Func<Task> read)
+        {
+            try { await read(); throw new Exception("Unverified Windows SMB ownership accepted."); }
+            catch (InvalidDataException) { }
+        }
+        await DeniedAsync(() => ledger.ListAsync(default));
+        await RecordCreationAsync(operations, operation, "old", new string('A', 64), new string('B', 64));
+        var originalOwner = (await ledger.GetAsync("old", default))!;
+        TestAssert.Assert((await ledger.ListAsync(default)).Count == 1, "Missing first installation evidence.");
+        var foreignKeys = new WindowsSmbOwnershipLedger(isolated, host, new EphemeralDataProtectionProvider());
+        await DeniedAsync(() => foreignKeys.GetAsync("old", default));
+        TestAssert.Assert(!await foreignKeys.TryBeginChangeAsync(originalOwner, Guid.NewGuid(), default), "Foreign keys reserved a change.");
+        await using (var proofDb = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))
+        {
+            await proofDb.OpenAsync();
+            await using var proofCommand = proofDb.CreateCommand();
+            proofCommand.CommandText = "UPDATE smb_windows_ownership_ledger SET creation_snapshot=$changed";
+            proofCommand.Parameters.AddWithValue("$changed", new string('F', 64));
+            await proofCommand.ExecuteNonQueryAsync();
+            await DeniedAsync(() => ledger.GetAsync("old", default));
+            await DeniedAsync(() => ledger.ListAsync(default));
+            TestAssert.Assert(!await ledger.TryBeginChangeAsync(originalOwner with { CreationSnapshot = new string('F', 64) },
+                Guid.NewGuid(), default), "Changed fingerprint reserved a share.");
+            proofCommand.Parameters["$changed"].Value = originalOwner.CreationSnapshot!;
+            await proofCommand.ExecuteNonQueryAsync();
+        }
+        TestAssert.Assert(await ledger.GetAsync("old", default) == originalOwner, "Rejected change left a reservation.");
+        var pendingProofId = Guid.NewGuid();
+        var editing = originalOwner with { PendingOperation = pendingProofId, ReconciliationRequired = true };
+        TestAssert.Assert(await ledger.TryBeginChangeAsync(originalOwner, pendingProofId, default) &&
+            !await foreignKeys.TryReleaseUnsentAsync(editing, default) &&
+            !await foreignKeys.TryCompleteAsync(editing, new string('A', 64), default) &&
+            await ledger.GetAsync("old", default) == editing &&
+            await ledger.TryReleaseUnsentAsync(editing, default), "Settlement bypassed the protected creation receipt.");
+        Console.WriteLine("PASS SMB settlement rechecked creation proof on completion and unsent release.");
+        Console.WriteLine("PASS SMB creation proof survived reopen. Missing receipt, foreign keys and substituted creation fingerprint blocked reads and reservation.");
+        // Keep the authenticated creation journal intact across a real 46 -> 47 migration.
+        await using (var oldDb = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))
+        {
+            await oldDb.OpenAsync();
+            await using var downgrade = oldDb.CreateCommand();
+            downgrade.CommandText = """
+                ALTER TABLE smb_windows_ownership_ledger DROP COLUMN protected_state;
+                DELETE FROM relaxkonos_host_schema_migrations WHERE version=47;
+                """;
+            await downgrade.ExecuteNonQueryAsync();
+        }
+        await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
+        await DeniedAsync(() => ledger.GetAsync("old", default));
+        TestAssert.Assert(!await ledger.TryBeginChangeAsync(originalOwner, Guid.NewGuid(), default) &&
+            !PurgeSafety.SmbOwnershipEmpty(path), "Migration discarded or trusted an unsealed share.");
+        Console.WriteLine("PASS SMB 46 to 47 preserved unsealed ownership without granting management or empty-ledger cleanup.");
         File.Move(path, path + ".first");
         try
         {

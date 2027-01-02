@@ -582,14 +582,16 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             });
             return confirmed;
         };
-        appsPage.RequestClearDataAsync = async app =>
+        appsPage.RequestClearDataAsync = async (app, selected) =>
         {
+            bool Current() => selected() && CanResetPreferences();
+            if (!Current()) return null;
+            var clear = appData.PrepareClear(app.Id, Current, serverAvailable: endpoint is null);
             var title = LocalizedText.Format("settings.apps.clear_data_title", app.DisplayName);
             var selection = await context.ShowDialogAsync<AppDataClearSelection?>(window,
-                title, dialog => dialogs.CreateClearData(title, key => LocalizedText.Get(key), dialog.Close), new Size(520, 390));
-            if (selection is null || !appsPage.IsAppDetails || appsPage.SelectedApp?.Id != app.Id) return null;
-            var result = await appData.ClearAsync(app.Id,
-                new AppDataClearOptions(selection.ClearPermissionDecisions, selection.ClearServerData));
+                title, dialog => dialogs.CreateClearData(title, clear.CanClearServerData, key => LocalizedText.Get(key), dialog.Close), new Size(520, 390));
+            if (selection is null || !Current()) return null;
+            var result = await clear.ExecuteAsync(new AppDataClearOptions(selection.ClearPermissionDecisions, selection.ClearServerData));
             return new SettingsAppDataClearResult(result.PermissionDecisionsCleared, result.ServerDataCleared);
         };
 

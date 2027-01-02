@@ -1,0 +1,82 @@
+2027-01-02 +08:00 | Windows native read only, private SQLite fixtures, Linux isolated container
+PowerShell
+dotnet build RelaxKonOS.PrivilegedHelper --no-restore -v quiet *> artifacts/1071-helper.log;if($LASTEXITCODE){Get-Content artifacts/1071-helper.log -Tail 4;exit $LASTEXITCODE};dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1071-build.log; $c=$LASTEXITCODE;rg "error CS" artifacts/1071-build.log | Select-Object -First 6; Get-Content artifacts/1071-build.log -Tail 4;if($c){exit $c};foreach ($case in 'smb-samples-only','file-services-only'){ & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case" *> "artifacts/1071-$case.log"; $c=$LASTEXITCODE;Write-Output "$case $c";Get-Content "artifacts/1071-$case.log" -Tail 5; if($c){exit $c}};dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --smb-windows-inventory RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe *> artifacts/1071-windows.log;$c=$LASTEXITCODE;Get-Content artifacts/1071-windows.log -Tail 9;if($c){exit $c};dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --host-storage-only *> artifacts/1071-host-storage-only.log;$c=$LASTEXITCODE;Get-Content artifacts/1071-host-storage-only.log -Tail 4;exit $c
+foreach ($case in 'file-services-only','host-storage-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1071-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1071-linux-$case.log" -Tail 4;if($c){Write-Output "exit $c"}}
+
+SHA256
+6ffe11a4e92bd468be86c857660c394dc2a799960da1ca55496bc505208e050e  RelaxKonOS.Server/FileServices/WindowsSmbOwnershipLedger.cs
+77271b292843fbeddd991f39791fa93f79172f81502d449297dce737a67dd98f  RelaxKonOS.Server/FileServices/ShareOperationJournal.cs
+04d8baa2aaa73427851121a87f19e0e02494205e890a31d0a6415a5e9663ea83  RelaxKonOS.Server/FileServices/ShareChangeExecution.cs
+3f1cafbebbee7cf3cc08ae93688f80632c16244e60672cbff85811521a8baabe  Tests/Server/RelaxKonOS.Server.Tests/ShareJournalChecks.cs
+9442804b7cacdd6007edee9fc708ab10780072c88b70d780f7427a776f61cfc0  Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs
+8335f23addd1c3d23ee1cf6fbec31923f50e45a1495560b07c4fd7e6ed1f9e90  Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs
+7a069706fa4c3c359cdd0c6391df5f30124c52c569d2ad7de9d040bf339cf664  Tests/Server/RelaxKonOS.Server.Tests/FileServiceChecks.cs
+5032d8716986f47977dcadd50153962518fe346faf54a9e8f8809644920d3260  Tests/Server/RelaxKonOS.Server.Tests/WindowsShareAccessLiveChecks.cs
+100dc82f3ca6466a6b0cfdcde39c0b14f7fd3f174fdc2d243a7356f8fd58ffd8  Tests/Server/RelaxKonOS.Server.Tests/ShareCreationChecks.cs
+10666795696da2f1f5f428a4b752332e51a20e320dcf3e16e6df5f501ad5e12b  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe
+33c359d156abc01aca362a49df2713f6a9e474c5b2c97fdcc749837db98a1a67  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+48c3f93fc52f8b4be99e48ecf67f49404174f67cbd1cfa4e893186b9e025603e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+0a923b0330ca074fb4fb730def74383e0c96d7a5fb644454d8ce841c2366ac7b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+41306ad4a49b4f379a68a26bde2dbb9381bde1d2032c1a6c556d876c5f1bde27  artifacts/1071-build.log
+666c55d4510f47abfe6b711cad606736b3a0bb7ebbc3fc6e156103201a16df5f  artifacts/1071-file-services-only.log
+c1a3171f68675b1e502ed21d33111e2a4355847133425cf3ce2b19f578ccdc2a  artifacts/1071-helper.log
+99185970404db2598c06ef6dcbdcd4d0a586642ad988bf394cbad46950611f64  artifacts/1071-host-storage-only.log
+abb7af0c5576a008ad13fa96ddc1d103d2bb622ca590061f3772721ebcfb3b48  artifacts/1071-linux-file-services-only.log
+99185970404db2598c06ef6dcbdcd4d0a586642ad988bf394cbad46950611f64  artifacts/1071-linux-host-storage-only.log
+dd9ccb816d60c03c634b9845fce64b76248b2ffc9c44639f88e5ab88efb79317  artifacts/1071-smb-samples-only.log
+1c40abedba8068956bbc44ef4e6882669e6bc063d96c7c584c06cdfa3e558055  artifacts/1071-windows.log
+
+1071-build.log
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.09
+
+1071-file-services-only.log
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+
+1071-helper.log
+    0 个警告
+    0 个错误
+
+已用时间 00:00:04.53
+
+1071-host-storage-only.log
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB settlement rechecked creation proof on completion and unsent release.
+PASS SMB creation proof survived reopen. Missing receipt, foreign keys and substituted creation fingerprint blocked reads and reservation.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1071-linux-file-services-only.log
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+
+1071-linux-host-storage-only.log
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB settlement rechecked creation proof on completion and unsent release.
+PASS SMB creation proof survived reopen. Missing receipt, foreign keys and substituted creation fingerprint blocked reads and reservation.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1071-smb-samples-only.log
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+
+1071-windows.log
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native parent and private SQLite reservation: complete=True, changed operation and path refused, exact release restored previous coverage.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS native Windows inventory preserved while private ledger rejected missing proof and accepted bound operation.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS Windows SMB invalid names rejected at reservation, observation, change, release, completion and purge preflight.

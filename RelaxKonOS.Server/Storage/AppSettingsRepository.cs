@@ -1,4 +1,8 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Registry;
+using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Protocol.AppSettings;
 using RelaxKonOS.Server.Domain;
 
@@ -8,7 +12,7 @@ public interface IAppSettingsRepository
 {
     AppSetting? Find(Guid userId, AppSettingsScope scope, Guid scopeId, string appId, string key);
     AppSettingsWriteResult Upsert(Action requireControl, AppSetting setting, long? expectedRevision);
-    int DeleteForApp(Action requireControl, Guid userId, string appId);
+    Task<int> ClearAsync(Action requireControl, Guid userId, string appId, CancellationToken cancellationToken);
 }
 
 public sealed record AppSettingsWriteResult(AppSetting? Setting, bool IsConflict)
@@ -17,7 +21,7 @@ public sealed record AppSettingsWriteResult(AppSetting? Setting, bool IsConflict
 }
 
 /// <summary>Development-only in-memory implementation. Mirrors the SQLite optimistic-concurrency semantics.</summary>
-public sealed class InMemoryAppSettingsRepository : IAppSettingsRepository
+public sealed class InMemoryAppSettingsRepository(InMemoryRegistryRepository registry) : IAppSettingsRepository
 {
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<(Guid UserId, AppSettingsScope Scope, Guid ScopeId, string AppId, string Key), AppSetting> _items = new();
@@ -54,16 +58,21 @@ public sealed class InMemoryAppSettingsRepository : IAppSettingsRepository
         }
     }
 
-    public int DeleteForApp(Action requireControl, Guid userId, string appId)
+    public Task<int> ClearAsync(Action requireControl, Guid userId, string appId, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
-            var keys = _items.Keys.Where(key => key.UserId == userId
-                && key.AppId.Equals(appId, StringComparison.Ordinal)).ToArray();
-            requireControl();
-            foreach (var key in keys)
-                _items.TryRemove(key, out _);
-            return keys.Length;
+            var keys = _items.Keys.Where(key => key.UserId == userId && key.AppId == appId).ToArray();
+            void ClearPrivate()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                requireControl();
+                foreach (var key in keys) _items.TryRemove(key, out _);
+            }
+            if (appId == ExplorerReset.AppId)
+                return Task.FromResult(keys.Length + registry.ResetExplorer(userId, ClearPrivate));
+            ClearPrivate();
+            return Task.FromResult(keys.Length);
         }
     }
 
@@ -73,4 +82,28 @@ public sealed class InMemoryAppSettingsRepository : IAppSettingsRepository
         AppId = value.AppId, Key = value.Key, ValueJson = value.ValueJson,
         SchemaVersion = value.SchemaVersion, Revision = value.Revision, UpdatedAt = value.UpdatedAt,
     };
+}
+
+/// <summary>Reset existing view roots in place. Reusing revision zero would let stale editors overwrite a new view.</summary>
+internal static class ExplorerReset
+{
+    internal const string AppId = "relaxkonos.explorer";
+    private static readonly string Defaults = JsonSerializer.Serialize(
+        WorkspaceConfigurationRegistry.ExplorerDefaults, RelaxKonOsJsonOptions.Default);
+
+    internal static RegistryEntry[] Plan(Guid userId, IEnumerable<RegistryEntry> entries)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return entries.Where(x => x.UserId == userId && x.Scope == RegistryScope.Workspace &&
+                x.Path == WorkspaceConfigurationRegistry.ExplorerPath && x.Name == WorkspaceConfigurationRegistry.DefaultValueName &&
+                (x.ValueJson != Defaults || x.ValueType != RegistryValueType.Json || x.State != RegistryEntryState.Synced ||
+                 x.AppliedRevision != x.Revision || x.LastErrorCode is not null || x.LastErrorMessage is not null))
+            .Select(x => new RegistryEntry
+            {
+                UserId = userId, Scope = x.Scope, ScopeId = x.ScopeId, Path = x.Path, Name = x.Name,
+                ValueJson = Defaults, ValueType = RegistryValueType.Json, State = RegistryEntryState.Synced,
+                Revision = checked(x.Revision + 1), AppliedRevision = checked(x.Revision + 1),
+                DesiredUpdatedAt = now, DesiredUpdatedBy = userId.ToString("D"), AppliedAt = now,
+            }).ToArray();
+    }
 }

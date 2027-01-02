@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.SignalR;
 using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Protocol.Registry;
 using RelaxKonOS.Server.Registry;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Server.Storage;
 
@@ -17,21 +19,23 @@ public sealed class SettingsSubscriptions
     internal ConcurrentDictionary<string, byte> Initial { get; } = new();
     internal Channel<byte> Wake { get; } = Channel.CreateBounded<byte>(new BoundedChannelOptions(1)
     { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
-    internal sealed record Subscription(Guid UserId, Guid WorkspaceId, Guid? DeviceId);
+    internal sealed record Subscription(Guid UserId, Guid WorkspaceId, Guid DeviceId, ClaimsPrincipal Principal, Action Abort);
     internal void Signal() => Wake.Writer.TryWrite(0);
 }
 
-[Authorize]
+[Authorize(Policy = WorkspaceEndpoints.ReadPolicy)]
 public sealed class SettingsChangesHub(IWorkspaceRepository workspaces, SettingsSubscriptions subscriptions)
     : Hub<ISettingsChangesClient>
 {
+    [Authorize(Policy = WorkspaceEndpoints.ReadPolicy)]
     public Task Subscribe(Guid workspaceId)
     {
-        var subject = Context.User?.FindFirst("sub")?.Value ?? Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if (!Guid.TryParse(subject, out var userId) || workspaces.FindById(workspaceId) is not { } workspace || workspace.UserId != userId)
+        if (Context.User is not { } user || BusinessRemovalScope.From(user) is not { } login ||
+            login.WorkspaceId != workspaceId || workspaces.FindById(workspaceId)?.UserId != login.UserId)
             throw new HubException("settings.workspace_unavailable");
-        var device = Guid.TryParse(Context.User?.FindFirst("device_id")?.Value, out var id) ? id : (Guid?)null;
-        subscriptions.Connections[Context.ConnectionId] = new SettingsSubscriptions.Subscription(userId, workspaceId, device);
+        var principal = new ClaimsPrincipal(user.Identities.Select(identity => identity.Clone()));
+        subscriptions.Connections[Context.ConnectionId] = new SettingsSubscriptions.Subscription(
+            login.UserId, workspaceId, login.DeviceId, principal, Context.Abort);
         subscriptions.Initial[Context.ConnectionId] = 0;
         subscriptions.Signal();
         return Task.CompletedTask;
@@ -48,7 +52,7 @@ public sealed class SettingsChangesHub(IWorkspaceRepository workspaces, Settings
 /// <summary>Bounded wake-ups and revision-only invalidations; idle subscriptions do not scan or parse settings.</summary>
 public sealed class SettingsChangesBroadcastService(SettingsSubscriptions subscriptions, IRegistryRepository registry,
     ServerRuntimeSettingsStore runtime, IHubContext<SettingsChangesHub, ISettingsChangesClient> hub,
-    ILogger<SettingsChangesBroadcastService> logger) : BackgroundService
+    IServiceScopeFactory scopes, ILogger<SettingsChangesBroadcastService> logger) : BackgroundService
 {
     private readonly ConcurrentDictionary<(Guid, RegistryScope, Guid, string), RegistrySettingsChanged> _pending = new();
     private readonly Dictionary<(string, RegistryScope, Guid, string), RegistrySettingsChanged> _delivered = new();
@@ -76,8 +80,7 @@ public sealed class SettingsChangesBroadcastService(SettingsSubscriptions subscr
                     if (!subscriptions.Initial.TryRemove(id, out _) || !subscriptions.Connections.TryGetValue(id, out var sub)) continue;
                     foreach (var definition in RegistrySchema.Definitions)
                     {
-                        var scopeId = definition.Scope == RegistryScope.Workspace ? sub.WorkspaceId : sub.DeviceId;
-                        if (scopeId is not { } scope) continue;
+                        var scope = definition.Scope == RegistryScope.Workspace ? sub.WorkspaceId : sub.DeviceId;
                         var entry = registry.Find(sub.UserId, definition.Scope, scope, definition.Path, definition.Name);
                         if (entry is not null)
                             await DeliverAsync(id, sub, new RegistrySettingsChanged(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision), stoppingToken);
@@ -101,6 +104,20 @@ public sealed class SettingsChangesBroadcastService(SettingsSubscriptions subscr
         if (_delivered.TryGetValue(key, out var previous) && (previous.Revision > change.Revision || previous == change || previous.Revision == change.Revision && previous.PersistedRevision is { } persisted && persisted >= (change.PersistedRevision ?? -1))) return;
         try
         {
+            // Recheck after coalescing, including initial and retried deliveries. An idle connection does no polling.
+            await using var scope = scopes.CreateAsyncScope();
+            var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+            var result = await authorization.AuthorizeAsync(subscription.Principal, null, WorkspaceEndpoints.ReadPolicy);
+            if (!subscriptions.Connections.TryGetValue(id, out current) || !ReferenceEquals(current, subscription)) return;
+            if (!result.Succeeded)
+            {
+                if (subscriptions.Connections.TryRemove(new KeyValuePair<string, SettingsSubscriptions.Subscription>(id, subscription)))
+                {
+                    subscriptions.Initial.TryRemove(id, out _);
+                    subscription.Abort();
+                }
+                return;
+            }
             if (change.Scope == RegistryScope.Workspace && change.Path == WorkspaceConfigurationRegistry.DesktopPath)
                 await hub.Clients.Client(id).OnWorkspaceSettingsChanged(new WorkspaceSettingsChanged(change.ScopeId, change.Revision, change.PersistedRevision));
             else await hub.Clients.Client(id).OnRegistrySettingsChanged(change);

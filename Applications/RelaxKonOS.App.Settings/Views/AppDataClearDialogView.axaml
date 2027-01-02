@@ -16,11 +16,13 @@
                 </CheckBox>
                 <TextBlock Margin="28,0,0,4" Text="{loc:Loc settings.apps.clear_data.permissions_hint}"
                            FontSize="12" Opacity="0.8" TextWrapping="Wrap" />
-                <CheckBox x:Name="ClearServerDataOption" IsChecked="{Binding ClearServerData, Mode=TwoWay}"
+                <CheckBox x:Name="ClearServerDataOption" IsEnabled="{Binding CanClearServerData}" IsChecked="{Binding ClearServerData, Mode=TwoWay}"
                           AutomationProperties.Name="{loc:Loc settings.apps.clear_data.server}">
                     <TextBlock Text="{loc:Loc settings.apps.clear_data.server}" TextWrapping="Wrap" />
                 </CheckBox>
-                <TextBlock Margin="28,0,0,4" Text="{loc:Loc settings.apps.clear_data.server_hint}"
+                <TextBlock Margin="28,0,0,4" IsVisible="{Binding CanClearServerData}" Text="{loc:Loc settings.apps.clear_data.server_hint}"
+                           FontSize="12" Opacity="0.8" TextWrapping="Wrap" />
+                <TextBlock Margin="28,0,0,4" IsVisible="{Binding !CanClearServerData}" Text="{loc:Loc settings.apps.clear_data.server_unavailable}"
                            FontSize="12" Opacity="0.8" TextWrapping="Wrap" />
             </StackPanel>
         </ScrollViewer>

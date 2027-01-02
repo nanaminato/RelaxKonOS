@@ -20,6 +20,9 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
     ServerRuntimeSettingsStore? runtime = null, WorkspaceWallpaperStore? wallpapers = null) : IRegistryRepository, IHostedService
 {
     public event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
+    // A flush owns its snapshot through durable publication and acknowledgement.
+    // Reset cannot race an older snapshot into writing cleared Explorer values back.
+    private readonly SemaphoreSlim _persistence = new(1, 1);
     private readonly SemaphoreSlim _flushSignal = new(0, 1);
     private void SignalFlush() { if (_flushSignal.CurrentCount == 0) _flushSignal.Release(); }
     private void Notify(RegistryEntry entry) => Changed?.Invoke(new RegistrySettingsChanged(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Revision, entry.AppliedRevision));
@@ -269,7 +272,41 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
         if (candidates.Count == 0) _retiredWallpapers.Remove(key);
     }
 
+    internal async Task<int> ResetExplorerAsync(Guid userId, Func<RelaxKonOsDbContext, RegistryEntry[], int> commit, CancellationToken cancellationToken)
+    {
+        RegistryEntry[] resets;
+        int deleted;
+        await _persistence.WaitAsync(cancellationToken);
+        try
+        {
+            // A failed reset cannot leave tracked mutations in the request context for a later SaveChanges.
+            using var isolated = dbFactory.CreateDbContext();
+            lock (_gate)
+            {
+                resets = ExplorerReset.Plan(userId, _entries.Values);
+                deleted = commit(isolated, resets);
+                foreach (var reset in resets)
+                {
+                    var key = EntryKey.From(reset);
+                    _entries[key] = reset;
+                    _dirty.Remove(key);
+                    _deleted.Remove(key);
+                }
+            }
+        }
+        finally { _persistence.Release(); }
+        foreach (var reset in resets) Notify(reset);
+        return deleted + resets.Length;
+    }
+
     internal async Task<bool> FlushAsync(CancellationToken cancellationToken)
+    {
+        await _persistence.WaitAsync(cancellationToken);
+        try { return await FlushSnapshotAsync(cancellationToken); }
+        finally { _persistence.Release(); }
+    }
+
+    private async Task<bool> FlushSnapshotAsync(CancellationToken cancellationToken)
     {
         Dictionary<EntryKey, RegistryEntry> dirty;
         EntryKey[] deleted;

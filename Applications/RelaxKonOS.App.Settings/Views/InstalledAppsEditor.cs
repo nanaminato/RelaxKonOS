@@ -69,7 +69,7 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
     /// <summary>Provided by Settings so an uninstall always has an explicit confirmation step.</summary>
     public Func<ApplicationInfo, Task<bool>>? RequestUninstallConfirmationAsync { get; set; }
     /// <summary>Provided by Settings to choose and clear one application's data categories.</summary>
-    public Func<ApplicationInfo, Task<SettingsAppDataClearResult?>>? RequestClearDataAsync { get; set; }
+    public Func<ApplicationInfo, Func<bool>, Task<SettingsAppDataClearResult?>>? RequestClearDataAsync { get; set; }
 
     [ObservableProperty] private AppsSubpage _subpage = AppsSubpage.InstalledApps;
     [ObservableProperty] private ApplicationInfo? _selectedApp;
@@ -246,7 +246,7 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
         IsClearingData = true;
         try
         {
-            var result = await RequestClearDataAsync(selected);
+            var result = await RequestClearDataAsync(selected, Current);
             if (result is null || !Current())
                 return;
             SetActionStatus(result.ServerDataCleared && result.PermissionDecisionsCleared
@@ -329,9 +329,9 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
         OnPropertyChanged(nameof(IsAppDetails));
     }
 
-    partial void OnSelectedAppChanged(ApplicationInfo? oldValue, ApplicationInfo? value)
+    partial void OnSelectedAppChanged(ApplicationInfo? oldValue, ApplicationInfo? newValue)
     {
-        if (oldValue?.Id != value?.Id)
+        if (oldValue?.Id != newValue?.Id)
         {
             _selectionRevision++;
             _browserGeneration++;
@@ -341,7 +341,7 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
             SetBrowserStatus(null);
             OnPropertyChanged(nameof(CanEditBrowserTarget));
         }
-        SelectedAppIconImage = _disposed ? null : AppIconImageLoader.Load(value?.IconPath);
+        SelectedAppIconImage = _disposed ? null : AppIconImageLoader.Load(newValue?.IconPath);
         OnPropertyChanged(nameof(HasSelectedAppPermissions));
         OnPropertyChanged(nameof(CanUninstallSelectedApp));
         OnPropertyChanged(nameof(SelectedAppPermissionSummary));

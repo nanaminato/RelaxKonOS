@@ -1,0 +1,85 @@
+smb-request-1106 | selected assertions, see report for scope and prior failed attempts.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --file-services-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --file-services-only"
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --smb-windows-inventory (Resolve-Path RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe).Path
+
+SHA256
+4603dadc30f009d6462cd0d4080a2a162ed39506b612dcb5e3061ee972006225  RelaxKonOS.Server/FileServices/ShareReadSession.cs
+9234e7be8b6e4484af199baaa28080dae46dafef843f519e5cf45695d025fa83  RelaxKonOS.Server/Endpoints/FileServiceEndpoints.cs
+04d8baa2aaa73427851121a87f19e0e02494205e890a31d0a6415a5e9663ea83  RelaxKonOS.Server/FileServices/ShareChangeExecution.cs
+8c96ebf82b96947856b3097dec5ad202498ba70f2f27636a7c8e1c7c0ebaca34  RelaxKonOS.Server/FileServices/ShareCreationExecution.cs
+64f05a4fca70b8c88da2ae3b38312520b7f3f2820e934ec1d367bf8334ec3f33  Tests/Server/RelaxKonOS.Server.Tests/ShareApplyChecks.cs
+46dda8d20391667a2e62b48688dd10e6e11c6224e7ace2b424854fc6e4ed190d  Tests/Server/RelaxKonOS.Server.Tests/ShareCreationChecks.cs
+d9b421111b81c7822ee9d675472d9ce70909dd2b64418f2f5505e9323db2ffaf  Tests/Server/RelaxKonOS.Server.Tests/ShareReadSessionChecks.cs
+9c7180c897e6be55362e4af8924253e493854cfde5a836e566cc0a11b44d1f79  Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs
+10666795696da2f1f5f428a4b752332e51a20e320dcf3e16e6df5f501ad5e12b  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe
+f4a697da61ca98402ed85fe6553327e8cc757de196897b710cb26473c314714c  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+5ae52795e3603e3672f8e40d593ad38657d461a96ba04459ca3eaa516950c595  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+6167804c28e64806e2622046b525f271c569d3341714f61e526e3fb91069c495  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+1170f726ee37dafe23620915f5e23cdf481635ace05fb65ad3b79e2985e4d55c  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+4d6153e108123a09e955a7fa1e7a60db2e41b4be3f04ed280b531f12c0f5d290  artifacts/1106-build-Server.log
+3a122b859f53f845f897241c5b87047d87d989b60f72f8468c4ed39175945990  artifacts/1106-win-file-services.log
+02ea77ed670b17d6576793a6c8fea9cf820fe40c5dec9d99f7112afb72c71671  artifacts/1106-linux-file-services.log
+91b55015d3bb82198fa87de9dcaf4c1e0e142ca3935ed008b638f06c67df08de  artifacts/1106-native.log
+
+1106-build-Server.log 2027-01-02T05:33:18.461112+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:10.79
+
+1106-win-file-services.log 2027-01-02T05:33:20.714182+08:00
+PASS lines: 268
+PASS SMB HTTP 3 host reads, service elevation and revocation during Helper read.
+PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.
+PASS SMB read, queued control, account actions and post-dispatch audit isolated by caller and grant.
+PASS SMB audit preflight lost elevation or caller without reserving an operation.
+PASS SMB unsent edit restores prior ownership and preserves original audit actor
+PASS SMB dispatched edit audits original actor and limits readback to authorized replay
+PASS SMB changed reservation before dispatch and after native audit, no repeated write.
+PASS SMB unsent creation parent, no native dispatch or replay, name released
+PASS SMB unsent creation parent-audit, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-replaced, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-incomplete, no native dispatch or replay, marker retained
+PASS SMB unsent creation original actor, no retry dispatch, audited rejection released name
+PASS SMB unsent creation original actor, no retry dispatch, audit gap retained marker
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+PASS SMB creation references, scope separation, expiry and inventory revisions.
+PASS local SMB directory evidence and closed request shape.
+PASS SMB rejects same-login principal swaps during native listing and host status.
+PASS SMB rejects principal replacement during management authorization before disclosing share references.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.
+
+1106-linux-file-services.log 2027-01-02T05:33:22.157748+08:00
+PASS lines: 264
+PASS SMB HTTP 4 host reads, service elevation and revocation during Helper read.
+PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.
+PASS SMB read, queued control, account actions and post-dispatch audit isolated by caller and grant.
+PASS SMB audit preflight lost elevation or caller without reserving an operation.
+PASS SMB unsent edit restores prior ownership and preserves original audit actor
+PASS SMB dispatched edit audits original actor and limits readback to authorized replay
+PASS SMB changed reservation before dispatch and after native audit, no repeated write.
+PASS SMB unsent creation parent, no native dispatch or replay, name released
+PASS SMB unsent creation parent-audit, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-replaced, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-incomplete, no native dispatch or replay, marker retained
+PASS SMB unsent creation original actor, no retry dispatch, audited rejection released name
+PASS SMB unsent creation original actor, no retry dispatch, audit gap retained marker
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+PASS SMB creation references, scope separation, expiry and inventory revisions.
+PASS local SMB directory evidence and closed request shape.
+PASS SMB rejects same-login principal swaps during native listing and host status.
+PASS SMB rejects principal replacement during management authorization before disclosing share references.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.
+
+1106-native.log 2027-01-02T05:33:28.894744+08:00
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native SMB listing delivered once, same-login swap after second Helper read forbidden.
+PASS Windows native parent and private SQLite reservation: complete=True, changed operation and path refused, exact release restored previous coverage.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS native Windows inventory preserved while private ledger rejected missing proof and accepted bound operation.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS Windows SMB invalid names rejected at reservation, observation, change, release, completion and purge preflight.

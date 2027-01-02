@@ -1,0 +1,145 @@
+2027-01-02 +08:00 | Windows loopback and isolated Linux container. Test host proxy, runtime and controller.
+PowerShell
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1076-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1076-build.log -Tail 6;if($c){exit $c};foreach($case in 'system-proxy-only','proxy-observation-lease-only','proxy-settings-boundary-only','proxy-tun-boundary-only','subscription-recovery-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1076-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1076-$case.log" -Tail 8;if($c){exit $c}};foreach ($case in 'system-proxy-only','proxy-observation-lease-only','proxy-settings-boundary-only','proxy-tun-boundary-only','subscription-recovery-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1076-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1076-linux-$case.log" -Tail 4;if($c){exit $c}};dotnet build Tests/ManagedRuntimes --no-restore -v quiet *> artifacts/1076-managed.log;$c=$LASTEXITCODE;Get-Content artifacts/1076-managed.log -Tail 5;if($c){exit $c};dotnet Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> artifacts/1076-publish.log;$c=$LASTEXITCODE;Get-Content artifacts/1076-publish.log -Tail 7;if($c){exit $c}
+$runner=(Resolve-Path Tests/ManagedRuntimes/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.ManagedRuntimes.Tests.dll mihomo-publication-only *> "artifacts/1076-linux-publish.log";$c=$LASTEXITCODE;Get-Content "artifacts/1076-linux-publish.log" -Tail 4;if($c){exit $c}
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --proxy-core-safety-only *> artifacts/1076-proxy-core-safety-only.log;$c=$LASTEXITCODE;Get-Content artifacts/1076-proxy-core-safety-only.log -Tail 2;if($c){exit $c};foreach ($case in 'proxy-core-safety-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1076-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1076-linux-$case.log" -Tail 4;if($c){exit $c}}
+
+SHA256
+df692ed9ca89774c9ff498bd06d2fb13b20b14ebf9aa5482228cf9d64c354068  RelaxKonOS.Server/Endpoints/ProxyEndpoints.cs
+d1d355ce3e69d1c98cb5532090bcf35baf99f0c3df13f2a5a397c20f6e180648  RelaxKonOS.Server/Endpoints/ProxySubscriptionRemovalEndpoints.cs
+6e53f793cf5a9ede4197c75bf2fa04d67aaeb647a3dc9b9e3bad36d19c43a673  RelaxKonOS.Server/Proxy/Mihomo/MihomoSettingsService.cs
+06a67e8408c1d38259e11672cb9f8beab4c107b5f3474416d226166fec37530d  RelaxKonOS.Server/Proxy/Mihomo/MihomoPublicationStore.cs
+3fb5ba6be9bc11896d4fb6ce75400b6200a287fa418bc8f02b62aa0016cfbf2f  RelaxKonOS.Server/Proxy/Mihomo/MihomoConfigurationPublicationService.cs
+53bddd4b8f761507e9b2f379233065e976b76c0ec8f0bb9316fc9cd0414e6d8c  RelaxKonOS.Server/Proxy/Mihomo/MihomoConfigurationPublicationPorts.cs
+88c036896fda31417dcca95a35cd10f7cde095172b5bb0caca03f4b492529a25  RelaxKonOS.Server/Proxy/IProxyContracts.cs
+96d7ee927ced2f2a6e0a426e8ec31687a376c5f8a6c2c127ede7f17fb1439c52  Tests/Server/RelaxKonOS.Server.Tests/ProxyObservationLeaseChecks.cs
+c831a6df4c354006cdab4c716005cb3c76e0d0f83f8421d7009cc2a629b00569  Tests/Server/RelaxKonOS.Server.Tests/SystemProxyChecks.cs
+314af3d3b3961808b57e4674b75ef60912f950b6945c98d594e32f53d84e6702  Tests/Server/RelaxKonOS.Server.Tests/ProxyTunBoundaryChecks.cs
+af5904f582f43ba0bc0a357eb5f9e198dd40db2a2ad49195008f3eb9cbd3c61c  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+c1436376004f6be64b0c35fb4b8d76d607f1e0b8d894da30dedc280627bb6a5e  Tests/Server/RelaxKonOS.Server.Tests/ProxyCoreSafetyChecks.cs
+4a1abe667f64aec3ede00e7ce78bf3a5c6879dc05408b412c777abc029342546  Tests/ManagedRuntimes/MihomoPublicationTransactionChecks.cs
+b0dd4f7c8a82c73d439341e78b56a30526ca4c3bc8e5109eeaebc8d4e89f46a5  Tests/ManagedRuntimes/MihomoServerPublicationAcceptance.cs
+26f6866d3fa3f1f9a7ba8ba916f24a2667a7916bc704ca867ca410abae418b45  Tests/ManagedRuntimes/ProxyAuthenticatedPublicationChecks.DirectFixtures.cs
+bc61cf0424acb2ba6a136bd8d355f5c1643a2b1bfabb1691a426c666540c7c8f  Tests/ManagedRuntimes/ProxyAuthenticatedPublicationChecks.DirectReload.cs
+715772d7273fca5c1b60310441e803e301016c226bd46d14d735a1ce9799f591  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+8f455d9cd3cfacf34613c514b65f985adb199e23512f96682c6b2decf06053f0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+9eb129c33d29dbf9cd73fc1ad4fe45a47f5d8e030b35c4669248856934b4e912  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll
+715772d7273fca5c1b60310441e803e301016c226bd46d14d735a1ce9799f591  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.Server.dll
+0aaba9b5095a92ed7c912e9df453d3ceab6261e328413b237d8bd77c599e6cc3  artifacts/1076-build.log
+efaae86586091594c2229313a3e8cc512427409a59672f0e3bb73b108657ed97  artifacts/1076-linux-proxy-core-safety-only.log
+70c589523428c4d26fae62d23b5bdf6dbf5f26ef3af78df1d392a9718d80f36b  artifacts/1076-linux-proxy-observation-lease-only.log
+3cf28bd528d1027631c29547919b66a8e01be4ab06c53625bca9a82cb34ff95f  artifacts/1076-linux-proxy-settings-boundary-only.log
+2901277a0d5011e8fbd9aca6c8f7c13f0be865ad6fdfe3fa95eeb77454800d82  artifacts/1076-linux-proxy-tun-boundary-only.log
+201d57253c1d3bf776f70a305b6752903dfa76c4ed56ab3cd9adc0487e8336f1  artifacts/1076-linux-publish.log
+71e450006675a780c8763d4bdf91cbb9fa61e17ead77a4fde910c71256146ff0  artifacts/1076-linux-subscription-recovery-only.log
+20007ca7bc39bd873ecb813e4807451039ba29ec22198688dde7b64a5d27c051  artifacts/1076-linux-system-proxy-only.log
+a36fad1b39013e6503be2e8997e4750b4e6da87a3b89afe1aa471d7114bded95  artifacts/1076-managed.log
+0cf893520f67bbc868cdf3c038895bebedf186328be5d6df3fb3abddf4fdbc6a  artifacts/1076-proxy-core-safety-only.log
+70c589523428c4d26fae62d23b5bdf6dbf5f26ef3af78df1d392a9718d80f36b  artifacts/1076-proxy-observation-lease-only.log
+ca983d22775979f7d3e8aea04e47775c49fed28cd133ff7946c8d3bfe15f149b  artifacts/1076-proxy-settings-boundary-only.log
+2901277a0d5011e8fbd9aca6c8f7c13f0be865ad6fdfe3fa95eeb77454800d82  artifacts/1076-proxy-tun-boundary-only.log
+c414c6c2e35dbdd927773bc0c95fb954393d35cb444e78e8300db3c2002aa5d0  artifacts/1076-publish.log
+98885947db59d3a88ef8b5167e21f5e0894f657efc4e6f909e12d122b5bfac5f  artifacts/1076-subscription-recovery-only.log
+20007ca7bc39bd873ecb813e4807451039ba29ec22198688dde7b64a5d27c051  artifacts/1076-system-proxy-only.log
+
+1076-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:06.88
+
+1076-linux-proxy-core-safety-only.log
+PASS CORE PROXY 11: A matching protected index avoids decrypting the original state
+PASS CORE PROXY 14: An authenticated but stale index cannot hide the original pending publication
+PASS CORE PROXY 15: A recovered index preserves pending work without another ledger decryption
+PASS CORE PROXY 16: A damaged index falls back to the authoritative pending publication
+PASS CORE PROXY 17: A missing index preserves expiry recovery for existing ledgers
+PASS CORE PROXY 18: A linked index cannot hide pending work or redirect index repair
+PASS CORE PROXY 19: An unavailable index cannot prevent committing or detecting a disabled published grant
+PASS CORE PROXY 21: A failed Core restore retains its durable marker and scheduled recovery without management
+PASS CORE PROXY 50: A matching protected index avoids decrypting the original state
+PASS CORE PROXY 53: An authenticated but stale index cannot hide the original pending publication
+PASS CORE PROXY 54: A recovered index preserves pending work without another ledger decryption
+PASS CORE PROXY 55: A damaged index falls back to the authoritative pending publication
+PASS CORE PROXY 56: A missing index preserves expiry recovery for existing ledgers
+PASS CORE PROXY 57: A linked index cannot hide pending work or redirect index repair
+PASS CORE PROXY 58: An unavailable index cannot prevent committing or detecting a disabled published grant
+Core Proxy safety ownership checks passed: 72
+Proxy residency and independent assembly checks passed: 33
+Proxy lifecycle/TUN scope checks passed: 49
+
+1076-linux-proxy-observation-lease-only.log
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1076-linux-proxy-settings-boundary-only.log
+Proxy settings boundary checks passed: 32
+
+1076-linux-proxy-tun-boundary-only.log
+TUN execution boundary checks passed: 38
+
+1076-linux-publish.log
+Mihomo Server publication transaction checks passed: 116
+
+1076-linux-subscription-recovery-only.log
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1076-linux-system-proxy-only.log
+PASS settings revoked while waiting, before checkpoint, at protected rename and before local trust save.
+System proxy capability, PAC gating, apply/persist rollback, concurrent guard and pending publication checks passed.
+
+1076-managed.log
+    0 个警告
+    0 个错误
+
+已用时间 00:00:05.32
+
+1076-proxy-core-safety-only.log
+PASS CORE PROXY 11: A matching protected index avoids decrypting the original state
+PASS CORE PROXY 14: An authenticated but stale index cannot hide the original pending publication
+PASS CORE PROXY 15: A recovered index preserves pending work without another ledger decryption
+PASS CORE PROXY 16: A damaged index falls back to the authoritative pending publication
+PASS CORE PROXY 17: A missing index preserves expiry recovery for existing ledgers
+PASS CORE PROXY 18: An unavailable index cannot prevent committing or detecting a disabled published grant
+PASS CORE PROXY 20: A failed Core restore retains its durable marker and scheduled recovery without management
+PASS CORE PROXY 49: A matching protected index avoids decrypting the original state
+PASS CORE PROXY 52: An authenticated but stale index cannot hide the original pending publication
+PASS CORE PROXY 53: A recovered index preserves pending work without another ledger decryption
+PASS CORE PROXY 54: A damaged index falls back to the authoritative pending publication
+PASS CORE PROXY 55: A missing index preserves expiry recovery for existing ledgers
+PASS CORE PROXY 56: An unavailable index cannot prevent committing or detecting a disabled published grant
+Core Proxy safety ownership checks passed: 70
+Proxy residency and independent assembly checks passed: 33
+Proxy lifecycle/TUN scope checks passed: 49
+
+1076-proxy-observation-lease-only.log
+PASS PROXY SHARED TRAFFIC: one sample for overlapping readers, last cancellation drains before a fresh read
+PASS settings HTTP denied before dispatch and after audit, with module lease released.
+PASS PROXY WRITE HTTP DRAIN: settings, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY WRITE HTTP DRAIN: profile apply, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY WRITE HTTP DRAIN: profile activation, authorization, accepted task, audit, actual response and asynchronous cleanup
+PASS PROXY OVERVIEW CLEANUP QUARANTINE: original code and work retained past the idle window
+PASS PROXY OBSERVATION HTTP DRAIN: runtime, groups, controller configuration, connections, traffic and logs preserve authorization, cancellation, response and cleanup
+PASS PROXY WRITE CLEANUP QUARANTINE: original scope, completed response and single execution retained
+
+1076-proxy-settings-boundary-only.log
+Proxy settings boundary checks passed: 31
+
+1076-proxy-tun-boundary-only.log
+TUN execution boundary checks passed: 38
+
+1076-publish.log
+Mihomo Server publication transaction checks passed: 115
+
+1076-subscription-recovery-only.log
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1076-system-proxy-only.log
+PASS settings revoked while waiting, before checkpoint, at protected rename and before local trust save.
+System proxy capability, PAC gating, apply/persist rollback, concurrent guard and pending publication checks passed.

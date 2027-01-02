@@ -66,6 +66,7 @@
 | **TunnelDefinition / TunnelSecret / TunnelServerProfile** | ✅ SQLite | FRP 隧道的用户声明与服务器配置；Secret 值经 `ISecretStore`（DataProtectionSecretStore）加密后以 `ValueCiphertext` 列存储，**绝不存明文**。 |
 | **TunnelAuditEntry** | ✅ SQLite | 隧道高风险操作脱敏审计（apply/stop/secret 变更等）；只存动作/目标/结果/问题码，无 payload 或秘密详情。REST `/tunnels/frps/audit` 分页返回。 |
 | **AuthenticationProtection**（账号失败状态 + 认证安全审计） | ✅ SQLite | 账号维度失败状态（`AccountFailureState`）跨重启保留递增冷却；IP 和账号+IP 维度短期内存；`AuthenticationSecurityEvent` 记录不含密码/令牌的安全事件审计，合规追溯。 |
+| Windows SMB 归属与操作回执 | SQLite（HostGlobal 库） | 第 47 版增加 `smb_windows_ownership_ledger.protected_state`。Data Protection 保护状态摘要，创建日志另行保护。迁移保留原记录，未获保护的记录不得在线认领。详见[共享管理](../services/file-services/RelaxKonOS.FileServices.Smb.md)。 |
 | **Certificate* 元数据 / WebServer* 元数据 / Operation 表** | ✅ SQLite（HostGlobal 库） | 证书和 WebServer 的规范化元数据、部署记录、续期尝试、Operation、重试、审计和配置快照；**绝不保存私钥 PEM、ACME account key、DNS-01 token 或导入密码**（这些存受 ACL 保护的文件系统 + `ISecretStore`）。 |
 | Session | ❌ 内存 | 「连接关系」是运行时状态（Created→Active→Disconnected→Expired），重启后旧 Session 本就应失效，用户重新登录即可。持久化反而引入状态不一致。 |
 | AuthSessionStore（refresh token） | ❌ 内存 | refresh token 仅限当前客户端/服务端进程会话；客户端退出或服务端重启后失效，重新登录可使用用户显式保存于系统凭据库的密码。 |

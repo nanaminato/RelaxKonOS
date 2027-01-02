@@ -30,7 +30,11 @@ internal static class RegistryAccessChecks
         var root = Directory.CreateTempSubdirectory("relaxkonos-registry-http-");
         try
         {
-            if (desktopRunner is null) await RunAsync(root.FullName, null, null, false);
+            if (desktopRunner is null)
+            {
+                await ExplorerResetChecks.RunAsync(root.FullName);
+                await RunAsync(root.FullName, null, null, false);
+            }
             await RunAsync(root.FullName, desktopRunner, archive, true);
         }
         finally { root.Delete(recursive: true); }
@@ -268,6 +272,38 @@ internal static class RegistryAccessChecks
         Check((await http.GetFromJsonAsync<AppSettingsDocumentDto>(privateRoute, RelaxKonOsJsonOptions.Default))!.Revision == 1,
             "Revoked update or removal modified settings.");
         Console.WriteLine("PASS Explorer projection and private document insert, edit and deletion denied at commit.");
+        var explorerPrivate = documentRoute.Replace("/view", "/preferences");
+        var resetRoute = AppSettingsApiRoutes.Application.Replace("{appId}", "relaxkonos.explorer");
+        using (var prepared = await SaveDocument(explorerPrivate, value, 0, 1)) prepared.EnsureSuccessStatusCode();
+        await Refuse(() => http.DeleteAsync(resetRoute), "combined Explorer reset");
+        using (var stillPresent = await http.GetAsync(explorerPrivate))
+            Check(stillPresent.IsSuccessStatusCode && (await Read(explorer.Path)).All(x => x.Revision == document.Revision),
+                "Denied reset split private data and registry state.");
+        var resetNotifications = new List<long>();
+        registry.Changed += change =>
+        {
+            if (change.UserId == owner && change.Path == explorer.Path && change.Revision > document.Revision)
+                resetNotifications.Add(change.Revision);
+        };
+        using (var cleared = await http.DeleteAsync(resetRoute))
+        {
+            cleared.EnsureSuccessStatusCode();
+            Check((await cleared.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deleted").GetInt32() == 2,
+                "Incorrect combined reset count.");
+        }
+        using (var removed = await http.GetAsync(explorerPrivate))
+            Check(removed.StatusCode == HttpStatusCode.NotFound, "Private settings survived reset.");
+        using (var otherApp = await http.GetAsync(privateRoute))
+            Check(otherApp.IsSuccessStatusCode, "Reset crossed application boundary.");
+        var defaults = (await http.GetFromJsonAsync<AppSettingsDocumentDto>(documentRoute, RelaxKonOsJsonOptions.Default))!;
+        Check(!defaults.Value.GetProperty("FileListCacheEnabled").GetBoolean() && defaults.Revision == document.Revision + 1 &&
+            (await Read(explorer.Path)).All(x => x.Revision == defaults.Revision), "Reset failed to advance the shared view.");
+        using (var staleView = await SaveDocument(documentRoute, document.Value, document.Revision, document.SchemaVersion))
+            Check(staleView.StatusCode == HttpStatusCode.Conflict, "An old editor restored cleared preferences.");
+        using (var replay = await http.DeleteAsync(resetRoute))
+            Check((await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deleted").GetInt32() == 0 &&
+                resetNotifications.SequenceEqual([defaults.Revision]), "Repeat reset notified or advanced the revision.");
+        Console.WriteLine($"PASS {registry.GetType().Name} HTTP Explorer combined reset, 403 preserved both, 409 stale editor, one notification and replay zero.");
         var context = (await http.GetFromJsonAsync<RegistryContextDto>(RegistryApiRoutes.Context, RelaxKonOsJsonOptions.Default))!;
         Check(context.DeviceId == device, "Registry context must expose the authenticated client's device.");
         string DeviceValues(string path, Guid? user = null) => RegistryApiRoutes.ForUser(RegistryApiRoutes.Values, user ?? owner) + "?scope=device&path=" + Uri.EscapeDataString(path);
@@ -365,7 +401,12 @@ internal static class RegistryAccessChecks
             builder.Services.AddSingleton<IUserRepository>(users);
             builder.Services.AddSingleton<IWorkspaceRepository>(workspaces);
             builder.Services.AddSingleton(repository);
-            if (repository is CachedSqliteRegistryRepository cache) builder.Services.AddHostedService(_ => cache);
+            if (repository is CachedSqliteRegistryRepository cache)
+            {
+                builder.Services.AddSingleton(cache);
+                builder.Services.AddHostedService(_ => cache);
+            }
+            else builder.Services.AddSingleton((InMemoryRegistryRepository)repository);
             builder.Services.AddSingleton<IHostElevationSessionStore>(store);
             if (factory is null) builder.Services.AddSingleton<IAppSettingsRepository, InMemoryAppSettingsRepository>();
             else

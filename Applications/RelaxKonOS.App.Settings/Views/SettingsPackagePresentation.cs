@@ -82,6 +82,6 @@ public sealed class SettingsPackagePresentation : ISettingsPackagePresentation
         return new ServerHttpsDialogView { DataContext = editor, Language = language };
     }
 
-    public Control CreateClearData(string title, Func<string, string> labels, Action<AppDataClearSelection?> complete) =>
-        new AppDataClearDialogView { DataContext = new AppDataClearDialogViewModel(title, labels, complete) };
+    public Control CreateClearData(string title, bool canClearServerData, Func<string, string> labels, Action<AppDataClearSelection?> complete) =>
+        new AppDataClearDialogView { DataContext = new AppDataClearDialogViewModel(title, canClearServerData, labels, complete) };
 }

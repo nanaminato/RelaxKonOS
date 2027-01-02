@@ -133,6 +133,52 @@ internal static class ShareReadSessionChecks
         }
     }
 
+    private sealed class SwapAfterRead(RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport transport,
+        HttpContext context) : RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport
+    {
+        internal int Reads;
+        public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (request.Operation != PrivilegedOperationKind.SmbObserveWindowsShares)
+                throw new InvalidOperationException("Unexpected native operation.");
+            var result = await transport.ExecuteAsync(request, cancellationToken);
+            if (result.Success && ++Reads == 2) context.User = context.User.Clone();
+            return result;
+        }
+    }
+
+    internal static async Task CheckNativeCallerAsync(RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport transport,
+        WindowsSmbOwnershipLedger ledger, CancellationToken ct)
+    {
+        var http = new DefaultHttpContext();
+        var probe = new SwapAfterRead(transport, http);
+        var windows = new WindowsSmbFileServiceProvider(new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(probe)), ledger);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthorization(o =>
+        {
+            o.AddPolicy("FileServicesRead", p => p.RequireAuthenticatedUser());
+            o.AddPolicy("FileServicesManage", p => p.RequireRole("manager"));
+        });
+        services.AddSingleton<IServerModeResolver, ProgressTestMode>();
+        FileServicesLiveChecks.RegisterShareSession(services);
+        services.AddSingleton<IFileServiceManager>(new FileServiceManager(new FileServiceProviderResolver([windows])));
+        using var provider = services.BuildServiceProvider();
+        using var request = provider.CreateScope();
+        var session = request.ServiceProvider.GetRequiredService<ShareReadSession>();
+        http.User = await request.ServiceProvider.GetRequiredService<IClaimsTransformation>().TransformAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([], "test")));
+        var original = http.User;
+        var first = new DefaultHttpContext { User = original };
+        TestAssert.Assert(await session.ReadAsync(first, null, ct) is Ok<Observation<FileShareItem>> && probe.Reads == 1,
+            "Original login did not receive the Windows inventory.");
+        TestAssert.Assert(await session.ReadAsync(http, null, ct) is ForbidHttpResult && probe.Reads == 2 &&
+            !ReferenceEquals(original, http.User) && http.Response.Headers.CacheControl == "no-store",
+            "Native Windows inventory leaked to a same-login replacement principal.");
+        Console.WriteLine("PASS Windows native SMB listing delivered once, same-login swap after second Helper read forbidden.");
+    }
+
     private sealed class Clock : TimeProvider
     {
         internal DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -239,6 +285,18 @@ internal static class ShareReadSessionChecks
             await review.PreviewAsync(http, intent, default) is NotFound && calls == priorReads,
             "Expired share reference reached the provider.");
         var manager = http.User;
+        intercept(() => http.User = manager.Clone());
+        TestAssert.Assert(await session.ReadAsync(http, null, default) is ForbidHttpResult,
+            "A different principal with identical session claims received a share listing.");
+        http.User = manager;
+        TestAssert.Assert(await RelaxKonOS.Server.Endpoints.FileServiceEndpoints.ReadAsync(http, session, () =>
+        {
+            http.User = manager.Clone();
+            return Task.FromResult(true);
+        }, default) is ForbidHttpResult, "A replacement principal received host status.");
+        http.User = manager;
+        intercept(() => calls++);
+        Console.WriteLine("PASS SMB rejects same-login principal swaps during native listing and host status.");
         onManage = () => http.User = new ClaimsPrincipal();
         TestAssert.Assert(await session.ReadAsync(http, null, default) is ForbidHttpResult,
             "Replacing the actor during management authorization disclosed a listing.");

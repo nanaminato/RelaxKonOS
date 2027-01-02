@@ -97,19 +97,12 @@ public static partial class AppSettingsEndpoints
             return Results.Ok(ToDto(saved));
         }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
 
-        app.MapDelete(AppSettingsApiRoutes.Application, (string appId, HttpContext context, ClaimsPrincipal principal, IAppSettingsRepository settings, IRegistryRepository registry, IWorkspaceRepository workspaces) =>
+        app.MapDelete(AppSettingsApiRoutes.Application, async (string appId, HttpContext context, IAppSettingsRepository settings) =>
         {
             if (!AppIdPattern().IsMatch(appId))
                 return Results.BadRequest(new { message = "Invalid application id." });
-            var subject = principal.FindFirstValue(JwtRegisteredClaimNames.Sub)
-                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (!Guid.TryParse(subject, out var userId))
-                return Results.Unauthorized();
-
-            var deleted = settings.DeleteForApp(SettingsAccess.From(context).RequireControl, userId, appId);
-            if (appId == "relaxkonos.explorer")
-                foreach (var entry in registry.List(userId, RegistryScope.Workspace).Where(entry => entry.Path == WorkspaceConfigurationRegistry.ExplorerPath))
-                    if (registry.Delete(SettingsAccess.From(context).RequireControl, userId, entry.Scope, entry.ScopeId, entry.Path, entry.Name)) deleted++;
+            var access = SettingsAccess.From(context);
+            var deleted = await settings.ClearAsync(access.RequireControl, access.UserId, appId, context.RequestAborted);
             return Results.Ok(new { deleted });
         }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
 

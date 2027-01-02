@@ -173,12 +173,12 @@ public static class FileServiceEndpoints
         Func<Task<T>> read, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var scope = await reads.CaptureAsync(context.User, ct);
+        var scope = await reads.CaptureAsync(context, ct);
         if (scope == null) return Results.Forbid();
         IResult response;
         try { response = Results.Ok(await read()); }
         catch (FileServiceReadException error) { response = ReadProblem(error); }
-        return scope == await reads.CaptureAsync(context.User, ct) ? response : Results.Forbid();
+        return scope == await reads.CaptureAsync(context, ct) ? response : Results.Forbid();
     }
     private static IResult ReadProblem(FileServiceReadException error) => Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
         extensions: new Dictionary<string, object?> { ["problemCode"] = error.ProblemCode });

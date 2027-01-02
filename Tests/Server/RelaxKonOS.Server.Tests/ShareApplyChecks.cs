@@ -171,7 +171,7 @@ public static partial class FileServiceChecks
             Check(await execution.ApplyAsync(Context(), request, default) is IStatusCodeHttpResult { StatusCode: 403 }
                 && fixture.Writes == 0, "Missing elevation reached the publisher.");
             grant.Grant(user, HostElevationCapability.SmbManage, "smb:managed", false, "system");
-            var originalScope = (await reads.CaptureAsync(user, default))!;
+            var originalScope = (await reads.CaptureAsync(new DefaultHttpContext { User = user }, default))!;
             var journal = sp.GetRequiredService<ShareOperationJournal>();
             foreach (var loseElevation in new[] { true, false })
             {
@@ -242,7 +242,7 @@ public static partial class FileServiceChecks
             var wireTransport = new ReplayCheckingSmbTransport();
             var publisher = new WindowsSharePermissionPublisher(new PrivilegedSmbOperations(wireTransport));
             var wirePlan = new SharePermissionPlan(reference, permissions, inventory.Value.Items.Single(),
-                (await fixture.ReadAsync(user, (await reads.CaptureAsync(user, default))!, "/fixture", default))!,
+                (await fixture.ReadAsync(user, (await reads.CaptureAsync(new DefaultHttpContext { User = user }, default))!, "/fixture", default))!,
                 initial, new(fixture.Revision, new string('F', 64), new string('C', 64)),
                 SharePermissionPlan.Expected(fixture.Observe().Resource.Value, permissions)!);
             foreach (var rejected in new[]
@@ -344,7 +344,7 @@ public static partial class FileServiceChecks
                     VerificationState: ShareVerificationState.Failed, LedgerState: ShareRecordState.Pending } } &&
                 (await ledger.GetAsync(fixture.Name, default))?.PendingOperation == mismatchRequest.OperationId,
                 "Loss of an unrelated grant was masked by the candidate fingerprint.");
-            var permissionOwner = (await reads.CaptureAsync(user, default))!;
+            var permissionOwner = (await reads.CaptureAsync(new DefaultHttpContext { User = user }, default))!;
             var reopened = new ShareOperationJournal(config, new TestHostEnvironment(root.FullName), DataProtectionProvider.Create(root));
             var pendingPermissions = await reopened.FindAsync(permissionOwner, mismatchRequest.OperationId, default);
             var completedPermissions = await reopened.FindAsync(permissionOwner, roundTrip.OperationId, default);
@@ -366,7 +366,7 @@ public static partial class FileServiceChecks
                 "Changing only the creation receipt did not invalidate a managed review.");
             var cancelled = await Prepare("reviewed");
             var replacedCaller = Context();
-            ledger.AfterReserve = () => replacedCaller.User = new ClaimsPrincipal();
+            ledger.AfterReserve = () => replacedCaller.User = user.Clone();
             Check(await execution.ApplyAsync(replacedCaller, cancelled, default) is ForbidHttpResult &&
                 fixture.LastActor == user && await ledger.GetAsync(fixture.Name, default) == replaced &&
                 await execution.ApplyAsync(Context(), cancelled, default) is Ok<ShareChangeResult>
@@ -376,7 +376,7 @@ public static partial class FileServiceChecks
             Console.WriteLine("PASS SMB unsent edit restores prior ownership and preserves original audit actor");
             var managed = await Prepare("reviewed");
             var duringWrite = Context();
-            fixture.Dispatched = () => duringWrite.User = new ClaimsPrincipal();
+            fixture.Dispatched = () => duringWrite.User = user.Clone();
             Check(await execution.ApplyAsync(duringWrite, managed, default) is ForbidHttpResult && fixture.LastActor == user,
                 "SMB changed the audit actor or exposed the committed result after dispatch.");
             fixture.Dispatched = null;

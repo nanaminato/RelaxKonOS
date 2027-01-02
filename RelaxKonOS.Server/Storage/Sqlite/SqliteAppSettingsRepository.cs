@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.AppSettings;
 using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Registry;
 
 namespace RelaxKonOS.Server.Storage.Sqlite;
 
 /// <summary>SQLite implementation of application-private settings with revision-based optimistic concurrency.</summary>
-public sealed class SqliteAppSettingsRepository(RelaxKonOsDbContext db) : IAppSettingsRepository
+public sealed class SqliteAppSettingsRepository(RelaxKonOsDbContext db, CachedSqliteRegistryRepository registry) : IAppSettingsRepository
 {
     public AppSetting? Find(Guid userId, AppSettingsScope scope, Guid scopeId, string appId, string key)
         => db.AppSettings.AsNoTracking().FirstOrDefault(setting =>
@@ -57,12 +58,28 @@ public sealed class SqliteAppSettingsRepository(RelaxKonOsDbContext db) : IAppSe
         finally { db.Entry(setting).State = EntityState.Detached; }
     }
 
-    public int DeleteForApp(Action requireControl, Guid userId, string appId)
+    public Task<int> ClearAsync(Action requireControl, Guid userId, string appId, CancellationToken cancellationToken)
     {
-        using var transaction = db.Database.BeginTransaction();
-        var deleted = db.AppSettings.Where(setting => setting.UserId == userId && setting.AppId == appId).ExecuteDelete();
-        requireControl();
-        transaction.Commit();
-        return deleted;
+        int Commit(RelaxKonOsDbContext store, RegistryEntry[] resets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var transaction = store.Database.BeginTransaction();
+            var deleted = store.AppSettings.Where(setting => setting.UserId == userId && setting.AppId == appId).ExecuteDelete();
+            foreach (var reset in resets)
+            {
+                var stored = store.RegistryEntries.Find(reset.UserId, reset.Scope, reset.ScopeId, reset.Path, reset.Name);
+                if (stored is null) store.RegistryEntries.Add(reset);
+                else store.Entry(stored).CurrentValues.SetValues(reset);
+            }
+            if (resets.Length != 0) store.SaveChanges();
+            cancellationToken.ThrowIfCancellationRequested();
+            requireControl();
+            transaction.Commit();
+            return deleted;
+        }
+
+        return appId == ExplorerReset.AppId
+            ? registry.ResetExplorerAsync(userId, Commit, cancellationToken)
+            : Task.FromResult(Commit(db, []));
     }
 }

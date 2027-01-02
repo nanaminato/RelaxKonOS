@@ -20,7 +20,7 @@ public interface ISettingsInstalledAppsEditor : IAppsPage, IDisposable
     Action<string>? RequestDetailsNavigation { get; set; }
     Action? RequestApplicationsNavigation { get; set; }
     Func<ApplicationInfo, Task<bool>>? RequestUninstallConfirmationAsync { get; set; }
-    Func<ApplicationInfo, Task<SettingsAppDataClearResult?>>? RequestClearDataAsync { get; set; }
+    Func<ApplicationInfo, Func<bool>, Task<SettingsAppDataClearResult?>>? RequestClearDataAsync { get; set; }
     bool SelectApplication(string appId);
     void SelectList();
     Task EditSelectedPermissionsAsync();

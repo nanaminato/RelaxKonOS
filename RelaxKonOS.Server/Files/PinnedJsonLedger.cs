@@ -73,6 +73,19 @@ internal sealed class PinnedJsonLedger(string directory) : PinnedDirectoryReader
         return publication.Commit();
     }
 
+    // Compare content as well as identity for stores that cache a replay snapshot.
+    internal static (string Stamp, string Digest) SaveVerified<T>(string path, T value, JsonSerializerOptions options,
+        string? expectedStamp, string? expectedDigest, bool allowDataLink = false)
+    {
+        using var publication = new Publication(path, allowDataLink);
+        if (publication.Previous != expectedStamp || (expectedStamp == null) != (expectedDigest == null))
+            throw new IOException("Ledger changed since load.");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, options);
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        publication.Output.Write(bytes);
+        return (publication.Commit(expectedDigest, digest), digest);
+    }
+
     private sealed class Publication : IDisposable
     {
         private readonly string _path;
@@ -105,11 +118,15 @@ internal sealed class PinnedJsonLedger(string directory) : PinnedDirectoryReader
             Output = new FileStream(_temp, settings);
         }
 
-        internal string Commit()
+        internal string Commit(string? expectedDigest = null, string? replacementDigest = null)
         {
             Output.Flush(flushToDisk: true);
             Output.Dispose();
             var replacement = _pinned.Identify(_temp);
+            if (replacementDigest != null && _pinned.Digest(_temp, replacement) != replacementDigest)
+                throw new IOException("Ledger staging content changed.");
+            if (expectedDigest != null && _pinned.Digest(_target, Previous!) != expectedDigest)
+                throw new IOException("Ledger content changed since load.");
             if (_root != ResolveDirectory(_path, _allowDataLink)
                 || Previous != (Present(_target) ? _pinned.Identify(_target) : null))
                 throw new IOException("Ledger changed during publication.");

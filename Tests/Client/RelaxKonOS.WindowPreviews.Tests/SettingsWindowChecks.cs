@@ -1208,6 +1208,9 @@ internal static class SettingsWindowChecks
                 var ssh = new RelaxKonOS.Client.Services.ServerCenter.SshDesktopSession(null!, settings);
                 void CheckInstalledPersonalization(Control root)
                 {
+                    // A reset needs a server revision. Use the preferences acknowledged by this fixture.
+                    settings.Apply(settings.ToPreferences() with { Revision = preferenceService.Value.Revision });
+                    Check(settings.PreferencesRevision.HasValue, "The installed reset fixture lacks a preference revision.");
                     T Find<T>(string name) where T : Control =>
                         root.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
                     void Navigate(string page)
@@ -1269,6 +1272,13 @@ internal static class SettingsWindowChecks
                         "Installed Settings did not apply the retried choice.");
                     reset.Command!.Execute(null);
                     Pump();
+                    Check(settings.SelectedShellId == other.Id && windows.Windows.Count == 2 &&
+                        windows.Windows.Last().View.Content is Control { DataContext: RelaxKonOS.Client.Apps.Explorer.Dialogs.ConfirmDialogViewModel },
+                        "Installed layout reset missed its confirmation or applied early.");
+                    var confirmation = (RelaxKonOS.Client.Apps.Explorer.Dialogs.ConfirmDialogViewModel)
+                        ((Control)windows.Windows.Last().View.Content!).DataContext!;
+                    confirmation.YesCommand.Execute(null);
+                    PumpUntil(() => windows.Windows.Count == 1);
                     Check(settings.SelectedShellId == initial, "Installed layout reset did not restore the default.");
                     Console.WriteLine("PASS: installed Settings accent undo, wallpaper labels, layout rejection, retry and reset.");
                 }
@@ -1284,7 +1294,9 @@ internal static class SettingsWindowChecks
                     .AddSingleton(DispatchProxy.Create<ITaskManagerClient, UnusedPreviewServices>())
                     .AddSingleton(registry)
                     .AddSingleton<IAppPermissionManager>(new RoappCatalogChecks.Permissions())
-                    .AddSingleton(DispatchProxy.Create<IAppDataManager, UnusedPreviewServices>())
+                    .AddSingleton<IAppDataManager>(sp => new AppDataManager(sp.GetRequiredService<IAppPermissionManager>(),
+                        DispatchProxy.Create<RelaxKonOS.Client.Services.AppSettings.IAppSettingsClient, UnusedPreviewServices>(),
+                        session, Path.Combine(Path.GetTempPath(), "rk-settings-local-" + Guid.NewGuid().ToString("N"))))
                     .AddSingleton(localization)
                     .AddSingleton(developer)
                     .AddSingleton(inspector)
@@ -2381,15 +2393,21 @@ internal static class SettingsWindowChecks
             discard.Command!.Execute(null);
             PumpUntil(() => environment.IsCompleted);
             environment.GetAwaiter().GetResult();
+            var loggedOut = system.OpenServerHttpsAsync();
+            PumpUntil(() => loggedOut.IsCompleted || windows.Windows.Count == 2);
+            Check(loggedOut.IsCompletedSuccessfully && windows.Windows.Count == 1, "Logged-out HTTPS editor was not refused.");
+            var login = (SettingsWindowSession)host.GetRequiredService<IAuthSession>();
+            login.LoginForSettings();
             var https = system.OpenServerHttpsAsync();
             PumpUntil(() => windows.Windows.Count == 2 || https.IsCompleted);
             Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control httpsEditor
                 && httpsEditor.GetType().Name == "ServerHttpsDialogView"
                 && httpsEditor.GetType().Assembly == ((Control)opened.View.Content!).GetType().Assembly,
                 "The installed Settings package did not open its server HTTPS editor.");
-            windows.Close(windows.Windows.Last());
-            PumpUntil(() => https.IsCompleted);
+            login.Logout();
+            PumpUntil(() => https.IsCompleted && windows.Windows.Count == 1);
             https.GetAwaiter().GetResult();
+            Console.WriteLine("PASS installed Settings refused logged-out HTTPS, opened for a current login and closed on logout.");
             windows.Close(opened);
             PumpUntil(() => windows.Windows.Count == 0);
             var reopened = applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/about")));
@@ -2422,6 +2440,17 @@ internal static class SettingsWindowChecks
                     && devicePage.GetType().Assembly == packageAssembly,
                     $"The installed Settings package did not supply the device preferences for {route}.");
             }
+            var clearPage = ((SettingsViewModel)installedWorkspace).Pages.OfType<AppsPageViewModel>().Single().Editor;
+            Check(clearPage.SelectApplication("relaxkonos.taskmanager"), "Cannot select a package for the reset dialog.");
+            clearPage.ClearSelectedAppDataCommand.Execute(null);
+            PumpUntil(() => windows.Windows.Count == 2 || !clearPage.IsClearingData);
+            Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control clearDialog &&
+                clearDialog.GetType().Assembly == packageAssembly && clearDialog.GetType().Name == "AppDataClearDialogView" &&
+                clearDialog.FindControl<CheckBox>("ClearServerDataOption") is { IsEnabled: false, IsChecked: false },
+                "Installed Settings exposed server deletion while logged out or failed to open the clear dialog.");
+            ((Control)windows.Windows.Last().View.Content!).FindControl<Button>("CancelButton")!.Command!.Execute(null);
+            PumpUntil(() => !clearPage.IsClearingData && windows.Windows.Count == 1);
+            Console.WriteLine("PASS installed Settings local reset dialog disabled server deletion and cancelled cleanly.");
             var permissionRoute = new Uri("relaxkonos://settings/apps/relaxkonos.taskmanager/permissions");
             Check(applications.Activate(new AppActivationRequest(permissionRoute)).IsAccepted,
                 "The installed Settings package did not accept the application permission route.");
@@ -2579,7 +2608,14 @@ public class SettingsWindowSession : DispatchProxy
     private event EventHandler<AuthSessionStateChangedEventArgs>? Changed;
     private readonly AuthTokens tokens = new("test", "test", DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddDays(1));
     private WorkspaceDto workspace = new(Guid.NewGuid(), Guid.NewGuid(), "Test workspace", WorkspaceState.Running, DateTimeOffset.UtcNow, null);
-    private readonly SessionDto session = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, SessionStatus.Active, Guid.NewGuid(), "test", DateTimeOffset.UtcNow);
+    private SessionDto session = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, SessionStatus.Active, Guid.NewGuid(), "test", DateTimeOffset.UtcNow);
+    public void LoginForSettings()
+    {
+        User = new(workspace.UserId, "fixture", RelaxKonOS.Protocol.Common.HostPlatformKind.Linux, "fixture", DateTimeOffset.UtcNow, null);
+        session = session with { Id = Guid.NewGuid(), WorkspaceId = workspace.Id, UserId = workspace.UserId };
+        State = AuthSessionState.Authenticated;
+        Changed?.Invoke(this, new(State));
+    }
     public void SwitchWorkspace() { workspace = workspace with { Id = Guid.NewGuid() }; Changed?.Invoke(this, new(State)); }
     public void Logout() { State = AuthSessionState.Unauthenticated; Changed?.Invoke(this, new(State)); }
     protected override object? Invoke(MethodInfo? method, object?[]? args)

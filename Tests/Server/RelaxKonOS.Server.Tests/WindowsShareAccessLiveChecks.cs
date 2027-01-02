@@ -27,7 +27,8 @@ internal static class WindowsShareAccessLiveChecks
         await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), default);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Storage:DatabasePath"] = db, ["Storage:Provider"] = "sqlite" }).Build();
-        WindowsSmbOwnershipLedger Open() => new(configuration, new TestHostEnvironment(root));
+        var creationKeys = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+        WindowsSmbOwnershipLedger Open() => new(configuration, new TestHostEnvironment(root), creationKeys);
         var transport = new FileServicesLiveChecks.OneShotHelper(executable);
         var helper = new PrivilegedSmbOperations(transport);
         var remarks = new WindowsRemarkPublisher(transport);
@@ -62,6 +63,9 @@ internal static class WindowsShareAccessLiveChecks
             TestAssert.Assert(!await Open().TryCompleteAsync(pending with { PendingOperation = Guid.NewGuid() }, revision, default) &&
                 !await Open().TryCompleteAsync(pending with { PathHash = new string('0', 64) }, revision, default) &&
                 await Open().TryCompleteAsync(pending, revision, default), "Lost pending operation identity.");
+            if (pending.CreationOperation == pending.PendingOperation)
+                await ShareJournalChecks.RecordCreationAsync(new(configuration, new TestHostEnvironment(root), creationKeys),
+                    creation, name, pathHash, revision);
             await Owner();
         }
         async Task<FileShareItem> Snapshot(FileShareAccess access)
