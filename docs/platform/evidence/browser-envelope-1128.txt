@@ -1,0 +1,58 @@
+browser-envelope-1128
+Windows local isolated Kestrel, SQLite and two desktop processes. No installed instance.
+dotnet build Tests/Client/RelaxKonOS.ApplicationLayout.Tests --no-restore -v quiet
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v quiet
+dotnet Tests\Client\RelaxKonOS.ApplicationLayout.Tests\bin\Debug\net10.0\RelaxKonOS.ApplicationLayout.Tests.dll --browser-only (exit 0)
+dotnet Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.dll --browser-desktop-sync Tests\Client\RelaxKonOS.WindowPreviews.Tests\bin\Debug\net10.0\RelaxKonOS.WindowPreviews.Tests.exe (exit 0)
+
+SHA256
+46d183ec026d9c847a07bd2ba169cbfbdf58dde9dc46958e9908a1bbd98962bb  Applications/RelaxKonOS.App.Browser/ViewModels/BrowserSettingsViewModel.cs
+0908f0b25fa4b61ec15b5f31ff1ced807ed2bf133964bf5500badd4825fc07bf  Applications/RelaxKonOS.App.Browser/Views/BrowserSettingsView.axaml.cs
+82fa0b1a8ef5d0f65a8d6c731fb3df6b2fbd9e04447cb8231fb12a97cfcb7fac  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/BrowserChecks.cs
+7e352f7a5068633aa6422780b4e3b616a8e5f6e972cc9d05d905b55b1e3c1645  Tests/Client/RelaxKonOS.WindowPreviews.Tests/BrowserSyncPeer.cs
+a61d863fc977e2e77c901f60b0f539bd11b7f0f56af6d053373b78592f11afae  Shared/RelaxKonOS.Protocol/Stateless/DefinitionEnvelope.cs
+5db35e815959977d84194e3426d04df07040306a22798c912e3b93bf130b445b  Tests/Server/RelaxKonOS.Server.Tests/BrowserDesktopSyncChecks.cs
+6f2e1ef4d0350a1d6cad627e05b90142849d622f5c6e6e3e7bd0a703763ab14c  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Debug/net10.0/RelaxKonOS.ApplicationLayout.Tests.dll
+f66ff5cca93f20a67089ff7c838abec3f076b24f3e816ee00b5b2fb4974f449b  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+31fe8221d290f784699c55a8538f444ae805d51971da4a37495236f917b83e93  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+9c8192f6f2e94a105c034d7e24dc32f568d5118cb0fb5b59e31600d3808f1dff  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.Browser.dll
+2cea123181b72ab1bc2d74ced1e872e4dc290d96bf27dd3a20d62546cf69761d  artifacts/1128-ApplicationLayout.log
+adb42775a57fe8675d3dd31925787e1b06dcf544d9542ea7f648dabe8b32f708  artifacts/1128-early-layout.log
+e18b735302649df4cb060dc53b704bc1ad25fd663099fd2f1696256efd5278d9  artifacts/1128-layout.log
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/1128-sync.log
+e50d63f0bd0e0bf7513a36af8826bd9587040a63c9efa83b1c2ec869dbc11ded  artifacts/1128-WindowPreviews.log
+
+1128-ApplicationLayout.log 2027-01-02T08:20:54.964267+08:00
+    9 个警告
+    0 个错误
+
+已用时间 00:00:05.83
+
+1128-early-layout.log 2027-01-02T08:22:38.448338+08:00
+PASS Browser reactivation, stale refresh, cursor reset, picker handoff, file preservation and owner closure.
+PASS Browser uninstall dialog confirmation, masked disclosure, revocation and offline uncertainty.
+PASS: Browser malformed-address regression and URL/search normalization.
+PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.
+Browser UI fixture 1000 rows: first-page load/layout 375.00 ms (in-memory transport)
+Browser UI fixture 10000 rows: first-page load/layout 52.37 ms (in-memory transport)
+PASS: Browser pagination, tab state and 24 language/theme/width layouts.
+
+1128-layout.log 2027-01-02T08:22:49.961951+08:00
+PASS Browser reactivation, stale refresh, cursor reset, picker handoff, file preservation and owner closure.
+PASS Browser uninstall dialog confirmation, masked disclosure, revocation and offline uncertainty.
+PASS: Browser malformed-address regression and URL/search normalization.
+PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.
+Browser UI fixture 1000 rows: first-page load/layout 332.04 ms (in-memory transport)
+Browser UI fixture 10000 rows: first-page load/layout 51.88 ms (in-memory transport)
+PASS: Browser pagination, tab state and 24 language/theme/width layouts.
+
+1128-sync.log 2027-01-02T08:22:54.825893+08:00
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+1128-WindowPreviews.log 2027-01-02T08:22:37.588928+08:00
+    111 个警告
+    0 个错误
+
+已用时间 00:01:42.36

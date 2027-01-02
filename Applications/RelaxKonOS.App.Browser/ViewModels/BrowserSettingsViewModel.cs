@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Protocol.Stateless;
 
 namespace RelaxKonOS.App.Browser.ViewModels;
 
@@ -47,6 +48,9 @@ public sealed partial class BrowserSettingsViewModel(
         return CheckControl();
     }
 
+    private static BrowserBackup Snapshot(BrowserBackup file) =>
+        new(DefinitionEnvelope.Snapshot(file.Data, BrowserBackup.MaximumBytes, "browser.bookmarks"));
+
     public async Task TransferAsync(Func<BrowserBackup, Task<bool>>? save, Func<Task<BrowserBackup?>>? open)
     {
         if (IsSaving || !CheckControl()) return;
@@ -57,12 +61,12 @@ public sealed partial class BrowserSettingsViewModel(
             if (save is not null)
             {
                 var file = await client.BackupBookmarksAsync(closed);
-                if (CheckControl() && await save(file) && CheckControl()) Message = Text.Ref("browser.settings.exported");
+                if (CheckControl() && await save(Snapshot(file)) && CheckControl()) Message = Text.Ref("browser.settings.exported");
             }
             else if (open is not null && await open() is { } file)
             {
                 if (!CheckControl()) return;
-                var result = await client.RestoreBookmarksAsync(file, closed);
+                var result = await client.RestoreBookmarksAsync(Snapshot(file), closed);
                 if (!CheckControl()) return;
                 Message = Text.Ref("browser.settings.restored", result.Added, result.Preserved);
                 await refreshBookmarks();

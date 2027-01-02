@@ -29,6 +29,7 @@ internal static class BrowserCapabilityChecks
         if (fixture.Requests != 2) throw new InvalidOperationException("The old Browser contacted the replacement server.");
         Console.WriteLine("Browser SDK rejects stale reads and writes after a server change.");
         await VerifyTransportAsync();
+        await WorkspaceRecoveryChecks.RunAsync();
     }
 
     private static async Task VerifyTransportAsync()
@@ -213,6 +214,7 @@ public class WorkspaceLoginFixture : EventAlertsAuthFixture
     internal SessionDto? Login;
     internal DeviceRole Role;
     internal string Address = "http://fixture.invalid";
+    internal string AccessToken = "fixture-token";
     internal Action? OnToken;
     internal Action? OnRefresh;
 
@@ -228,7 +230,7 @@ public class WorkspaceLoginFixture : EventAlertsAuthFixture
                 if (args![1] != null) OnRefresh?.Invoke();
                 OnToken?.Invoke();
                 OnToken = null;
-                return Task.FromResult<string?>("fixture-token");
+                return Task.FromResult<string?>(AccessToken);
             default: return base.Invoke(method, args);
         }
     }

@@ -73,10 +73,13 @@ public class BrowserSyncPeer : DispatchProxy
             var item = await sdk.AddBookmarkAsync("Cross-device", url, ct);
             await sdk.RecordVisitAsync("Visit", url, ct);
             await sdk.SaveSettingsAsync(new(home, BrowserLinkOpenTarget.HostBrowser, false), ct);
-            var backup = await sdk.BackupBookmarksAsync(ct);
+            var editor = model.CreateSettingsEditor(_ => { }, () => connection.IsCurrent, ct);
+            BrowserBackup? backup = null;
+            await editor.TransferAsync(file => { backup = file; return Task.FromResult(true); }, null);
+            if (backup is null || editor.HasError) return 73;
             await sdk.DeleteBookmarkAsync(item.Id, ct);
-            var restore = await sdk.RestoreBookmarksAsync(backup, ct);
-            if (restore.Added != 1 || restore.Preserved != 0) return 73;
+            await editor.TransferAsync(null, () => Task.FromResult<BrowserBackup?>(backup));
+            if (editor.HasError || model.Bookmarks.Count != 1 || model.Bookmarks[0].Id == item.Id) return 73;
             await Refresh();
             if (model.Bookmarks.Count != 1 || model.History.Count != 1) return 74;
             Console.WriteLine("published");

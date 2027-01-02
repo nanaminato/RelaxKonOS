@@ -4,6 +4,8 @@
     "SortOrder": 0,
     "Strings": {
         "common.app_settings_session_changed": "Sign in again to access application settings.",
+        "common.workspace_session_changed": "The workspace session changed. Reopen the app.",
+        "common.workspace_control_required": "Take control of the workspace first.",
         "common.app_settings_control_required": "Take control of the workspace to change application settings.",
         "common.editor_draft_hint": "Closing keeps the local draft. Only Save, Apply or a confirmed action submits changes to the server.",
         "common.discard_title": "Discard changes?",

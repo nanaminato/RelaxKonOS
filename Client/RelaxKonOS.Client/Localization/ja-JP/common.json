@@ -4,6 +4,8 @@
     "SortOrder": 0,
     "Strings": {
         "common.app_settings_session_changed": "アプリ設定を開くには、もう一度サインインしてください。",
+        "common.workspace_session_changed": "ワークスペースのセッションが変更されました。アプリを開き直してください。",
+        "common.workspace_control_required": "先にワークスペースの制御権を取得してください。",
         "common.app_settings_control_required": "アプリ設定を変更するには、ワークスペースの制御権を取得してください。",
         "common.editor_draft_hint": "閉じると下書きを保持します。保存、適用、確認済みの操作でのみサーバーへ送信します。",
         "common.discard_title": "変更を破棄しますか？",

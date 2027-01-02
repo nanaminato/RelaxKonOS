@@ -3,7 +3,6 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using RelaxKonOS.App.Browser.ViewModels;
 using RelaxKonOS.Protocol.Browser;
-using System.Text.Json;
 
 namespace RelaxKonOS.App.Browser.Views;
 
@@ -42,9 +41,6 @@ public partial class BrowserSettingsView : UserControl
             var bytes = new byte[BrowserBackup.MaximumBytes + 1];
             var length = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: model.Closed);
             if (length > BrowserBackup.MaximumBytes) throw new InvalidDataException();
-            using var json = JsonDocument.Parse(bytes.AsMemory(0, length));
-            if (json.RootElement.GetProperty("Manifest").GetProperty("Domain").GetString() != "browser.bookmarks")
-                throw new InvalidDataException();
             return new BrowserBackup(bytes[..length]);
         });
     }

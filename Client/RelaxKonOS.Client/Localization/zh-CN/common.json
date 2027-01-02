@@ -4,6 +4,8 @@
     "SortOrder": 0,
     "Strings": {
         "common.app_settings_session_changed": "请重新登录后访问应用设置。",
+        "common.workspace_session_changed": "工作区会话已变更，请重新打开应用。",
+        "common.workspace_control_required": "请先取得工作区控制权。",
         "common.app_settings_control_required": "请先接管工作区，再更改应用设置。",
         "common.editor_draft_hint": "关闭会保留本地草稿。只有保存、应用或确认操作才会提交到服务器。",
         "common.discard_title": "放弃修改？",

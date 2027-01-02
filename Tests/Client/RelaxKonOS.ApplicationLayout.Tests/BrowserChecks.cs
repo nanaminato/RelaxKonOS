@@ -580,14 +580,14 @@ internal static class BrowserChecks
         var selected = new TaskCompletionSource<BrowserBackup?>();
         var restore = editor.TransferAsync(null, () => selected.Task);
         current = false;
-        selected.SetResult(new BrowserBackup([1, 2, 3]));
+        selected.SetResult(BrowserFixtureClient.Envelope());
         Dispatcher.UIThread.RunJobs();
         restore.GetAwaiter().GetResult();
         Check(data.Restores == 0 && editor.HasError && !editor.HasMessage, "Late picker restored after losing control.");
         current = true;
         using var target = new MemoryStream([9, 8, 7]);
         var opened = new TaskCompletionSource<Stream>();
-        var write = editor.WriteBackupAsync(new BrowserBackup([1]), () => opened.Task);
+        var write = editor.WriteBackupAsync(BrowserFixtureClient.Envelope(), () => opened.Task);
         current = false;
         opened.SetResult(target);
         Dispatcher.UIThread.RunJobs();
@@ -675,9 +675,21 @@ internal static class BrowserChecks
         var transfer = browser.CreateSettingsEditor(_ => { }, () => true, default);
         BrowserBackup? savedFile = null;
         transfer.TransferAsync(file => { savedFile = file; return Task.FromResult(true); }, null).GetAwaiter().GetResult();
-        Check(savedFile?.Data.Length == 3 && transfer.HasMessage && !transfer.HasError, "Backup passes encrypted bytes to the picker.");
+        Check(savedFile != null && savedFile.Data.SequenceEqual(client.ExportFile.Data) && savedFile.Data != client.ExportFile.Data && transfer.HasMessage && !transfer.HasError, "Backup passes encrypted bytes to the picker.");
         transfer.TransferAsync(null, () => Task.FromResult(savedFile)).GetAwaiter().GetResult();
-        Check(transfer.HasMessage && !transfer.HasError && client.Restores == 1, "The selected backup restores once.");
+        Check(transfer.HasMessage && !transfer.HasError && client.Restores == 1 &&
+            client.LastRestore?.Data != savedFile!.Data && client.LastRestore!.Data.SequenceEqual(savedFile.Data),
+            "The selected backup restores once from a snapshot.");
+        foreach (var invalid in new[] { BrowserFixtureClient.Envelope("guardian.workload"),
+                     BrowserFixtureClient.Envelope(watermark: 1), new BrowserBackup([1]) })
+        {
+            client.ExportFile = invalid;
+            var prompted = false;
+            transfer.TransferAsync(_ => { prompted = true; return Task.FromResult(true); }, null).GetAwaiter().GetResult();
+            Check(!prompted && transfer.HasError, "Invalid exports never open the save picker.");
+            transfer.TransferAsync(null, () => Task.FromResult<BrowserBackup?>(invalid)).GetAwaiter().GetResult();
+            Check(transfer.HasError && client.Restores == 1, "Invalid imports never reach the server.");
+        }
         transfer.TransferAsync(null, () => Task.FromResult<BrowserBackup?>(null)).GetAwaiter().GetResult();
         Check(!transfer.HasMessage && !transfer.HasError && client.Restores == 1, "Cancelling never sends a restore.");
     }
@@ -912,9 +924,19 @@ internal sealed class BrowserFixtureClient : IBrowserData
         if (ReceiptOffline) throw new IOException("Offline");
         return Task.FromResult(LastReceipt?.PlanId == planId ? LastReceipt : throw new InvalidOperationException());
     }
-    public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) => Task.FromResult(new BrowserBackup([1, 2, 3]));
+    public static BrowserBackup Envelope(string domain = "browser.bookmarks", long watermark = 0) =>
+        new(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Manifest = new RelaxKonOS.Protocol.Stateless.BusinessStateBundleManifest(Guid.NewGuid(), domain,
+                Guid.NewGuid().ToString(), Guid.NewGuid(), DateTimeOffset.UtcNow, new string('A', 64), new string('B', 64), watermark, 1),
+            Nonce = new byte[12], Tag = new byte[16], Ciphertext = new byte[] { 1 }
+        }));
+    public BrowserBackup ExportFile { get; set; } = Envelope();
+    public BrowserBackup? LastRestore { get; private set; }
+    public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) => Task.FromResult(ExportFile);
     public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default)
     {
+        LastRestore = backup;
         Restores++;
         return Task.FromResult(new BrowserRestoreResult(0, Bookmarks.Count));
     }

@@ -141,8 +141,9 @@ public sealed class BrowserClient : IBrowserData
 
     private Task<T> SendBoundAsync<T>(HttpMethod method, string route, object? body,
         Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct) =>
-        WorkspaceRequest.SendAsync(_http, _session, method, route, request =>
+        WorkspaceRequest.SendAsync(_http, _session, method, route, (request, _) =>
         {
+            if (method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
             if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         }, read, ct, "browser.error.not_signed_in", "browser.error.control_required");
 
@@ -159,7 +160,8 @@ public sealed class BrowserClient : IBrowserData
         ProblemDetails? problem = null;
         try { problem = await resp.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct); }
         catch { /* 非 JSON 错误体回退通用错误 */ }
-        throw problem is null
+        throw problem is null || problem.Status != (int)resp.StatusCode || string.IsNullOrWhiteSpace(problem.Type) ||
+            string.IsNullOrWhiteSpace(problem.Title)
             ? new RelaxKonOsAuthException(new ProblemDetails(
                 "https://relaxkonos.app/problems/http-error", $"HTTP {(int)resp.StatusCode}",
                 (int)resp.StatusCode, resp.ReasonPhrase, null))
