@@ -94,10 +94,24 @@ internal static class PostgreSqlBackupHost
             return 0;
         }
 
-        await host.ReadDueSlotAsync(default);
-        await using var scope = provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
-        var verified = await new PostgreSqlBackupClaimLedger(db).IsCompletedAsync(accepted.OperationId, default);
+        return await VerifyAcceptedAsync(host, provider.GetRequiredService<IServiceScopeFactory>(), accepted.OperationId);
+    }
+
+    internal static async Task<int> VerifyAcceptedAsync(PostgreSqlBackupScheduleHost host,
+        IServiceScopeFactory scopes, Guid operationId)
+    {
+        bool verified;
+        try
+        {
+            await host.ReadDueSlotAsync(default);
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
+            verified = await new PostgreSqlBackupClaimLedger(db).IsCompletedAsync(operationId, default);
+        }
+        catch (Exception error) when (error is PostgreSqlBackupHostUnavailableException or System.Data.Common.DbException)
+        {
+            verified = false;
+        }
         Console.WriteLine(verified ? "database.backup_verified" : "database.backup_unverified");
         return verified ? 0 : 75;
     }

@@ -10,12 +10,19 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
 {
     internal readonly List<DatabaseNativeCandidate> candidates = [];
     internal int DiscoveryCalls;
+    internal bool NativeUnavailable;
     internal string ActiveServerIdentity = "pg-cluster-16-main-uuid";
     internal bool DenyObjectQuery;
 
     public Task<DatabaseDiscoveryResult> DiscoverAsync(ObservationScope scope, DatabaseEngineKind engine, CancellationToken ct)
     {
         DiscoveryCalls++;
+        if (NativeUnavailable)
+        {
+            var id = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql" : "database.mysql";
+            return Task.FromResult(new DatabaseDiscoveryResult(ObservationSourceStatus.Failed, [],
+                [new(id, "database.unitDiscoveryUnavailable", true)]));
+        }
         var matched = candidates.Where(c => c.Engine == engine).ToArray();
         return Task.FromResult(new DatabaseDiscoveryResult(ObservationSourceStatus.Succeeded, matched, []));
     }
@@ -146,9 +153,6 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.NativeService, "pg/16/main", "PostgreSQL 16 main",
                 "16.4", DatabaseServiceState.Running, DatabaseCredentialState.Available, DatabaseMaintenanceEvidence.Verified,
                 DatabaseBackupState.Scheduled, "fp-pg-16-main"),
-            new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.Container, "docker/pg-5432", "Container pg-5432",
-                "16.4", DatabaseServiceState.Running, DatabaseCredentialState.Available, DatabaseMaintenanceEvidence.None,
-                DatabaseBackupState.None, "fp-pg-container"),
             new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.ExplicitRemote, "remote/db.internal:5432", "Remote PG",
                 "16.2", DatabaseServiceState.Running, DatabaseCredentialState.KeyUnavailable, DatabaseMaintenanceEvidence.None,
                 DatabaseBackupState.None, "fp-pg-remote"),
@@ -158,7 +162,11 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
         ]);
 
         Task<bool> Allow(CancellationToken _) => Task.FromResult(true);
-        var pg = await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.PostgreSql, true, Allow, default);
+        var pg = await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.PostgreSql, true, Allow, default,
+            containers: _ => Task.FromResult<IReadOnlyList<DatabaseNativeCandidate>?>([
+                new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.Container, "docker/pg-5432", "Container pg-5432",
+                    null, DatabaseServiceState.Running, DatabaseCredentialState.Missing, DatabaseMaintenanceEvidence.None,
+                    DatabaseBackupState.None, "fp-pg-container") ]));
         var mysql = await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.MySql, true, Allow, default);
         if (pg.Items.Count != 3 || mysql.Items.Count != 1) throw new Exception("Engine isolation mismatch");
         var nativePg = pg.Items.Single(i => i.Source == DatabaseInstanceSource.NativeService);
@@ -279,6 +287,7 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
                 var digest = new string('A', 64);
                 foreach (var stale in new[] {
                     pending with { InstanceId = Guid.NewGuid() }, pending with { ScheduleId = Guid.NewGuid() },
+                    pending with { DueAtUtcTicks = pending.DueAtUtcTicks + 1 },
                     pending with { DueAtUtc = pending.DueAtUtc + 1 }, pending with { OperationId = Guid.NewGuid() },
                     pending with { ExecutorId = executor == "postgresql.core" ? "postgresql.offline" : "postgresql.core" }
                 })

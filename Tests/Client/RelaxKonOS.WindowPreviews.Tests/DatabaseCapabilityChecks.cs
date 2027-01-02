@@ -37,8 +37,23 @@ internal sealed class DatabaseCapabilityChecks : HttpMessageHandler
                 new("database.testConnection", ActionAvailability.Allowed, null),
                 new("database.observeObjects", ActionAvailability.Allowed, null),
                 new("database.maintenance", ActionAvailability.RequiresConfirmation, "confirm"), Guid.NewGuid());
-            body = new Observation<DatabaseInstanceItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
-                [new("database.postgresql", ObservationSourceStatus.Succeeded, [])]), [item]);
+            var sources = new List<ObservationSource> { new("database.postgresql", ObservationSourceStatus.Succeeded, []) };
+            if (fault is "hint" or "foreign" or "missing" or "denied" or "escalation")
+            {
+                const string source = "database.postgresql.containers";
+                if (fault == "denied") sources.Add(new(source, ObservationSourceStatus.Failed, [new(source, "failed", true)]));
+                else if (fault != "missing") sources.Add(new(fault == "foreign" ? "database.mysql.containers" : source,
+                    ObservationSourceStatus.Succeeded, []));
+                item = item with
+                {
+                    Source = DatabaseInstanceSource.Container, CredentialRef = null,
+                    CredentialState = DatabaseCredentialState.Missing, MaintenanceEvidence = DatabaseMaintenanceEvidence.None,
+                    BackupState = DatabaseBackupState.None, TestConnection = new("database.testConnection", ActionAvailability.Denied, "missing"),
+                    ObserveObjects = fault == "escalation" ? item.ObserveObjects : new("database.observeObjects", ActionAvailability.Denied, "missing"),
+                    Maintenance = new("database.maintenance", ActionAvailability.Denied, "external")
+                };
+            }
+            body = new Observation<DatabaseInstanceItem>(ObservationSummary.Create(DateTimeOffset.UtcNow, sources), [item]);
         }
         else if (request.Method == HttpMethod.Post && route == pgTest)
         {
@@ -86,6 +101,17 @@ internal sealed class DatabaseCapabilityChecks : HttpMessageHandler
         permissions.Granted.Add(AppPermissions.ServerDatabasesRead);
         handler.fault = "cache";
         await Reject<JsonException>(() => client.ObserveAsync(DatabaseEngineKind.PostgreSql, default));
+        foreach (var invalid in new[] { "foreign", "missing", "denied", "escalation" })
+        {
+            handler.fault = invalid;
+            await Reject<JsonException>(() => client.ObserveAsync(DatabaseEngineKind.PostgreSql, default));
+        }
+        handler.fault = "hint";
+        var hints = await client.ObserveAsync(DatabaseEngineKind.PostgreSql, default);
+        var hint = hints.Instances!.Items.Single();
+        if (client.CanTestConnection(hints, hint)) throw new Exception("Container allowed SQL access.");
+        await Reject<UnauthorizedAccessException>(() => client.TestConnectionAsync(hints, hint, Guid.NewGuid(), default));
+        Console.WriteLine("PASS database SDK requires successful matching container source and rejects elevated hints.");
         handler.fault = null;
 
         var ws = await client.ObserveAsync(DatabaseEngineKind.PostgreSql, default);

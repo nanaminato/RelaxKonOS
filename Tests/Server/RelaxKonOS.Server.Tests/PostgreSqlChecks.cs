@@ -239,12 +239,12 @@ internal static class PostgreSqlChecks
             var coordinator = new InstallationCoordinator(store, [service], new LifetimeFixture());
             await coordinator.StartAsync(default);
             var options = JsonSerializer.SerializeToElement(command);
-            var accepted = coordinator.Start(InstallationServiceId.PostgreSql, InstallationOperationKind.Configure, options, "actor", "original-key");
+            var accepted = coordinator.StartInteractive(static () => { }, InstallationServiceId.PostgreSql, InstallationOperationKind.Configure, options, "actor", "original-key");
             var deadline = DateTime.UtcNow.AddSeconds(10);
             while (coordinator.Get(accepted.OperationId)!.Operation.State is InstallationOperationState.Queued or InstallationOperationState.Running)
             { if (DateTime.UtcNow > deadline) throw new Exception("coordinator timeout"); await Task.Delay(10); }
             Check(coordinator.Get(accepted.OperationId)!.Operation.State == InstallationOperationState.Succeeded, "shared coordinator records verified completion");
-            Check(coordinator.Start(InstallationServiceId.PostgreSql, InstallationOperationKind.Configure, options, "actor", "original-key").OperationId == accepted.OperationId,
+            Check(coordinator.StartInteractive(static () => { }, InstallationServiceId.PostgreSql, InstallationOperationKind.Configure, options, "actor", "original-key").OperationId == accepted.OperationId,
                 "shared coordinator keeps original idempotency identity");
             var reopened = new InstallationOperationStore(environment);
             Check(reopened.Read().Single().Operation.State == InstallationOperationState.Succeeded, "Core ledger survives reopening");

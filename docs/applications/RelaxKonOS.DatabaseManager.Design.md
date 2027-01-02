@@ -87,7 +87,9 @@ set -C
 
 受管状态及 PostgreSQL 维护和迁移计划仍服务安装协调器与客户端，读取同时要求 `DatabasesRead` 和 `RuntimeRead`。Core 在查询后复核，受监督路径还会复核私有请求上下文、会话和提供方代次，收到完整模块响应后才决定是否转发。原生实例观察不依赖安装记录。
 
-Linux 探测不到 systemd 且缺乏 MySQL 本地配置和单元文件时，不生成默认实例，使用 `database.unitDiscoveryUnavailable` 表示部分观察。Docker 管理模块启用且当前会话有 Docker 读取权时，实例清单也读取所选本机引擎。仅将 Docker Hub 官方 postgres 和 mysql 镜像名作为容器候选线索，容器运行态不代表 SQL 就绪。缺少运行中守护进程的证据或引擎清单不完整时报告来源不可用。复核引擎身份和进程修订后，仅展示容器名称与状态。候选不继承授权配置，不提供连接、对象访问、备份或宿主维护能力。测试证据见[数据库授权和容器观察](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-observation-1024)。
+Linux 探测不到 systemd 且缺乏 MySQL 本地配置和单元文件时，不生成默认实例，使用 `database.unitDiscoveryUnavailable` 表示部分观察。Docker 管理模块启用且当前会话有 Docker 读取权时，实例清单也读取所选本机引擎。仅将 Docker Hub 官方 postgres 和 mysql 镜像名作为容器候选线索，容器运行态不代表 SQL 就绪。缺少运行中守护进程的证据或容器清单不完整时报告容器来源不可用。[容器发现复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-containers-1103)使用单条引擎连接，在两次身份检查间只读容器清单，逐次复核当前权限。镜像、网络和卷清单不参与数据库发现。候选读取校验完整且不重复的容器编号、唯一主名称、镜像引用、镜像编号与运行状态。镜像编号参与修订计算。容器标签、挂载、端口和详情均不参与该判断。只有官方仓库名及格式有效的可选标签、SHA-256 摘要能形成提示。见[混合容器实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-neighbor-1115)。复核引擎身份和进程修订后，仅展示容器名称与状态。候选不继承授权配置，不提供连接、对象访问、备份或宿主维护能力。即使显示名称相同，已显式授权的远程连接也有独立实例引用。
+
+实例观察的第一个来源为 `database.postgresql` 或 `database.mysql`。仅启用 Docker 管理且取得 Docker 读取权时追加同一引擎名称加 `.containers` 的第二来源。容器空清单也报告成功。任一来源失败而另一来源成功时汇总为部分可用。两个来源均失败时汇总为不可用。容器行仅允许出现在容器来源成功的响应中，三项动作均拒绝。对象查询维持单一 `.objects` 来源。测试证据见[数据库授权和容器观察](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-observation-1024)。
 
 实例响应必须带 `credentialRef`。仅在连接测试可用时返回当前范围和实例修订绑定的不透明引用，其他情况为 null。桌面测试按钮只使用选中行的引用。Server 在测试连接和读取对象时重新发现实例并复核引用，切换账号、会话、工作区、模块代次或配置后须重新观察和测试。
 
@@ -249,6 +251,10 @@ PostgreSQL 和 MySQL 物理恢复在解密时按文件累计明文摘要，记�
 - Core 后台每分钟经只读路径轻量查询到期策略，按“策略 ID + UTC 时段”幂等键提交共享安装队列；不补跑历史错过时段，时钟前跳最多合并一次。
 - Linux 系统版启用自动启动后，`relaxkonos-postgresql-backup.timer` 每 5 分钟尝试执行一次 `postgresql-backup-once`。只处理生产 SQLite 和已启用的内置数据库模块。独占已有 `host.lock`，与 Core、证书续期互斥。发现模块变更未完成、独立模块包或安装任务未完成时不派发。执行器不启动 HTTP，使用同一审计库和本地 Helper 套接字。主动暂停离线检查可停止该计时器，撤销持续授权应在数据库管理器关闭策略。系统版卸载前会检查固定控制目录内的授权和待处理事务，保留与清空两种选择都要求先撤销授权、完成事务。
 - Core 和停服执行器在实例的下一次实际领取时检查交接。SQLite 的 `db_backup_executors` 按实例保存最近领取的操作号与执行者 `postgresql.core` 或 `postgresql.offline`，与 `db_backup_claims` 的新占位在同一写事务提交。仅查询、重放或重启不转移归属。首次登记仍受全部已有占位约束。执行者变化时通用协调器核对原操作结案、当前到期条件、目标占位和归属回读。核对失败会回滚事务，提交之后若队列写入失败则保留未决占位。Helper 在真正执行前再次验证策略。这里记录的是最近一次领取，不是永久授权。
+- `db_backup_claims.DueAtUtc` 保留按秒去重。`db_backup_executors.DueAtUtcTicks` 在同一事务保存队列使用的 UTC tick。结案按原策略 ID 和精确时刻重建请求，核对系统执行主体、队列幂等键、请求指纹、实例及操作号。成功和失败都要求一致。失败结案或摘要写入时再次核对执行者和原始 tick。升级既有执行者表只新增列，缺精确证据的待结案记录保持阻断，须人工核对原操作，不能从秒值猜测时刻。已完成记录保留。
+- 策略已推进时，缺少唯一、自动且还原验证通过的同号副本会返回未核实。独立进程在派发后复查也使用退出码 75。见[精确回执验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#postgresql-slot-1109)。
+- 每次新领取先在同一 SQLite 写事务中核对本实例的领取历史。已有历史却找不到执行者、执行者指向同策略较早的操作、原始 tick 缺失或与时段不符，均阻止同执行者继续派发和另一执行者接手。即使已结案，缺失时间也不能按首次领取处理。另一实例的未决操作不参与本实例判定。见[双进程验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#postgresql-owner-1111)。
+- 清空平台前在同一只读快照中核对两张备份表。未启用过时允许两表都不存在。出现单表、孤立执行者、同一实例多个执行者、无效操作号、重复领取、当前操作未归属该实例或不是同策略最新时段时阻止清空。执行者原始 UTC tick 必须存在且与领取秒一致。不同策略之间允许时钟回退。预检不升级表、不补造时间，缺证据需先保留数据核查。见[卸载实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#postgresql-purge-1110)。
 - 入队先校验请求与资源冲突，再用实际操作 ID 占用 SQLite 的实例、策略、到期时段。缺少入队回执的占位保持待核对，自动调度不会重做。同一实例存在未决占位或已完成记录的清单摘要格式不合法时，SQLite 在写入新占位前拒绝派发，后续时段与替换策略也受限。同一策略不能倒退领取更早的时段。其他实例独立检查。离线执行器遇到调度宿主无法确认的情况返回 database.backup_unverified 和退出码 75。查询时核对上次操作和 Helper 返回的同 ID 自动副本。只有通过恢复演练且带有效清单摘要的成功操作才记为完成。时段已推进或策略已停用时也会核对已有记录。
 - **保留淘汰**：新副本校验通过后优先保留本次副本，按时间与稳定 ID 仅淘汰超额已验证自动备份（不淘汰手工或更新/修复前备份）；删除前先将归属写入 root 持久清理清单并从可恢复列表移除，再安全删除目录，中断后由原事务续清。
 

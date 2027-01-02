@@ -1,0 +1,104 @@
+database-containers-1103 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v quiet
+Windows dotnet Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll --database-scope-only
+Gradle 9.7.1 -p Client/RelaxKonOS.Client.Android --offline --max-workers=3 :app:testDebugUnitTest --tests "*Database*"
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows PowerShell 7: & ./Tests/Deployment/WindowsDatabaseContainers.ps1 (desktop-linux; disposable SQL fixtures, --pull never --network none)
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case>
+Cases: --docker-observation-only and --observations-only (separately)
+Linux same cases: docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+
+SHA256
+60df49c24af39747410f7ce1d88897fb4bbc4e2f8e65a9a922f659f0da5a7779  RelaxKonOS.Server/Databases/DatabaseContainerDiscovery.cs
+dc6ed9987ea933613a74cc8e7411e056e4adf228f8a6b0404f33b40e32f2de66  RelaxKonOS.Server/Databases/DatabaseObservation.cs
+6832d2b8b61fef2b9e4e717dab6893174319a4e1e6a2a202ca809dbf6f643840  Tests/Server/RelaxKonOS.Server.Tests/DatabaseObservationChecks.cs
+4dec305e5bb662d9ba90fab66ae92604a60b85e736e64a503c9ba338fbd491a6  Tests/Server/RelaxKonOS.Server.Tests/P3IntegrationChecks.cs
+74aa327607cbec30d2400d3578a81983c15183a5ff6705e29c684252d4ab430a  Shared/RelaxKonOS.Protocol/Databases/DatabaseObservationContracts.cs
+b6fe35bec8dd616c96a2fcb2b26602f2f563617a9786bfa92d6680622f155a07  Client/RelaxKonOS.Client/Services/AppPermissions/ServerDatabaseObservationCapability.cs
+86c6a41a268b258fcd99578fe9e0c7be877d901e768fd30121b579bffe8b231d  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DatabaseCapabilityChecks.cs
+0169cfe54925db0ef39a6ea96b1946eeb6dc95b14a09935cd92d0d060c259a08  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/DatabaseObservation.kt
+7bf645c540e62a8e7f4b4dbca3e7dec47ccfb8b60b06d6d8a9ff0667dddd6e53  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/DatabaseWireTest.kt
+54ce068dcc9a64a291a097079f436e6bafeff048614b26b305a818a927f1475a  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.DatabaseWireTest.xml
+05ef126d3fdc9aec9d622f588f9916af1e3325dde751ee583d1edc1ecd37e29c  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.database.DatabaseViewModelTest.xml
+7127353289f89ab8f3da91e71c94702297f61bc8920101b445ac395eb4dadb8a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+3f27e7a1800d98486527de30a08dfb8202edb61b17bbcb8d19fd20e550c3c57f  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.Catalog.cs
+b77994fa3cc5575f28e613668887fa55674aef5d5cf7748af00fae748e26f9f8  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs
+929d71a61bb28f37e3a090373709191fd3c1614797ebefde54fd76a7d3edf3fa  RelaxKonOS.Server/Docker/DockerEngineObservation.cs
+2f22848d006c741a212f241aef7370be7a19c68636d835c0573a155311c75168  RelaxKonOS.Server/Docker/DockerEndpointReader.cs
+368758cf57b69f84fcfd3bf029bebbfe63b4b467e9beec8a066f7c4e54e13642  RelaxKonOS.Server/Startup/Modules/DockerModule.cs
+c988fc80a6e7619edf05a4c0a45320068a41bf17872a4c83b173c9cb40ecb7cf  RelaxKonOS.Server/Endpoints/DatabaseObservationEndpoints.cs
+71d8b6eee29fac66580b8cea8813990394d4bc4be3e2393562824cab9fb7ef8c  Tests/Server/RelaxKonOS.Server.Tests/DatabaseHttpChecks.cs
+61e0167c53430d9329f9e582bad67db2d6d88771cefe98e87fb13cdb6bf68d11  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryWireChecks.cs
+84b8bb3508a100eea8569fed2b072a91e36f9b4a8b706f4bd4590cda78560a9b  Tests/Deployment/WindowsDatabaseContainers.ps1
+c35619d7f3d88cb3d86ad7f073b6511f28b74c1ed6ac47807213d114fa97d9f5  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+d53bd4eea36a3b8f3d18d721e41dc04e28cccbb1e7dcb8525c7b2fc52850d044  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+8fbf1c76718191b9a535a6cb8cacab7babd586493a3dcf5072b82c2a02c5dc4b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+32b5744c48812bbe16c553d1cb38e97cafaa54b06061f6adee63c254f951800a  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+3a61e32658f194eac16b669a64cb989151ad17afabec259e099e2550bf104310  artifacts/1103-android.log
+bc737c62219cf7f12b5c9ba7e1c63fa9bd2f3461b1241230b80e55ea6887df2f  artifacts/1103-build-desktop.log
+4bc8ba704e54070f3c1a10e72e82621a0a465783124d349cefdc835ea059dfce  artifacts/1103-build-Server.log
+3ef0ce58994418060de50214d994e03f985a69261841c4e232e6020b476ed328  artifacts/1103-desktop.log
+6c2df2aa0e9a67d26afc8da73efe69cbaeabba0e6b09487842effa4fadfd87ff  artifacts/1103-linux-docker-observation.log
+42464d24c5f3e4e2fb1f5d694686ba6da9374bd568a32569f401465b9362861f  artifacts/1103-linux-observations.log
+5f942f00efe57ed3c320aa0e6f2fe158c1cf6e2c445c63f4675956955005719a  artifacts/1103-live.log
+52f9e5e098114e318bac7b31f3e7b9f4b0a9be409928f0a13324cf58520e5541  artifacts/1103-win-docker-observation.log
+7b9847af6c4527bc28ef21d0ef256cd1df028047f8ccfc60d3019afdf8241bf3  artifacts/1103-win-observations.log
+
+1103-android.log 2027-01-02T05:06:23.227608+08:00
+BUILD SUCCESSFUL in 10s
+PASS app.relaxkonos.mobile.core.net.DatabaseWireTest tests=3 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.ui.manage.database.DatabaseViewModelTest tests=3 failures=0 errors=0 skipped=0
+
+1103-build-desktop.log 2027-01-02T05:09:36.331557+08:00
+    93 个警告
+    0 个错误
+
+已用时间 00:01:39.47
+
+1103-build-Server.log 2027-01-02T05:07:45.032523+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:13.35
+
+1103-desktop.log 2027-01-02T05:09:39.112910+08:00
+PASS database capability rejects empty IDs and mismatched start, active and cancellation receipts
+PASS database SDK requires successful matching container source and rejects elevated hints.
+PASS database SDK scoping, cache rejection, forged instance rejection and connection invalidation.
+PASS database narrow UI, three languages, KeyUnavailable notice, queryDenied distinction and instance/scope clearing.
+PASS database window closed and eleven outstanding queries cancelled after account
+PASS database window closed and eleven outstanding queries cancelled after connection
+PASS database window closed and eleven outstanding queries cancelled after login
+PASS database window closed and eleven outstanding queries cancelled after workspace
+PASS database window closed and eleven outstanding queries cancelled after owner
+
+1103-linux-docker-observation.log 2027-01-02T05:09:53.311294+08:00
+PASS Docker SQL discovery reads only containers between identity checks on one connection, rejects malformed lists, disconnect, restart and four revocation points.
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+
+1103-linux-observations.log 2027-01-02T05:08:17.243910+08:00
+PASS database container and native source outcomes remain independent on failure, empty and populated lists.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.
+
+1103-live.log 2027-01-02T05:08:04.810529+08:00
+PASS rk-pg-86871f92fc2746e7a70d4d2f3da272ae postgres:18-bookworm SQL version 18.6 (Debian 18.6-1.pgdg12+2)
+PASS rk-my-86871f92fc2746e7a70d4d2f3da272ae mysql:8.4 SQL version 8.4.13
+PASS PostgreSql live Windows services and Docker Desktop candidate rk-pg-86871f92fc2746e7a70d4d2f3da272ae, running, no credentials, connection, catalog or maintenance rights.
+PASS MySql live Windows services and Docker Desktop candidate rk-my-86871f92fc2746e7a70d4d2f3da272ae, running, no credentials, connection, catalog or maintenance rights.
+PASS no remaining fixtures 86871f92fc2746e7a70d4d2f3da272ae
+
+1103-win-docker-observation.log 2027-01-02T05:09:01.820272+08:00
+PASS Docker SQL discovery reads only containers between identity checks on one connection, rejects malformed lists, disconnect, restart and four revocation points.
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+
+1103-win-observations.log 2027-01-02T05:08:11.739150+08:00
+PASS database container and native source outcomes remain independent on failure, empty and populated lists.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Observation authorization and revocation checks passed.

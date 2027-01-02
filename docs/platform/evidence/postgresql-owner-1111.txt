@@ -1,0 +1,86 @@
+postgresql-owner-1111 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --postgresql-process-only, --postgresql-only, --observations-only, --host-storage-only, --p5-uninstall-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+All ten final invocations exit 0. Cross-process test uses production SQLite reservation, injected failure settlement, no PostgreSQL server. Native DB-02 smoke script syntax only.
+
+SHA256
+f1fa08f493b2d17757a6dbcbeaca1301dc7bac3752f4171bf26a70fd0aefac79  RelaxKonOS.Server/Databases/PostgreSqlBackupClaimEvidence.cs
+946bcd0ae95fdde6f9748216e6f61c908bc755bc3b348cf7951904f93cccae07  RelaxKonOS.Server/Storage/Sqlite/PurgeSafety.cs
+ce0c0a362f4acb684e257d08c6f5648be3217e8620fe74b99aee00cbab6f654c  RelaxKonOS.Server/Databases/PostgreSqlBackupHandoff.cs
+ddd70e203097912d583ae615e88a092dff09db1d8a525cd70aa724961a171624  RelaxKonOS.Server/Databases/DatabaseObservation.cs
+c4b4388b7790647276cfc5061a4c289d5e270cfe806375b6b24364b7e7b57eb4  RelaxKonOS.Server/Databases/PostgreSqlBackupScheduleHost.cs
+fde7236e8a375a8e6d6b4e97519ee2da928f12428755dd9bdb7c664e7e27b2e9  Tests/Server/RelaxKonOS.Server.Tests/PostgreSqlBackupAutomationChecks.cs
+453ce7bb9634a55bd1526784e6fda54de472c004df7514dc1b2e88cd454f82b7  Tests/Server/RelaxKonOS.Server.Tests/PostgreSqlBackupProcessChecks.cs
+29cc5be24d5d4d99525f3a17e965818bb5747ca53f71777fc2ae0fe95dba31ef  Tests/Server/RelaxKonOS.Server.Tests/DatabaseObservationChecks.cs
+01b6eb551ecfa78706b1638ac0124b87772cb6c6ad5075831633b7c6bead8295  Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs
+d2560fbf21f389648161598ab3e9c58c3a376d7cf65d3696da38aacde72117a9  Tests/PostgreSql/native-offline-backup-smoke.py
+5fe0eb74b2b045bc86c838102c5cfb7dbe7afc7598a99618db38dee2c9b685ce  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+125b6a71576bb90ae414537edfc7ac6a41eb76bbfbb057cc4ee3f3e777f37ad9  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+e7e66731adc5ce5e9317524164994be8770faf20f4cd57fdf3b967409d2b13e1  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+7ecd8aa8b30810db8496198df00ee7438264a93129290d643e44090b0d2e3270  artifacts/1111-final-win-observations.log
+0a0193e9d99229924ba4d0b59e9f487e0727836d6c3b3bfb75a9f9cdc1a77c0d  artifacts/1111-run-build-Server.log
+f818e48b4879e298c7b3e8e71f82485c6d66bc8abdd7510e27a44132ba5dfbb5  artifacts/1111-run-win-postgresql-process.log
+f818e48b4879e298c7b3e8e71f82485c6d66bc8abdd7510e27a44132ba5dfbb5  artifacts/1111-run-linux-postgresql-process.log
+42c083a08d0e19385a4a97c20ed7e55ad4baae79e00118971028dff318e7c9e7  artifacts/1111-run-win-postgresql.log
+42c083a08d0e19385a4a97c20ed7e55ad4baae79e00118971028dff318e7c9e7  artifacts/1111-run-linux-postgresql.log
+21a87cae34cf6d59efb38e240352b4d7a59632b524b18aa4312cf2eb66605307  artifacts/1111-run-win-observations.log
+42464d24c5f3e4e2fb1f5d694686ba6da9374bd568a32569f401465b9362861f  artifacts/1111-run-linux-observations.log
+430b563f7e8be7e237fa1a7fff408de11b03e9ccbe05c70e22e7d707fc7296df  artifacts/1111-run-win-host-storage.log
+430b563f7e8be7e237fa1a7fff408de11b03e9ccbe05c70e22e7d707fc7296df  artifacts/1111-run-linux-host-storage.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/1111-run-win-p5-uninstall.log
+22b3e2e99ee900af247606484a9857628e0bc6b52d5eacac88ea44c4d2876c03  artifacts/1111-run-linux-p5-uninstall.log
+
+1111-final-win-observations.log 2027-01-02T06:01:25.037057+08:00
+Initial Windows loopback failure: System.Net.Sockets.SocketException (10048), DatabaseHttpChecks.cs line 148.
+
+1111-run-build-Server.log 2027-01-02T06:02:29.908846+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.60
+
+1111-run-win-postgresql-process.log 2027-01-02T06:02:34.391927+08:00
+PASS two independent PostgreSQL claim workers, one winner, pending blocks takeover after exit.
+PASS PostgreSQL cross-process owner drift blocked, restored evidence allowed one transfer and no replay.
+
+1111-run-linux-postgresql-process.log 2027-01-02T06:02:38.033577+08:00
+PASS two independent PostgreSQL claim workers, one winner, pending blocks takeover after exit.
+PASS PostgreSQL cross-process owner drift blocked, restored evidence allowed one transfer and no replay.
+
+1111-run-win-postgresql.log 2027-01-02T06:02:39.705372+08:00
+PASS PostgreSQL automation wrong owner slot prevents both takeover and same-executor dispatch
+PASS PostgreSQL automation missing executor after completed backup cannot become first admission
+PASS PostgreSQL automation superseded executor cannot authorize a replacement policy
+PASS PostgreSQL automation different instance pending evidence does not block verified takeover
+PostgreSQL automation checks: 45
+
+1111-run-linux-postgresql.log 2027-01-02T06:02:41.255196+08:00
+PASS PostgreSQL automation wrong owner slot prevents both takeover and same-executor dispatch
+PASS PostgreSQL automation missing executor after completed backup cannot become first admission
+PASS PostgreSQL automation superseded executor cannot authorize a replacement policy
+PASS PostgreSQL automation different instance pending evidence does not block verified takeover
+PostgreSQL automation checks: 45
+
+1111-run-win-observations.log 2027-01-02T06:02:46.636258+08:00
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+Observation authorization and revocation checks passed.
+
+1111-run-linux-observations.log 2027-01-02T06:02:51.283755+08:00
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+Observation authorization and revocation checks passed.
+
+1111-run-win-host-storage.log 2027-01-02T06:03:01.371148+08:00
+PASS PostgreSQL purge verifies exact owner, due second, history and latest same-policy claim.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1111-run-linux-host-storage.log 2027-01-02T06:03:04.998016+08:00
+PASS PostgreSQL purge verifies exact owner, due second, history and latest same-policy claim.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1111-run-win-p5-uninstall.log 2027-01-02T06:03:13.933922+08:00
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+
+1111-run-linux-p5-uninstall.log 2027-01-02T06:03:17.220176+08:00
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.

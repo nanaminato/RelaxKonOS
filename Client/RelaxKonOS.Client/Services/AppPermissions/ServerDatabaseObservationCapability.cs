@@ -99,8 +99,13 @@ internal sealed class ServerDatabaseObservationCapability(AppId appId, IAppPermi
         var instances = await SendAsync<Observation<DatabaseInstanceItem>>(scope, attempt, route, null, linked.Token);
         if (instances != null)
         {
-            if (instances.Items.Count > 64 ||
-                instances.Items.Any(i => i.Engine != engine) ||
+            var sourceId = "database." + DatabaseObservationRoutes.EngineSegment(engine);
+            var sources = instances.Summary.Sources;
+            var containers = sources.Count == 2 && sources[1].SourceId == sourceId + ".containers";
+            if (sources[0].SourceId != sourceId || sources.Count != 1 && !containers ||
+                instances.Items.Count > 64 ||
+                instances.Items.Any(i => i.Engine != engine || i.Source == DatabaseInstanceSource.Container &&
+                    (!containers || sources[1].Status != ObservationSourceStatus.Succeeded)) ||
                 instances.Items.DistinctBy(i => i.InstanceRef).Count() != instances.Items.Count)
                 throw new JsonException();
             instances = instances with { Items = Array.AsReadOnly(instances.Items.ToArray()) };

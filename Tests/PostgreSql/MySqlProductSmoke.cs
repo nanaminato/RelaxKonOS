@@ -36,7 +36,7 @@ internal static class MySqlProductSmoke
         {
             async Task<InstallationOperationDto> Submit(InstallationOperationKind kind, MySqlRequest request, InstallationServiceId serviceId = InstallationServiceId.MySql)
             {
-                var operation = coordinator.Start(serviceId, kind, JsonSerializer.SerializeToElement(request), "fixture", Guid.NewGuid().ToString("N"));
+                var operation = coordinator.StartInteractive(static () => { }, serviceId, kind, JsonSerializer.SerializeToElement(request), "fixture", Guid.NewGuid().ToString("N"));
                 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(15));
                 while (coordinator.Get(operation.OperationId)!.Operation.State is InstallationOperationState.Queued or InstallationOperationState.Running)
                     await Task.Delay(100, deadline.Token);

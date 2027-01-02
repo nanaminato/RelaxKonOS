@@ -1,0 +1,68 @@
+backup-engine-1097 | selected assertions, see report for scope and prior failed attempts.
+Windows, Docker Desktop Linux engine. Before subsequent definition backup cancellation change.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --deployment-retain-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec <user|system>
+
+SHA256
+52b38fd6cff8fc39add2bf83743399294cc7b3f4189c823e76efddede2fb8b7a  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+b5e36d5c2bc8066957c32b2360d36e6d78ffb491f86234241cf68d149a317d18  RelaxKonOS.Server/Endpoints/ApplicationDeploymentEndpoints.cs
+3b605e4184a55dbe047a5cb45a8335b0b09c658bcb5e75ab7350c7557ce6bd94  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+7f7318cf42beea8b69e420bcf5fc923adcf4bfec270df4369fcb3eddce031c03  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+9c4d3f182b3a3ce8f947ad4e62f7b867e43a068a16ebf4354f23170fcc4d4f57  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+01ca9491aff6468962e2a48e804e583e6037d028138991d483b086b9f25938d4  artifacts/1097-user.log
+e923421888f85babf0053683dfc5c87de0b551670f64d52b1ea44a1dbe574180  artifacts/1097-system.log
+
+1097-user.log 2027-01-02T04:18:45.616079+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved User mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved User mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1097-system.log 2027-01-02T04:19:23.959997+08:00
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved System mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved System mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.

@@ -1,0 +1,54 @@
+backup-response-1118
+Client/RelaxKonOS.Client.Android, Gradle 9.7.1 --offline :app:testDebugUnitTest --tests *BackupRecovery*Test --tests *OperationCenter*Test
+Windows local JVM tests only. ADB online=0.
+SHA256
+6a88e9ec3f2008e8d47fe3f53abadee7d356b5f26da9c83f174ab323c7bb035d  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/BackupRecoveryRepository.kt
+d824686c8071185290ffd65bc8c8b22dc92201b1a9ebf7bdee9c3f6b9bbe2348  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/deployments/BackupRecoveryEditor.kt
+2bfa9243ad41ef84bfe0b8d9f54c2106884bdbfef2d4ba7e536f68eb0b9daad6  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/deployments/BackupRecoveryEditorTest.kt
+adb69e9c26d8209d7ecb1c51f820b4db5a6d589f91f98ef141c735d53490f6bd  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/BackupRecovery.kt
+a15589a2ccfeffd6cdb86335ad449f5efdc9df8da23a2e6e028bae11682e152e  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/BackupRecoveryWireTest.kt
+3e339f4617f68847354aedcad97e4b0993f07270b8ba546ec1f8561b7bb7636a  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/OperationCenter.kt
+3143d749f8f6fb49f669811e6599c06cca23e2ef0fe88c565af8b4b3a9f879a9  artifacts/1118-android.log
+d6d453a6eed5d360d63de48e06f4976353bc31fccdb0998ccc052b01376e702b  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.BackupRecoveryWireTest.xml
+232a8f2052b88e48669c68ff9b2dd5f68f288bce9da420bce9c441bbc727ff8e  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.BackupRecoveryRequestJournalTest.xml
+d46dec7138c7b8ddbb982f21e3e00584318f7014dcee196a2c75826967765b8e  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.OperationCenterTest.xml
+d79a9231d51bc1cffc0c99505e4ada5cdd28e37b93cba6c53cdd751957d3c51b  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryEditorTest.xml
+
+2027-01-01T22:55:11.295Z app.relaxkonos.mobile.core.net.BackupRecoveryWireTest tests=3 failures=0 errors=0 skipped=0
+encodes backup route identifiers
+parses manifest list and preflight blockers
+eligible preflight requires proof without keeping it in display state
+
+2027-01-01T22:55:11.425Z app.relaxkonos.mobile.data.BackupRecoveryRequestJournalTest tests=2 failures=0 errors=0 skipped=0
+pending key survives restart repeats for same owner and is isolated
+completion only removes the matching pending request
+
+2027-01-01T22:55:11.505Z app.relaxkonos.mobile.data.OperationCenterTest tests=8 failures=0 errors=0 skipped=0
+original proxy task survives restart and lost query without cancellation inference
+Docker control unknown records have native recovery without fake remote task IDs
+installation cancellation needs the same verified reference and action
+unknown Docker resource writes remain markers without fabricated tasks and capability gates recovery
+certificate cancellation requires the same verified reference and receipt
+SMB unknown synchronous writes appear without fake tasks and respect capability removal
+wrong kind and missing record never become successful and absent capability skips query
+unanswered web and proxy requests stay distinct without fabricated task IDs
+
+2027-01-01T22:55:11.050Z app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryEditorTest tests=18 failures=0 errors=0 skipped=0
+handoffCannotApplyOnlineOrAcceptCopiedReviewAndExpires
+batchRequiresEveryConfirmationBeforeIssuingAndRevokesIndependently
+successful reconciliation merges exact facts and clears only the completed request
+session change during list read prevents reconciliation and old facts
+reconciliation exception cannot discard a successful manifest list
+deletionChecksReceiptWithoutRepeatingTheWrite
+failed list does not prevent reconciliation or invent a complete inventory
+lostFinalReplyRevokesKnownGrantWithoutShowingPartialBatch
+successful retry clears stale reconciliation failure
+transport reconciliation retains list and pending key without replay
+handoffRevokesLateReplyAfterLeavingScreen
+manifest exception cannot erase a persisted unknown request marker
+lostAuthorizationOrRevokeResponseDoesNotRetryOrDelete
+mismatchedResponsesDoNotCompleteRequestsOrReportReadiness
+controllerChangeRetiresGrantWithoutCallingWithNewCredentials
+closeHidesCodeImmediatelyEvenIfRevocationFails
+descriptorAuthorityIsIndependentOfDefinitionBackups
+equal creation and preflight failures have distinct feedback events

@@ -33,7 +33,7 @@ internal static class PostgreSqlSchedulerSmoke
         {
             var before=await component.ReadAsync(default);Check(before.Running&&before.PendingOperationId is null,"owned instance starts running");
             var configure=new PostgreSqlInstallationRequest(true,Maintenance:new(PostgreSqlMaintenanceAction.ConfigureBackupSchedule,before.InstanceId!.Value,before.Revision,Schedule:new(true,24,2,true)));
-            var grant=coordinator.Start(InstallationServiceId.PostgreSqlBackupAutomation,InstallationOperationKind.Configure,JsonSerializer.SerializeToElement(configure),"fixture-admin",Guid.NewGuid().ToString("N"));
+            var grant=coordinator.StartInteractive(static () => { }, InstallationServiceId.PostgreSqlBackupAutomation,InstallationOperationKind.Configure,JsonSerializer.SerializeToElement(configure),"fixture-admin",Guid.NewGuid().ToString("N"));
             await Wait(coordinator,grant.OperationId);Check(coordinator.Get(grant.OperationId)!.Operation.State==InstallationOperationState.Succeeded,"configuration uses real service and root policy receipt");
             await scheduler.StartAsync(default);
             var deadline=DateTime.UtcNow.AddMinutes(2);PostgreSqlState after;
@@ -53,7 +53,7 @@ internal static class PostgreSqlSchedulerSmoke
             Check(coordinator.Get(operation)!.Operation.State==InstallationOperationState.Succeeded,"real Core installation ledger survives reopening");
             var latest=await component.ReadAsync(default);
             var disable=new PostgreSqlInstallationRequest(true,Maintenance:new(PostgreSqlMaintenanceAction.ConfigureBackupSchedule,latest.InstanceId!.Value,latest.Revision,Schedule:new(false,24,2,false)));
-            var revoked=coordinator.Start(InstallationServiceId.PostgreSqlBackupAutomation,InstallationOperationKind.Configure,JsonSerializer.SerializeToElement(disable),"fixture-admin",Guid.NewGuid().ToString("N"));
+            var revoked=coordinator.StartInteractive(static () => { }, InstallationServiceId.PostgreSqlBackupAutomation,InstallationOperationKind.Configure,JsonSerializer.SerializeToElement(disable),"fixture-admin",Guid.NewGuid().ToString("N"));
             await Wait(coordinator,revoked.OperationId);Check((await component.ReadAsync(default)).BackupSchedule?.Enabled==false,"explicit policy revocation reaches real root authority");
         }
         finally{await scheduler.StopAsync(default);await coordinator.StopAsync(default);}
@@ -81,7 +81,7 @@ internal static class PostgreSqlSchedulerSmoke
         {
             var command = new PostgreSqlMaintenanceCommand(PostgreSqlMaintenanceAction.DeleteInstance,
                 secondaryId, secondary.Revision, DeleteConfirmation: secondaryId.ToString("N"));
-            var operation = coordinator.Start(service.Id, InstallationOperationKind.Configure,
+            var operation = coordinator.StartInteractive(static () => { }, service.Id, InstallationOperationKind.Configure,
                 JsonSerializer.SerializeToElement(new PostgreSqlInstallationRequest(true, Maintenance: command)),
                 "fixture", Guid.NewGuid().ToString("N"));
             await Wait(coordinator, operation.OperationId);

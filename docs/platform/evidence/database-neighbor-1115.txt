@@ -1,0 +1,85 @@
+database-neighbor-1115 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --observations-only, --docker-observation-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Windows before and after: & ./Tests/Deployment/WindowsDatabaseContainers.ps1
+Baseline SQL clients ready, discovery exit 1. Rebuilt server and tests: all four suites and live check exit 0.
+Windows host, Docker Desktop Linux Engine. Two temporary SQL containers with networking disabled plus an unrelated BusyBox peer on a dedicated internal network. Temporary test identity.
+
+SHA256
+52b3512620ea3e57fce059d52ec5c782d4ccc107b48fadd46deec53f950ad561  RelaxKonOS.Server/Databases/DatabaseContainerDiscovery.cs
+ddd70e203097912d583ae615e88a092dff09db1d8a525cd70aa724961a171624  RelaxKonOS.Server/Databases/DatabaseObservation.cs
+c988fc80a6e7619edf05a4c0a45320068a41bf17872a4c83b173c9cb40ecb7cf  RelaxKonOS.Server/Endpoints/DatabaseObservationEndpoints.cs
+8ee7d516cbe5abaf112946e93f7fb231e01f35d86eded594f11ebfd6bf4e4a38  RelaxKonOS.Server/Startup/Modules/DockerModule.cs
+8b99016770b2e6ea534447d493c5134d33f7ed74a6e11e78e25322d3a46af9d4  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.Catalog.cs
+a47f619008bcf7da7db56c386839dec6872fb7a0c7414913f925c7b9c81a0d70  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs
+5a67b93f4a4f5cd654c95dad45079110ca9493af42f93b4c113f4d1839fe0644  RelaxKonOS.Server/Docker/DockerImageReference.cs
+eb546ea2acef5dd73bde8b886cc96c6d5a158d24723dfdb1fc0f8aa2c63c2386  Tests/Server/RelaxKonOS.Server.Tests/DatabaseHttpChecks.cs
+087f27db280adb95c5ddafc42fa5989d4df954462755271345065d7b2a9841eb  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryWireChecks.cs
+e24941a2979a274c8ba1adc48598726ee8c4b558bfbb55387021eb3ed34529f7  Tests/Deployment/WindowsDatabaseContainers.ps1
+a66d0ab254ea36841e7a1d2c59a70b14cbf44ab172420f199eb38576f2c4295b  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+37afb8cb612d3ee8cd2648b6a3d9266862dc154ed79052280567a6902b670c65  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+d5caf9ae33b31b1eaf8a149a2d0968e9d1d6037f6711a782f763ac89b8ce72a0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+05f895de0d6095f3199ad5be4c5c16d9f1d6bb2a5d988556953a67a416449d49  artifacts/1115-baseline-hashes.log
+e306d4b5205e15757fc5d8e6f17b0c46732fcd2419b13b69477e34cac23bbc3a  artifacts/1115-before.log
+73900310ac963fd9ca961cf18e9c46e5b9819c5f72d9e2c78bc5afca21223e6b  artifacts/1115-build-Server.log
+6a4e24abda66db0266d6551cf2dab467edb568692fa386f09bb754e27435f7aa  artifacts/1115-sql.log
+3459c02eb7dde11adf770845cda0b750371a633910c02418119d2cf44f55c48d  artifacts/1115-win-observations.log
+2ecfadf46f6a8af62685ed1f1715bc9fad749f1f81def9cb47fe707cce54e125  artifacts/1115-win-docker-observation.log
+227c3070e7eff42e34db12c93da62c8b81825e13032005b3971851dad6dafb52  artifacts/1115-linux-observations.log
+a617d3c8a975123176b480d059ad57b550bac67873a9faf1a5f15a454f2f0bb1  artifacts/1115-linux-docker-observation.log
+
+1115-baseline-hashes.log 2027-01-02T06:32:01.482808+08:00
+Before: 5C691244062601E0402F01930D4743D8D9D0EFE44E62BD62BB9B3767FEBA7B9D  RelaxKonOS.Server.dll
+Before: 2540F6DC2162B254EF1A4C5ED638317BCA3D97FF88742EE0234AF1AC1327C226  RelaxKonOS.Server.Tests.dll
+
+1115-before.log 2027-01-02T06:32:40.344099+08:00
+PASS rk-pg-16f9ea7f61e34ed0a03a67ed1f5be56e postgres:18-bookworm SQL version 18.6 (Debian 18.6-1.pgdg12+2)
+PASS rk-my-16f9ea7f61e34ed0a03a67ed1f5be56e mysql:8.4 SQL version 8.4.13
+PASS running non-SQL neighbor on an internal network with no ports
+Daemon running True
+Unhandled exception. System.Exception: Docker container discovery unavailable or incomplete
+PASS no remaining fixtures 16f9ea7f61e34ed0a03a67ed1f5be56e
+
+1115-build-Server.log 2027-01-02T06:33:59.132393+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.91
+
+1115-sql.log 2027-01-02T06:35:02.041861+08:00
+PASS rk-pg-a7be93bb1b304a139d0b773b644e0c8e postgres:18-bookworm SQL version 18.6 (Debian 18.6-1.pgdg12+2)
+PASS rk-my-a7be93bb1b304a139d0b773b644e0c8e mysql:8.4 SQL version 8.4.13
+PASS running non-SQL neighbor on an internal network with no ports
+PASS PostgreSql live Windows services and Docker Desktop candidate rk-pg-a7be93bb1b304a139d0b773b644e0c8e, running, no credentials, connection, catalog or maintenance rights.
+PASS MySql live Windows services and Docker Desktop candidate rk-my-a7be93bb1b304a139d0b773b644e0c8e, running, no credentials, connection, catalog or maintenance rights.
+PASS no remaining fixtures a7be93bb1b304a139d0b773b644e0c8e
+
+1115-win-observations.log 2027-01-02T06:34:06.872884+08:00
+PASS database official Docker repositories, tag and digest validation for PostgreSQL and MySQL.
+PASS database container and native source outcomes remain independent on failure, empty and populated lists.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+Observation authorization and revocation checks passed.
+
+1115-win-docker-observation.log 2027-01-02T06:35:44.506520+08:00
+PASS SQL candidates use identity, image and state only, no inspect for null ports, invalid identities refused.
+PASS Docker SQL discovery reads only containers between identity checks on one connection, rejects malformed lists, disconnect, restart and four revocation points.
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1115-linux-observations.log 2027-01-02T06:34:12.617814+08:00
+PASS database official Docker repositories, tag and digest validation for PostgreSQL and MySQL.
+PASS database container and native source outcomes remain independent on failure, empty and populated lists.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+Observation authorization and revocation checks passed.
+
+1115-linux-docker-observation.log 2027-01-02T06:35:50.093831+08:00
+PASS SQL candidates use identity, image and state only, no inspect for null ports, invalid identities refused.
+PASS Docker SQL discovery reads only containers between identity checks on one connection, rejects malformed lists, disconnect, restart and four revocation points.
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.

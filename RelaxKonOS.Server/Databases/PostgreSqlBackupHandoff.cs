@@ -13,7 +13,7 @@ internal sealed class PostgreSqlBackupHandoff : ITaskHandoffHost
 {
     private const string Core = "postgresql.core";
     private const string Offline = "postgresql.offline";
-    private sealed record Owner(Guid OperationId, string ExecutorId);
+    private sealed record Owner(Guid OperationId, string ExecutorId, long? DueAtUtcTicks);
 
     private readonly RelaxKonOsDbContext db;
     private readonly IDbContextTransaction transaction;
@@ -42,9 +42,13 @@ internal sealed class PostgreSqlBackupHandoff : ITaskHandoffHost
     {
         ct.ThrowIfCancellationRequested();
         if (instance == Guid.Empty || operation == Guid.Empty || schedule.Id == Guid.Empty ||
-            !schedule.Enabled || schedule.NextDueAt.Offset != TimeSpan.Zero) return false;
+            !schedule.Enabled || schedule.NextDueAt == default || schedule.NextDueAt.Offset != TimeSpan.Zero) return false;
         using var transaction = db.Database.BeginTransaction();
-        var target = new Owner(operation, offline ? Offline : Core);
+        // A missing owner is a first admission only if there are no prior claims.
+        // Validate under the same write transaction as reservation and handoff.
+        if (transaction.GetDbTransaction() is not Microsoft.Data.Sqlite.SqliteTransaction sqlite ||
+            !PostgreSqlBackupClaimEvidence.Settled(sqlite, instance)) return false;
+        var target = new Owner(operation, offline ? Offline : Core, schedule.NextDueAt.UtcTicks);
         var host = new PostgreSqlBackupHandoff(db, transaction, instance, schedule, target, clock, ct);
         var prior = host.previous;
         if (prior is { ExecutorId: not (Core or Offline) } || prior?.OperationId == Guid.Empty) return false;
@@ -74,7 +78,7 @@ internal sealed class PostgreSqlBackupHandoff : ITaskHandoffHost
     }
 
     private Owner? ReadOwner() => db.Database.SqlQuery<Owner>($"""
-        SELECT OperationId, ExecutorId FROM db_backup_executors WHERE InstanceId={instance}
+        SELECT OperationId, ExecutorId, DueAtUtcTicks FROM db_backup_executors WHERE InstanceId={instance}
         """).SingleOrDefault();
 
     private bool Settled() => previous == null || db.Database.SqlQuery<int>($"""
@@ -94,11 +98,11 @@ internal sealed class PostgreSqlBackupHandoff : ITaskHandoffHost
             return false;
         var changed = previous == null
             ? db.Database.ExecuteSqlInterpolated($"""
-                INSERT OR IGNORE INTO db_backup_executors (InstanceId,OperationId,ExecutorId)
-                VALUES ({instance},{target.OperationId},{target.ExecutorId})
+                INSERT OR IGNORE INTO db_backup_executors (InstanceId,OperationId,ExecutorId,DueAtUtcTicks)
+                VALUES ({instance},{target.OperationId},{target.ExecutorId},{target.DueAtUtcTicks})
                 """)
             : db.Database.ExecuteSqlInterpolated($"""
-                UPDATE db_backup_executors SET OperationId={target.OperationId},ExecutorId={target.ExecutorId}
+                UPDATE db_backup_executors SET OperationId={target.OperationId},ExecutorId={target.ExecutorId},DueAtUtcTicks={target.DueAtUtcTicks}
                 WHERE InstanceId={instance} AND OperationId={previous.OperationId} AND ExecutorId={previous.ExecutorId}
                 """);
         return changed == 1;

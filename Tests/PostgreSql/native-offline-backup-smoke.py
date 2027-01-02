@@ -8,6 +8,7 @@ import tempfile
 import os
 from pathlib import Path
 import pwd
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -65,6 +66,14 @@ def sql(state, statement, socket=None):
     return subprocess.check_output(['runuser', '-u', 'postgres', '--', 'psql', '-XqAtw',
         '-v', 'ON_ERROR_STOP=1', '-h', str(directory), '-p', str(state['Port']), '-d', 'postgres'],
         text=True, input=statement).strip()
+
+
+def exact_due_ticks(utc):
+    # datetime truncates the seventh fractional digit emitted by DateTimeOffset.
+    match = re.fullmatch(r"(.*T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:[.]([0-9]{1,7}))?(?:Z|[+]00:00)", utc)
+    assert match
+    seconds = datetime.fromisoformat(match[1]) - datetime.min
+    return (seconds.days * 86400 + seconds.seconds) * 10_000_000 + int((match[2] or "").ljust(7, "0"))
 
 
 def prove_copy(state, record):
@@ -317,6 +326,8 @@ def check(handoff=False, interrupt=False):
                 assert row == [(policy['LastOperationId'].upper(), 'Completed', copies[0]['ManifestHash'])]
                 assert db.execute('SELECT InstanceId,OperationId,ExecutorId FROM db_backup_executors').fetchall() == [
                     (source, row[0][0], 'postgresql.offline')]
+                assert db.execute('SELECT DueAtUtcTicks FROM db_backup_executors').fetchall() == [
+                    (exact_due_ticks(schedule['NextDueAt']),)]
             assert request()['Revision'] == after['Revision']
             print('PASS Helper manifest matches reopened SQLite claim, verified restart and no duplicate')
             if handoff:
@@ -327,6 +338,10 @@ def check(handoff=False, interrupt=False):
                     assert latest['LastOutcome'] == 'database.backup_schedule_verified'
                     assert native['Running'] and native['ConnectionVerified'] and not native['PendingOperationId']
                     backup_receipts(native, count, executor)
+                    with closing(sqlite3.connect(database.replace('mode=rw', 'mode=ro'), uri=True)) as db:
+                        assert db.execute('SELECT DueAtUtcTicks FROM db_backup_executors WHERE OperationId=?',
+                                          (latest['LastOperationId'].upper(),)).fetchall() == [
+                            (exact_due_ticks(expected['NextDueAt']),)]
                     assert sql(native, 'SELECT value FROM db07_offline_sample;') == '99'
                     print('PASS', executor, 'verified manifests', count, 'last operation', latest['LastOperationId'], flush=True)
 
@@ -351,8 +366,29 @@ def check(handoff=False, interrupt=False):
                 assert Path(log.name).read_bytes().splitlines().count(b'database.backup_handoff_core') == 1
                 verify_owner(online, 'postgresql.core', 2)
                 stop(core)
+                prior = request()['BackupSchedule']['LastOperationId'].upper()
+                ticks = exact_due_ticks(online['NextDueAt'])
                 offline = configure(True)['BackupSchedule']
                 assert offline['Id'] != online['Id']
+
+                def change_owner_time(expected, replacement):
+                    with closing(sqlite3.connect(database, uri=True)) as db, db:
+                        changed = db.execute("""UPDATE db_backup_executors SET DueAtUtcTicks=?
+                            WHERE InstanceId=? AND OperationId=? AND ExecutorId='postgresql.core' AND DueAtUtcTicks=?""",
+                                             (replacement, source, prior, expected))
+                        assert changed.rowcount == 1
+
+                change_owner_time(ticks, ticks + 10_000_000)
+                try:
+                    once('database.backup_unverified', 75)
+                    unchanged = request()
+                    assert unchanged['BackupSchedule'] == offline and unchanged['Running']
+                    assert unchanged['PendingOperationId'] is None
+                    with closing(sqlite3.connect(database.replace('mode=rw', 'mode=ro'), uri=True)) as db:
+                        assert db.execute('SELECT count(*) FROM db_backup_claims').fetchone() == (2,)
+                finally:
+                    change_owner_time(ticks + 10_000_000, ticks)
+                print('PASS prior Core slot drift blocked offline takeover without dispatch')
                 once('database.backup_verified', transfer='database.backup_handoff_offline')
                 once('database.backup_not_due')
                 verify_owner(offline, 'postgresql.offline', 3)

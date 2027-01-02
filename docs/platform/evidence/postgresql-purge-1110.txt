@@ -1,0 +1,140 @@
+postgresql-purge-1110 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --host-storage-only and --p5-uninstall-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Windows python -IBu Tests/Deployment/windows_purge_checks.py (initial failure with obsolete SMB test INSERT, final exit 0)
+& ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1110 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-db-linux-1110
+LinuxUser docker run --rm --init --network none --pull never --user 1654:1654 --tmpfs /var/tmp:rw,exec,nosuid,nodev,mode=1777,size=2600m -e USER=app -e LOGNAME=app -v <bundle>:/candidate.zip:ro -v <LF-Tests-Deployment>:/tests:ro -v <random-machine-id>:/etc/machine-id:ro --entrypoint bash rk-stateless-local:1012-agent /tests/linux_user_stateless_acceptance.sh /candidate.zip 024b127adce4a7bf876f8e34e8493406c3ed590a9982b04ee6fad4ca91b20c39 false
+
+SHA256
+50819e59c208b75e60faaa28c3af31adb8395a16abac43a0dd266cb365c5e39d  RelaxKonOS.Server/Storage/Sqlite/PurgeSafety.cs
+12d2cf48ae54c49dbbbf8b3ab39c2148f34e6d13944170975b39a6eeaa83f68a  RelaxKonOS.Server/Databases/PostgreSqlBackupPurgeEvidence.cs
+ddd70e203097912d583ae615e88a092dff09db1d8a525cd70aa724961a171624  RelaxKonOS.Server/Databases/DatabaseObservation.cs
+01b6eb551ecfa78706b1638ac0124b87772cb6c6ad5075831633b7c6bead8295  Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs
+257e85d37d2e877fc585a7c1c754761c65316c8e85f0b82ed3d568d5ac1a0548  Tests/Deployment/windows_purge_checks.py
+581e35ff655e01b0df29cb92d1483bfff3a887e2a991c110cbc56ee5a499a0ac  Tests/Deployment/linux_user_stateless_acceptance.sh
+6ac5523ea2ceeff435dc623903e0095f0ddc7511eee4067cb014a96806f3b591  Tests/Deployment/linux_purge_sqlite_probe.py
+0796c493ffcf87e0bba213cf43591551946aea774ec8c57e1a1bfa8a0906b503  Tests/Deployment/linux_system_guardian_live.py
+024b127adce4a7bf876f8e34e8493406c3ed590a9982b04ee6fad4ca91b20c39  artifacts/stateless-db-linux-1110/RelaxKonOS-0.3.0-dev.stateless1110-linux-x64-server.zip
+8a63a9e681d9381a99ef5ae381e7a286f71efa12aab11025ac02768b17109434  artifacts/stateless-db-linux-1110/RelaxKonOS-0.3.0-dev.stateless1110-linux-x64-server/payload/linux/server/RelaxKonOS.Server.dll
+59a4206fcf0becf1e233e0f85844d749bcca8663ffbcfbb82136159542b207ce  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+b17c93fa210311b1f52eeeb6e01530bc4c082bc357ba79c315cc2a21c22905a7  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+8bb541bab11d423297ec69567edf5d4b1359957e2b6c1200e33886ebe9389e25  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+45c2215ddeaab77a010ced3fa7bc2c60e328db501342f3da225a5baf0c79fef7  artifacts/1110-build-Server.log
+430b563f7e8be7e237fa1a7fff408de11b03e9ccbe05c70e22e7d707fc7296df  artifacts/1110-win-host-storage.log
+430b563f7e8be7e237fa1a7fff408de11b03e9ccbe05c70e22e7d707fc7296df  artifacts/1110-linux-host-storage.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/1110-win-p5-uninstall.log
+22b3e2e99ee900af247606484a9857628e0bc6b52d5eacac88ea44c4d2876c03  artifacts/1110-linux-p5-uninstall.log
+90434d3d10b14b58070b1e4ae746dac9696ee28c50c4ab600bc9b6e778d14df7  artifacts/1110-win-purge.log
+bcf2f8bfbd62c696c8716c547cf5ad0fa2deb2408200f6130f547bc544d65ab2  artifacts/1110-final-win-purge.log
+eb02964584db594f05305702ad330362787232884b244d7236640d3161089e39  artifacts/1110-pack.log
+df8eb805c66b84c98a4e087a064f0c5c617697c7381a85cc458c386c322d1b60  artifacts/1110-linux-user.log
+
+1110-build-Server.log 2027-01-02T05:54:28.008100+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:15.92
+
+1110-win-host-storage.log 2027-01-02T05:54:41.338682+08:00
+PASS PostgreSQL purge verifies exact owner, due second, history and latest same-policy claim.
+PASS purge blocked embedded NUL and contradictory failed backup evidence.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1110-linux-host-storage.log 2027-01-02T05:54:45.501614+08:00
+PASS PostgreSQL purge verifies exact owner, due second, history and latest same-policy claim.
+PASS purge blocked embedded NUL and contradictory failed backup evidence.
+Host storage migrations, profile repository and subscription receipts passed.
+
+1110-win-p5-uninstall.log 2027-01-02T05:54:56.069656+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+
+1110-linux-p5-uninstall.log 2027-01-02T05:54:59.899189+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+
+1110-win-purge.log 2027-01-02T05:55:54.274295+08:00
+sqlite3.OperationalError: table smb_windows_ownership_ledger has 11 columns but 10 values were supplied
+
+1110-final-win-purge.log 2027-01-02T05:57:43.837726+08:00
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS Windows purge refused orphan, duplicate, missing, invalid and mismatched PostgreSQL executor evidence
+PASS Windows SMB invalid creation receipt blocked purge and survived retention unchanged
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+
+1110-pack.log 2027-01-02T05:56:08.910024+08:00
+SHA-256: 024b127adce4a7bf876f8e34e8493406c3ed590a9982b04ee6fad4ca91b20c39
+
+1110-linux-user.log 2027-01-02T05:58:08.572323+08:00
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser PostgreSQL missing and mismatched executor time blocked purge, PID and ledgers unchanged
+PASS LinuxUser PostgreSQL embedded NUL and failed-with-digest claims blocked purge before shutdown
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS user uninstall receipt uplan-3f23b4ebda1a4f83994ffcbd6864fa53 retain guardian false 4
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS user uninstall receipt uplan-293ba6c967e44401beba3e57771f2db9 delete guardian false 5
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS fresh identity after explicit purge and independent data retained
+PASS manifest replacement during stop prevented removal uplan-9698576989134ef18c6ab25388ecfcd0
+PASS change after program removal prevented data purge operation uplan-303046b328954625b3e8e35e89a2dd22
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS repaired installation after incomplete purge preserved identity
+PASS change after program removal prevented data purge directory uplan-3a81b3c8650846d7a325f6d0b4a74c54
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS repaired installation after incomplete purge preserved identity
+PASS change after program removal prevented data purge content uplan-df862a9d47ac41818b543808735ca6a3
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS repaired installation after incomplete purge preserved identity
+PASS change after program removal prevented data purge sqlite uplan-6f599f1aea66418681296b2c9554dc7e
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS repaired installation after incomplete purge preserved identity
+final receipt {"planId":"uplan-18d991560fb84de194243df0d3930f7c","planRevision":"898d89db393e16ad6babd74229738636cd3b811f246dc72b87edbe4a6e5a5158","executedAtUtc":"2027-01-01T21:58:08.5177164+00:00","succeeded":true,"recoveryMaterialPreserved":false,"completed":[{"stage":"FreezeConflictingWrites","targetId":"uplan-18d991560fb84de194243df0d3930f7c","status":"Completed","errorCode":null,"message":null},{"stage":"ReverifyPlanRevision","targetId":"898d89db393e16ad6babd74229738636cd3b811f246dc72b87edbe4a6e5a5158","status":"Completed","errorCode":null,"message":"Plan revision verified."},{"stage":"VerifyRetainedIndependence","targetId":"uplan-18d991560fb84de194243df0d3930f7c","status":"Completed","errorCode":null,"message":null},{"stage":"RemovePrograms","targetId":"platform.binaries","status":"Completed","errorCode":null,"message":null},{"stage":"CleanPlatformData","targetId":"platform.data","status":"Completed","errorCode":null,"message":null}],"failed":[],"notExecuted":[]}

@@ -1,0 +1,68 @@
+backup-grants-1097 | selected assertions, see report for scope and prior failed attempts.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Cases: --backup-recovery-only --deployment-definition-only --observations-only (each separately)
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case>
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/test:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll <case>
+
+SHA256
+232d903408e8925dd4b2361d5b52220a02cbf330539d5872567ef07be06808f1  RelaxKonOS.Server/Endpoints/ObservationRequestAccess.cs
+dac28f5bdcc299cf5d47377fe8be0bf2587566200ceb5deec57e4996fdf92efe  RelaxKonOS.Server/Endpoints/BackupRecoveryEndpoints.cs
+f3c765bc5bde00a506ce2c42492afd7d5f66a65ef5c0356ef3f9369ba1bd68a7  RelaxKonOS.Server/BackupRecovery/ApplicationDefinitionBackupService.cs
+b5e36d5c2bc8066957c32b2360d36e6d78ffb491f86234241cf68d149a317d18  RelaxKonOS.Server/Endpoints/ApplicationDeploymentEndpoints.cs
+c4b28e0ee73ebf459de291a24fe7f3d5cb48481caf74ffdf4083481bedb995c4  Tests/Server/RelaxKonOS.Server.Tests/DefinitionBackupRemovalChecks.cs
+2a16f9f9fa1e6efe3913c6fee951b7e9d427fb4430694c21587a393ff11c2517  Tests/Server/RelaxKonOS.Server.Tests/DeploymentLogChecks.cs
+6aa9fdb852744c270dfabeb74d078edef79c27f4c0981ada41cd3a70eb349497  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDefinitionChecks.cs
+3b605e4184a55dbe047a5cb45a8335b0b09c658bcb5e75ab7350c7557ce6bd94  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+8a40cedfb2cc4cad5d77f46c5036927ec44b971f61a76a795057452b76530746  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+210db0b35f59ab1581208822c0a55e6afbd428ef0075df98dd87a0e3249f4a9a  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+2c1b57f6567e37bf1062d9f69ef204adff5f5005914546c204566af317298739  artifacts/1097-build.log
+6f569d96d5104b982b54ffe548431961d2477e7c2e49f86f6a67a719bbe41333  artifacts/1097-backup-recovery-only.log
+1ee563878fbd0ba97b38d329072aaaad0ed09f987988440887a2e21c830edf2e  artifacts/1097-deployment-definition-only.log
+e93b27b967c8da2bb22828eeb82e8b11baf05f9bee8cc511f4416b9ac3057414  artifacts/1097-observations-only.log
+6f569d96d5104b982b54ffe548431961d2477e7c2e49f86f6a67a719bbe41333  artifacts/1097-linux-backup-recovery-only.log
+f2458a27138326e88a8067d4342f45dc48ac60851a4d7c55cfaf19345ffbae59  artifacts/1097-linux-deployment-definition-only.log
+3dc86ed7242c5b0c122811e349a3cfd3fa37f85fe1ea0928e8dcb4584fda59f5  artifacts/1097-linux-observations-only.log
+
+1097-build.log 2027-01-02T04:19:52.440264+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:14.71
+
+1097-backup-recovery-only.log 2027-01-02T04:19:54.028106+08:00
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+1097-deployment-definition-only.log 2027-01-02T04:19:55.816403+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS simulated transport cancellation at verification retained the accepted backup and request lookup.
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1097-observations-only.log 2027-01-02T04:20:01.138150+08:00
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+Observation authorization and revocation checks passed.
+
+1097-linux-backup-recovery-only.log 2027-01-02T04:20:01.835078+08:00
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+1097-linux-deployment-definition-only.log 2027-01-02T04:20:03.565719+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS simulated transport cancellation at verification retained the accepted backup and request lookup.
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1097-linux-observations-only.log 2027-01-02T04:20:07.943957+08:00
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+Observation authorization and revocation checks passed.

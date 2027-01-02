@@ -43,21 +43,29 @@ internal object DatabaseWire {
         return availability
     }
 
-    private fun <T> observation(root: JSONObject, sourceId: String, parse: (JSONObject) -> T): DatabaseList<T> {
+    private fun <T> observation(root: JSONObject, sourceId: String, instances: Boolean = false, parse: (JSONObject) -> T): DatabaseList<T> {
         val summary = root.getJSONObject("summary")
         val outcome = ObservationSummaryWire.coverage(summary)
         val date = OffsetDateTime.parse(summary.text("observedAtUtc"))
         require(date.year > 1 && date.offset.totalSeconds == 0)
         val sources = summary.getJSONArray("sources")
-        require(sources.length() == 1 && sources.getJSONObject(0).text("sourceId") == sourceId)
+        require(sources.getJSONObject(0).text("sourceId") == sourceId)
+        val hasContainers = instances && sources.length() == 2
+        if (hasContainers) require(sources.getJSONObject(1).text("sourceId") == "$sourceId.containers")
+        else require(sources.length() == 1)
         val items = root.getJSONArray("items")
         require(items.length() == 0 || outcome == "complete" || outcome == "partial")
-        return DatabaseList(outcome, List(items.length()) { parse(items.getJSONObject(it)) })
+        return DatabaseList(outcome, List(items.length()) {
+            val row = items.getJSONObject(it)
+            if (instances && row.text("source") == "container")
+                require(hasContainers && sources.getJSONObject(1).text("status") == "succeeded")
+            parse(row)
+        })
     }
 
     fun instances(engine: DatabaseEngine, raw: String): DatabaseList<DatabaseInstance> {
         val seen = mutableSetOf<String>()
-        return observation(JSONObject(raw), "database.${engine.segment}") { row ->
+        return observation(JSONObject(raw), "database.${engine.segment}", instances = true) { row ->
             val ref = row.text("instanceRef")
             require(seen.add(ref) && reference.matches(ref) && row.text("engine") == engine.wire)
             require(digest.matches(row.text("revision")) && row.text("connectionState") in states)
@@ -72,10 +80,15 @@ internal object DatabaseWire {
             require((id != null) == (test == "allowed" || test == "requiresConfirmation"))
             val read = row.decision("observeObjects")
             val evidence = row.choice("maintenanceEvidence", "verified", "none", "drifted", "unavailable")
-            if (row.decision("maintenance") in setOf("allowed", "requiresConfirmation")) {
+            val maintenance = row.decision("maintenance")
+            if (maintenance in setOf("allowed", "requiresConfirmation")) {
                 require(source == "nativeService" && evidence == "verified")
             }
-            row.choice("backupState", "none", "scheduled", "pending", "verified", "attentionRequired")
+            val backup = row.choice("backupState", "none", "scheduled", "pending", "verified", "attentionRequired")
+            if (source == "container") {
+                require(credential == "missing" && evidence == "none" && backup == "none" &&
+                    row.text("connectionState") == "notTested" && test == "denied" && read == "denied" && maintenance == "denied")
+            }
             row.optional("version")
             DatabaseInstance(engine, row.text("displayName"), source, service, credential, ref,
                 id.takeIf { test == "allowed" }, read == "allowed")

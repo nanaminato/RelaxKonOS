@@ -95,14 +95,49 @@ internal static class PostgreSqlBackupAutomationChecks
             coordinator=new(new(env),[service],new Lifetime());await coordinator.StartAsync(default);
             using var reopened=new PostgreSqlBackupScheduler(new PostgreSqlBackupScheduleHost(transport, coordinator, scopes, clock),NullLogger<PostgreSqlBackupScheduler>.Instance,clock);
             Check((await reopened.TickAsync(default))!.OperationId==first.OperationId&&dispatched.Count==1,"reopened Core ledger does not duplicate accepted slot");
+            async Task<bool> UnverifiedAsync(PostgreSqlBackupScheduler worker)
+            {
+                try { await worker.TickAsync(default); return false; }
+                catch (PostgreSqlBackupHostUnavailableException) { return true; }
+            }
             var digest = new string('A',64);
             state = state with { BackupSchedule = policy with { NextDueAt = clock.Now.AddHours(24),
                 LastOperationId = first.OperationId, LastOutcome = "database.backup_schedule_verified" },
                 Backups = [current with {Id = first.OperationId, ManifestHash = digest, Automatic = false}] };
-            Check(await reopened.TickAsync(default) is null && await Claim(policy) is {State:"Pending"},
+            Check(await UnverifiedAsync(reopened) && await Claim(policy) is {State:"Pending"},
                 "manual copy cannot certify scheduled backup");
+            var offlineHost = new PostgreSqlBackupScheduleHost(transport, coordinator, scopes, clock, offline: true);
+            Task<int> VerifyReceipt() => RelaxKonOS.Server.Startup.PostgreSqlBackupHost.VerifyAcceptedAsync(
+                offlineHost, scopes, first.OperationId);
+            state = state with { Backups = [] };
+            Check(await VerifyReceipt() == 75 && await Claim(policy) is { State: "Pending" },
+                "offline post-dispatch missing proof returns unverified after policy advances");
+            var duplicate = current with { Id = first.OperationId, ManifestHash = digest };
+            state = state with { Backups = [duplicate, duplicate] };
+            Check(await VerifyReceipt() == 75 && await Claim(policy) is { State: "Pending" },
+                "duplicate backup evidence cannot certify a slot");
             state = state with { Backups = [current with {Id = first.OperationId, ManifestHash = digest}] };
-            Check(await reopened.TickAsync(default) is null && await Claim(policy) is {State:"Completed"} done &&
+            await using (var faults = scopes.CreateAsyncScope())
+            {
+                var ledger = faults.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
+                var ticks = policy.NextDueAt.UtcTicks;
+                await ledger.Database.ExecuteSqlRawAsync("ALTER TABLE db_backup_executors DROP COLUMN DueAtUtcTicks");
+                Check(await UnverifiedAsync(reopened) && await Claim(policy) is { State: "Pending", DueAtUtcTicks: null } &&
+                    dispatched.Count == 1, "schema upgrade preserves pending ownership without inventing precise timestamps");
+                foreach (var bad in new long?[] { ticks + 1, null, long.MaxValue })
+                {
+                    await ledger.Database.ExecuteSqlInterpolatedAsync($"UPDATE db_backup_executors SET DueAtUtcTicks={bad}");
+                    Check(await UnverifiedAsync(reopened) && await Claim(policy) is { State: "Pending" } &&
+                        dispatched.Count == 1, "missing or changed exact due evidence keeps verified receipt pending");
+                }
+                await ledger.Database.ExecuteSqlInterpolatedAsync($"UPDATE db_backup_executors SET DueAtUtcTicks={ticks}");
+                var other = policy with { Id = Guid.NewGuid() };
+                await ledger.Database.ExecuteSqlInterpolatedAsync($"UPDATE db_backup_claims SET ScheduleId={other.Id}");
+                Check(await UnverifiedAsync(reopened) && await Claim(other) is { State: "Pending" } &&
+                    dispatched.Count == 1, "different policy cannot use the same operation and verified manifest");
+                await ledger.Database.ExecuteSqlInterpolatedAsync($"UPDATE db_backup_claims SET ScheduleId={policy.Id}");
+            }
+            Check(await VerifyReceipt() == 0 && await reopened.TickAsync(default) is null && await Claim(policy) is {State:"Completed"} done &&
                 done.ManifestDigest == digest && done.OperationId == first.OperationId,
                 "advanced schedule reconciles verified manifest against original operation after restart");
             await using var inspection = scopes.CreateAsyncScope();
@@ -116,6 +151,30 @@ internal static class PostgreSqlBackupAutomationChecks
                 new PostgreSqlBackupScheduleHost(transport, coordinator, scopes, clock, offline: true),
                 NullLogger<PostgreSqlBackupScheduler>.Instance, clock);
             fail=true;state=state with {BackupSchedule=policy with {Id=Guid.NewGuid()}};
+            var acceptedTicks = policy.NextDueAt.UtcTicks;
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE db_backup_executors SET DueAtUtcTicks={acceptedTicks + TimeSpan.TicksPerSecond}");
+            Check(await UnverifiedAsync(offline) && await UnverifiedAsync(reopened) &&
+                await Claim(state.BackupSchedule!) == null && dispatched.Count == 1,
+                "wrong owner slot prevents both takeover and same-executor dispatch");
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM db_backup_executors");
+            Check(await UnverifiedAsync(offline) && await Claim(state.BackupSchedule!) == null && dispatched.Count == 1,
+                "missing executor after completed backup cannot become first admission");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO db_backup_executors(InstanceId,OperationId,ExecutorId,DueAtUtcTicks)
+                VALUES ({state.InstanceId.Value},{first.OperationId},'postgresql.core',{acceptedTicks})
+                """);
+            var later = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO db_backup_claims (ScheduleId,InstanceId,DueAtUtc,OperationId,State,ManifestDigest)
+                VALUES ({policy.Id},{state.InstanceId.Value},{policy.NextDueAt.ToUnixTimeSeconds() + 1},{later},'Failed',NULL)
+                """);
+            Check(await UnverifiedAsync(offline) && await Claim(state.BackupSchedule!) == null && dispatched.Count == 1,
+                "superseded executor cannot authorize a replacement policy");
+            await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM db_backup_claims WHERE OperationId={later}");
+            var unrelated = Guid.NewGuid();
+            Check(new PostgreSqlBackupClaimLedger(db).TryClaim(Guid.NewGuid(), unrelated, clock.Now, Guid.NewGuid()),
+                "independent instance has its own unresolved reservation");
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE TRIGGER change_owner AFTER UPDATE ON db_backup_executors
                 BEGIN UPDATE db_backup_executors SET ExecutorId='postgresql.core'; END;
@@ -127,6 +186,13 @@ internal static class PostgreSqlBackupAutomationChecks
                 await Owns("postgresql.core", first.OperationId), "failed owner readback rolls back slot and dispatch");
             await db.Database.ExecuteSqlRawAsync("DROP TRIGGER change_owner");
             var failed=await offline.TickAsync(default);await Complete(coordinator,failed!.OperationId);
+            Check(dispatched.Count == 2 && await Owns("postgresql.offline", failed.OperationId),
+                "different instance pending evidence does not block verified takeover");
+            var failedTicks = state.BackupSchedule!.NextDueAt.UtcTicks;
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE db_backup_executors SET DueAtUtcTicks={failedTicks + 1}");
+            Check(await UnverifiedAsync(reopened) && await Claim(state.BackupSchedule) is { State: "Pending" } &&
+                dispatched.Count == 2, "failed queue receipt cannot settle a different tick");
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE db_backup_executors SET DueAtUtcTicks={failedTicks}");
             var again=await reopened.TickAsync(default);
             Check(again!.OperationId==failed.OperationId&&dispatched.Count==2,"failed slot is visible and never bypassed by automatic retries");
             Check(await Claim(state.BackupSchedule!) is {State:"Failed"} failure && failure.OperationId == failed.OperationId,
@@ -150,7 +216,7 @@ internal static class PostgreSqlBackupAutomationChecks
             await using (var scope = scopes.CreateAsyncScope())
                 new PostgreSqlBackupClaimLedger(scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>())
                     .TryClaim(orphan.Id,state.InstanceId.Value,orphan.NextDueAt,Guid.NewGuid());
-            Check(await reopened.TickAsync(default) is null && dispatched.Count == 3,
+            Check(await UnverifiedAsync(reopened) && dispatched.Count == 3,
                 "reservation without durable acceptance remains blocked");
             clock.Now = clock.Now.AddHours(24);
             foreach (var changed in new[] { orphan with {NextDueAt = clock.Now}, orphan with {Id = Guid.NewGuid()} })

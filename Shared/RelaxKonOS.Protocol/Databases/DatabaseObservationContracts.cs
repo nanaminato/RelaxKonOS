@@ -45,6 +45,11 @@ public sealed record DatabaseInstanceItem(
             string.IsNullOrWhiteSpace(DisplayName) || DisplayName.Length > 128 || DisplayName.Any(char.IsControl) ||
             CredentialRef == Guid.Empty || CredentialRef.HasValue && CredentialState != DatabaseCredentialState.Available ||
             CredentialRef.HasValue != (TestConnection?.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation) ||
+            Source == DatabaseInstanceSource.Container &&
+                (CredentialState != DatabaseCredentialState.Missing || ConnectionState != DatabaseConnectionState.NotTested ||
+                 MaintenanceEvidence != DatabaseMaintenanceEvidence.None || BackupState != DatabaseBackupState.None ||
+                 TestConnection?.Availability != ActionAvailability.Denied || ObserveObjects?.Availability != ActionAvailability.Denied ||
+                 Maintenance?.Availability != ActionAvailability.Denied) ||
             TestConnection?.Action != "database.testConnection" ||
             ObserveObjects?.Action != "database.observeObjects" ||
             Maintenance?.Action != "database.maintenance" ||

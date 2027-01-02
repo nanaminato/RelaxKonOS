@@ -80,7 +80,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 
     private static Guid? CredentialRefFor(byte[] key, DatabaseNativeCandidate candidate)
     {
-        if (candidate.CredentialState != DatabaseCredentialState.Available ||
+        if (candidate.Source == DatabaseInstanceSource.Container || candidate.CredentialState != DatabaseCredentialState.Available ||
             candidate.ServiceState is DatabaseServiceState.Stopped or DatabaseServiceState.Unavailable or DatabaseServiceState.Unsupported)
             return null;
         var mac = HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
@@ -122,23 +122,31 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
             var discovery = await source.DiscoverAsync(scope, engine, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             var sourceId = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql" : "database.mysql";
-            // Merge only for inventory. A container cannot inherit a profile, login or maintenance lease.
+            // A healthy container read cannot change the result of native discovery, even
+            // when the container list is empty. Do not disclose ungranted sources.
+            var sources = new List<ObservationSource> { new(sourceId, discovery.Status, discovery.Issues) };
+            if (discovery.Candidates.Any(c => c.Source == DatabaseInstanceSource.Container))
+                throw new UnauthorizedAccessException();
+            IEnumerable<DatabaseNativeCandidate> candidates = discovery.Candidates;
             if (containers != null)
             {
                 var rows = await containers(ct);
                 if (!await permitted(ct)) throw new UnauthorizedAccessException();
+                var containerId = sourceId + ".containers";
                 if (rows == null)
-                    discovery = discovery with { Issues = [.. discovery.Issues, new(sourceId, "database.containerSourceUnavailable", true)] };
-                else if (rows.Count > 0)
-                    discovery = discovery with
-                    {
-                        Status = ObservationSourceStatus.Succeeded,
-                        Candidates = [.. discovery.Candidates, .. rows]
-                    };
+                    sources.Add(new(containerId, ObservationSourceStatus.Failed,
+                        [new(containerId, "database.containerSourceUnavailable", true)]));
+                else
+                {
+                    sources.Add(new(containerId, ObservationSourceStatus.Succeeded, []));
+                    if (rows.Any(c => c.Source != DatabaseInstanceSource.Container || c.Engine != engine))
+                        throw new UnauthorizedAccessException();
+                    candidates = candidates.Concat(rows);
+                }
             }
             var items = new List<DatabaseInstanceItem>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var c in discovery.Candidates)
+            foreach (var c in candidates)
             {
                 if (c.Engine != engine || string.IsNullOrWhiteSpace(c.NativeIdentity)) continue;
                 var instanceRef = InstanceRefFor(key, c);
@@ -169,8 +177,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
                 item.OnDeserialized();
                 items.Add(item);
             }
-            var summary = ObservationSummary.Create(time.GetUtcNow(),
-                [new(sourceId, discovery.Status, discovery.Issues)]);
+            var summary = ObservationSummary.Create(time.GetUtcNow(), sources);
             return new(summary, items);
         }
         finally { CryptographicOperations.ZeroMemory(key); }
@@ -255,27 +262,45 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 }
 
 internal enum BackupClaimState { Pending, Completed, Failed }
-internal sealed record BackupClaimRow(Guid ScheduleId, Guid InstanceId, long DueAtUtc, Guid OperationId, string State, string? ManifestDigest, string? ExecutorId);
+internal sealed record BackupClaimRow(Guid ScheduleId, Guid InstanceId, long DueAtUtc, Guid OperationId, string State, string? ManifestDigest, string? ExecutorId, long? DueAtUtcTicks)
+{
+    internal DateTimeOffset? ExactDue => DueAtUtcTicks is long ticks && ticks > 0 && ticks <= DateTime.MaxValue.Ticks &&
+        new DateTimeOffset(ticks, TimeSpan.Zero).ToUnixTimeSeconds() == DueAtUtc
+        ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+}
 
 // Durable deduplication ledger for scheduled PostgreSQL backups.
 // Guarantees at most one valid backup claim per (ScheduleId, InstanceId, DueAtUtc) across
 // dual schedulers, disconnects and restarts. Unresolved Pending claims pause rather than re-run.
 internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
 {
-    internal Task ProvisionAsync(CancellationToken ct) => db.Database.ExecuteSqlRawAsync("""
-        CREATE TABLE IF NOT EXISTS db_backup_claims (
-            ScheduleId TEXT NOT NULL,
-            InstanceId TEXT NOT NULL,
-            DueAtUtc INTEGER NOT NULL,
-            OperationId TEXT NOT NULL UNIQUE,
-            State TEXT NOT NULL CHECK(State IN ('Pending','Completed','Failed')),
-            ManifestDigest TEXT,
-            PRIMARY KEY(ScheduleId, InstanceId, DueAtUtc));
-        CREATE TABLE IF NOT EXISTS db_backup_executors (
-            InstanceId TEXT NOT NULL PRIMARY KEY,
-            OperationId TEXT NOT NULL UNIQUE REFERENCES db_backup_claims(OperationId),
-            ExecutorId TEXT NOT NULL CHECK(ExecutorId IN ('postgresql.core','postgresql.offline')));
-        """, ct);
+    internal async Task ProvisionAsync(CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS db_backup_claims (
+                ScheduleId TEXT NOT NULL,
+                InstanceId TEXT NOT NULL,
+                DueAtUtc INTEGER NOT NULL,
+                OperationId TEXT NOT NULL UNIQUE,
+                State TEXT NOT NULL CHECK(State IN ('Pending','Completed','Failed')),
+                ManifestDigest TEXT,
+                PRIMARY KEY(ScheduleId, InstanceId, DueAtUtc));
+            CREATE TABLE IF NOT EXISTS db_backup_executors (
+                InstanceId TEXT NOT NULL PRIMARY KEY,
+                OperationId TEXT NOT NULL UNIQUE REFERENCES db_backup_claims(OperationId),
+                ExecutorId TEXT NOT NULL CHECK(ExecutorId IN ('postgresql.core','postgresql.offline')),
+                DueAtUtcTicks INTEGER);
+            """, ct);
+        // Preserve settled history. A pending receipt without exact queue evidence
+        // must remain unresolved, never synthesize ticks from the coarse slot.
+        Task<bool> HasTicks() => db.Database.SqlQueryRaw<int>(
+            "SELECT 1 AS Value FROM pragma_table_info('db_backup_executors') WHERE name='DueAtUtcTicks'").AnyAsync(ct);
+        if (await HasTicks()) return;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await HasTicks())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE db_backup_executors ADD COLUMN DueAtUtcTicks INTEGER", ct);
+        await tx.CommitAsync(ct);
+    }
 
     // SQLite text length and GLOB stop at an embedded NUL. Check the byte length too.
     // Both queue admission and platform purge must use the same terminal evidence.
@@ -315,30 +340,25 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
               AND length(ManifestDigest)=64 AND ManifestDigest NOT GLOB '*[^0-9A-F]*'
             """).AnyAsync(ct);
 
-    internal Task<List<BackupClaimRow>> PendingAsync(Guid instanceId, CancellationToken ct) =>
-        db.Database.SqlQuery<BackupClaimRow>($"""
-            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest,
-                   (SELECT ExecutorId FROM db_backup_executors e
-                    WHERE e.InstanceId=c.InstanceId AND e.OperationId=c.OperationId) AS ExecutorId
-            FROM db_backup_claims c WHERE InstanceId={instanceId} AND State='Pending'
-            """).ToListAsync(ct);
+    private const string Rows = """
+        SELECT c.ScheduleId, c.InstanceId, c.DueAtUtc, c.OperationId, c.State, c.ManifestDigest, e.ExecutorId,
+               CASE WHEN typeof(e.DueAtUtcTicks)='integer' THEN e.DueAtUtcTicks END AS DueAtUtcTicks
+        FROM db_backup_claims c LEFT JOIN db_backup_executors e
+            ON e.InstanceId=c.InstanceId AND e.OperationId=c.OperationId
+        """;
 
-    internal Task<BackupClaimRow?> InspectSlotAsync(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt, CancellationToken ct)
-    {
-        var due = dueAt.ToUnixTimeSeconds();
-        return db.Database.SqlQuery<BackupClaimRow>($"""
-            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest,
-                   (SELECT ExecutorId FROM db_backup_executors e
-                    WHERE e.InstanceId=c.InstanceId AND e.OperationId=c.OperationId) AS ExecutorId
-            FROM db_backup_claims c
-            WHERE ScheduleId={scheduleId} AND InstanceId={instanceId} AND DueAtUtc={due}
-            """).SingleOrDefaultAsync(ct);
-    }
+    internal Task<List<BackupClaimRow>> PendingAsync(Guid instanceId, CancellationToken ct) =>
+        db.Database.SqlQueryRaw<BackupClaimRow>(Rows + " WHERE c.InstanceId={0} AND c.State='Pending'", instanceId)
+            .ToListAsync(ct);
+
+    internal Task<BackupClaimRow?> InspectSlotAsync(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt, CancellationToken ct) =>
+        db.Database.SqlQueryRaw<BackupClaimRow>(Rows + " WHERE c.ScheduleId={0} AND c.InstanceId={1} AND c.DueAtUtc={2}",
+            scheduleId, instanceId, dueAt.ToUnixTimeSeconds()).SingleOrDefaultAsync(ct);
 
     internal async Task<bool> CompleteAsync(BackupClaimRow claim, BackupClaimState state, string? manifestDigest, CancellationToken ct)
     {
         if (claim.OperationId == Guid.Empty || claim.InstanceId == Guid.Empty || claim.ScheduleId == Guid.Empty ||
-            claim.State != "Pending" || claim.ManifestDigest != null ||
+            claim.State != "Pending" || claim.ManifestDigest != null || claim.ExactDue == null ||
             claim.ExecutorId is not ("postgresql.core" or "postgresql.offline") ||
             state is not (BackupClaimState.Completed or BackupClaimState.Failed) ||
             state == BackupClaimState.Failed && manifestDigest != null) return false;
@@ -350,7 +370,8 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
             WHERE OperationId={claim.OperationId} AND InstanceId={claim.InstanceId} AND ScheduleId={claim.ScheduleId}
                 AND DueAtUtc={claim.DueAtUtc} AND State='Pending' AND ManifestDigest IS NULL
                 AND EXISTS (SELECT 1 FROM db_backup_executors WHERE InstanceId={claim.InstanceId}
-                    AND OperationId={claim.OperationId} AND ExecutorId={claim.ExecutorId})
+                    AND OperationId={claim.OperationId} AND ExecutorId={claim.ExecutorId}
+                    AND DueAtUtcTicks={claim.DueAtUtcTicks})
             """, ct);
         return changed == 1;
     }

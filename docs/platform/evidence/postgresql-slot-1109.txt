@@ -1,0 +1,164 @@
+postgresql-slot-1109 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> separately --postgresql-only and --observations-only
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+& ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1109 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-db-linux-1109
+Tests/PostgreSql/README.md offline-admission.py procedure, using stateless-db-linux-1109, rk-stateless-local:1012-agent, uid 1654, network none
+Python AST parse native-offline-backup-smoke.py and test exact_due_ticks at Unix epoch with fractions 0, .1234567 and .3. No DB-02 execution.
+
+SHA256
+ddd70e203097912d583ae615e88a092dff09db1d8a525cd70aa724961a171624  RelaxKonOS.Server/Databases/DatabaseObservation.cs
+2308f624d75fa06f7ca969234020b995293beb3bf884c781cdc6c7dbd45815ef  RelaxKonOS.Server/Databases/PostgreSqlBackupHandoff.cs
+c4b4388b7790647276cfc5061a4c289d5e270cfe806375b6b24364b7e7b57eb4  RelaxKonOS.Server/Databases/PostgreSqlBackupScheduleHost.cs
+f2d9280c13ebdb4710fde533cf7bae64cde5cddfec1a9c30346365dc09e0e71f  RelaxKonOS.Server/Startup/PostgreSqlBackupHost.cs
+ad06f51e9edcf401fa28f4fd5ed780701232b4edef170eadb8710495c5d7e4b5  Tests/Server/RelaxKonOS.Server.Tests/PostgreSqlBackupAutomationChecks.cs
+29cc5be24d5d4d99525f3a17e965818bb5747ca53f71777fc2ae0fe95dba31ef  Tests/Server/RelaxKonOS.Server.Tests/DatabaseObservationChecks.cs
+1a8a7782a8c3c19970438915883a44017aa23ac520a03a76d0d8a88b6f70ac9e  Tests/PostgreSql/offline-admission.py
+e16494677749bb8e2d394f017b6e577a47d03d48e09f32daef5e0f637d46ef68  Tests/PostgreSql/native-offline-backup-smoke.py
+95be38cc7749511e743042ee7a3ccb95621f25e7f1c4b16709abcf7282ab8c6b  artifacts/stateless-db-linux-1109/RelaxKonOS-0.3.0-dev.stateless1109-linux-x64-server.zip
+fdf30c0a2391861fada3e6149e2755244adcb660cd783850df96aaffbbce9013  artifacts/stateless-db-linux-1109/RelaxKonOS-0.3.0-dev.stateless1109-linux-x64-server/payload/linux/server/RelaxKonOS.Server.dll
+59a4206fcf0becf1e233e0f85844d749bcca8663ffbcfbb82136159542b207ce  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+d1bbd2d774b6a1f427c83131a19fd112a751b17aadb2f29383908d8c5f94c879  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+f427f6c6ef90af09f1bf9e34aaa310a26ab4d5893a1de8a1aee3753e9f41c8dc  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+46c3d9a07d235f9cf68d1629b2d210838f0d4b892ef33b9afe59d80a1c2d8381  artifacts/1109-proof-build-Server.log
+4a1af3e2b9b40ebe48edc231a66edd602657bd0acfd4577f5b6956f3f08872c9  artifacts/1109-proof-win-postgresql.log
+4a1af3e2b9b40ebe48edc231a66edd602657bd0acfd4577f5b6956f3f08872c9  artifacts/1109-proof-linux-postgresql.log
+7b9847af6c4527bc28ef21d0ef256cd1df028047f8ccfc60d3019afdf8241bf3  artifacts/1109-proof-win-observations.log
+21a87cae34cf6d59efb38e240352b4d7a59632b524b18aa4312cf2eb66605307  artifacts/1109-proof-linux-observations.log
+20e8ecf2d8028ad2b2403c8cccb5fbad3040b1bf2fbc4ba6bbefa711596c6fc8  artifacts/1109-pack.log
+714cf45cab4b2bf0a20b9a009a5107f7f70f972d0b26410fa2cae8eb6821a2ba  artifacts/1109-admission.log
+7120e6e2f2acd265c5c78afca63156835d7e360e9e09cbe7ed7ec3a38887f833  artifacts/1109-ticks.log
+
+1109-proof-build-Server.log 2027-01-02T05:49:34.193857+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:10.63
+
+1109-proof-win-postgresql.log 2027-01-02T05:49:36.836185+08:00
+PASS PostgreSQL automation scheduler belongs to the Core lifetime that owns durable backup dispatch
+PASS PostgreSQL automation typed ongoing grant admitted by dedicated service
+PASS PostgreSQL automation ordinary maintenance cannot configure or dispatch a schedule
+PASS PostgreSQL automation ordinary maintenance cannot configure or dispatch a schedule
+PASS PostgreSQL automation invalid cadence or retention rejected
+PASS PostgreSQL automation invalid cadence or retention rejected
+PASS PostgreSQL automation ongoing authority is separately elevated
+PASS PostgreSQL automation clock rollback cannot evict the just-verified copy or a manual copy
+PASS PostgreSQL automation retention cannot run without a newly verified automatic copy
+PASS PostgreSQL automation disabled grant never dispatches
+PASS PostgreSQL automation future slot and backward clock do not dispatch
+PASS PostgreSQL automation other native pending work blocks scheduled dispatch
+PASS PostgreSQL automation Core refuses stale schedule identity
+PASS PostgreSQL automation shared queue commits helper receipt
+PASS PostgreSQL automation same UTC slot retains operation identity across ordinary revisions
+PASS PostgreSQL automation client projection exposes the scheduled operation through the read-only ledger
+PASS PostgreSQL automation missed intervals coalesce without a backlog
+PASS PostgreSQL automation accepted ID is reserved and queue success alone does not certify a backup
+PASS PostgreSQL automation reopened Core ledger does not duplicate accepted slot
+PASS PostgreSQL automation manual copy cannot certify scheduled backup
+database.backup_unverified
+PASS PostgreSQL automation offline post-dispatch missing proof returns unverified after policy advances
+database.backup_unverified
+PASS PostgreSQL automation duplicate backup evidence cannot certify a slot
+PASS PostgreSQL automation schema upgrade preserves pending ownership without inventing precise timestamps
+PASS PostgreSQL automation missing or changed exact due evidence keeps verified receipt pending
+PASS PostgreSQL automation missing or changed exact due evidence keeps verified receipt pending
+PASS PostgreSQL automation missing or changed exact due evidence keeps verified receipt pending
+PASS PostgreSQL automation different policy cannot use the same operation and verified manifest
+database.backup_verified
+PASS PostgreSQL automation advanced schedule reconciles verified manifest against original operation after restart
+PASS PostgreSQL automation Core owner persists across restart
+PASS PostgreSQL automation failed owner readback rolls back slot and dispatch
+database.backup_handoff_offline
+PASS PostgreSQL automation failed queue receipt cannot settle a different tick
+PASS PostgreSQL automation failed slot is visible and never bypassed by automatic retries
+PASS PostgreSQL automation failed dispatch settles its original claim
+PASS PostgreSQL automation policy replacement transfers ownership, replay from Core does not take it back
+database.backup_handoff_core
+PASS PostgreSQL automation Core takes back the next slot after confirmed failure
+PASS PostgreSQL automation reconciliation does not transfer ownership
+PASS PostgreSQL automation reservation without durable acceptance remains blocked
+PASS PostgreSQL automation unresolved reservation blocks later slots and replacement policies before publication
+PASS PostgreSQL automation unresolved reservation blocks later slots and replacement policies before publication
+PASS PostgreSQL automation ordinary recovery cannot consume ongoing backup authority
+PostgreSQL automation checks: 40
+
+1109-proof-linux-postgresql.log 2027-01-02T05:49:38.692034+08:00
+PASS PostgreSQL automation scheduler belongs to the Core lifetime that owns durable backup dispatch
+PASS PostgreSQL automation typed ongoing grant admitted by dedicated service
+PASS PostgreSQL automation ordinary maintenance cannot configure or dispatch a schedule
+PASS PostgreSQL automation ordinary maintenance cannot configure or dispatch a schedule
+PASS PostgreSQL automation invalid cadence or retention rejected
+PASS PostgreSQL automation invalid cadence or retention rejected
+PASS PostgreSQL automation ongoing authority is separately elevated
+PASS PostgreSQL automation clock rollback cannot evict the just-verified copy or a manual copy
+PASS PostgreSQL automation retention cannot run without a newly verified automatic copy
+PASS PostgreSQL automation disabled grant never dispatches
+PASS PostgreSQL automation future slot and backward clock do not dispatch
+PASS PostgreSQL automation other native pending work blocks scheduled dispatch
+PASS PostgreSQL automation Core refuses stale schedule identity
+PASS PostgreSQL automation shared queue commits helper receipt
+PASS PostgreSQL automation same UTC slot retains operation identity across ordinary revisions
+PASS PostgreSQL automation client projection exposes the scheduled operation through the read-only ledger
+PASS PostgreSQL automation missed intervals coalesce without a backlog
+PASS PostgreSQL automation accepted ID is reserved and queue success alone does not certify a backup
+PASS PostgreSQL automation reopened Core ledger does not duplicate accepted slot
+PASS PostgreSQL automation manual copy cannot certify scheduled backup
+database.backup_unverified
+PASS PostgreSQL automation offline post-dispatch missing proof returns unverified after policy advances
+database.backup_unverified
+PASS PostgreSQL automation duplicate backup evidence cannot certify a slot
+PASS PostgreSQL automation schema upgrade preserves pending ownership without inventing precise timestamps
+PASS PostgreSQL automation missing or changed exact due evidence keeps verified receipt pending
+PASS PostgreSQL automation missing or changed exact due evidence keeps verified receipt pending
+PASS PostgreSQL automation missing or changed exact due evidence keeps verified receipt pending
+PASS PostgreSQL automation different policy cannot use the same operation and verified manifest
+database.backup_verified
+PASS PostgreSQL automation advanced schedule reconciles verified manifest against original operation after restart
+PASS PostgreSQL automation Core owner persists across restart
+PASS PostgreSQL automation failed owner readback rolls back slot and dispatch
+database.backup_handoff_offline
+PASS PostgreSQL automation failed queue receipt cannot settle a different tick
+PASS PostgreSQL automation failed slot is visible and never bypassed by automatic retries
+PASS PostgreSQL automation failed dispatch settles its original claim
+PASS PostgreSQL automation policy replacement transfers ownership, replay from Core does not take it back
+database.backup_handoff_core
+PASS PostgreSQL automation Core takes back the next slot after confirmed failure
+PASS PostgreSQL automation reconciliation does not transfer ownership
+PASS PostgreSQL automation reservation without durable acceptance remains blocked
+PASS PostgreSQL automation unresolved reservation blocks later slots and replacement policies before publication
+PASS PostgreSQL automation unresolved reservation blocks later slots and replacement policies before publication
+PASS PostgreSQL automation ordinary recovery cannot consume ongoing backup authority
+PostgreSQL automation checks: 40
+
+1109-proof-win-observations.log 2027-01-02T05:49:44.041625+08:00
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+Observation authorization and revocation checks passed.
+
+1109-proof-linux-observations.log 2027-01-02T05:49:48.569117+08:00
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+Observation authorization and revocation checks passed.
+
+1109-pack.log 2027-01-02T05:51:14.751958+08:00
+SHA-256: 95be38cc7749511e743042ee7a3ccb95621f25e7f1c4b16709abcf7282ab8c6b
+
+1109-admission.log 2027-01-02T05:51:19.889239+08:00
+PASS postgresql-backup-once 64
+PASS proxy-expiry-worker 64
+PASS terminal-worker 64
+PASS mihomo-version-worker 64
+PASS check-data-purge 64
+PASS tailscale-recovery-console 64
+PASS missing owner 78
+PASS concurrent owner 0 owner_busy
+PASS disabled 0 not_enabled
+PASS unsettled startup 78
+PASS missing database 78
+PASS absent helper 75 unverified
+PASS no module publication or database initialization
+
+1109-ticks.log 2027-01-02T05:51:36.397907+08:00
+PASS native smoke timestamp conversion including fractional tick

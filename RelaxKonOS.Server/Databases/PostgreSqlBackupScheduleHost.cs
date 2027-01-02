@@ -43,21 +43,32 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
             // previous slots even if this schedule has since been revoked or replaced.
             foreach (var claim in await ledger.PendingAsync(instance, cancellationToken))
             {
-                var entry = installations.Get(claim.OperationId);
-                if (entry?.ActorReference != InstallationOperationStore.Reference(Actor)) continue;
-                var operation = entry.Operation;
-                if (operation is not { Service: InstallationServiceId.PostgreSqlBackupAutomation,
-                    Kind: InstallationOperationKind.Configure } || InstallationOperationStore.Active(operation))
-                    continue;
+                if (claim.ExactDue is not { } exact || claim.ScheduleId == Guid.Empty ||
+                    claim.ExecutorId is not ("postgresql.core" or "postgresql.offline") || claim.ManifestDigest != null)
+                    throw new PostgreSqlBackupHostUnavailableException(new InvalidDataException());
+                // The current policy can already have advanced or been replaced.
+                // Rebuild the original request and require its exact queue fingerprint.
+                var original = schedule with { Id = claim.ScheduleId, NextDueAt = exact };
+                var operation = FindScheduledOperation(PostgreSqlBackupSchedulePolicy.Request(instance, original),
+                    PostgreSqlBackupSchedulePolicy.Key(original));
+                if (operation == null || operation.OperationId != claim.OperationId)
+                    throw new PostgreSqlBackupHostUnavailableException(new InvalidDataException());
+                if (InstallationOperationStore.Active(operation)) continue;
                 if (operation.State != InstallationOperationState.Succeeded ||
                     (schedule.LastOperationId == claim.OperationId && schedule.LastOutcome != "database.backup_schedule_verified"))
                 {
-                    await ledger.CompleteAsync(claim, BackupClaimState.Failed, null, cancellationToken);
+                    if (!await ledger.CompleteAsync(claim, BackupClaimState.Failed, null, cancellationToken))
+                        throw new PostgreSqlBackupHostUnavailableException(new InvalidDataException());
                     continue;
                 }
-                var proof = state.Backups?.SingleOrDefault(b => b.Id == claim.OperationId && b.Automatic && b.RestoreVerified);
-                if (proof != null)
-                    await ledger.CompleteAsync(claim, BackupClaimState.Completed, proof.ManifestHash, cancellationToken);
+                var copies = state.Backups?.Where(b => b.Id == claim.OperationId).Take(2).ToArray() ?? [];
+                // A concurrent poll may have sampled Helper before the queue finished.
+                // Only the unchanged due slot can still report its accepted operation.
+                if (copies.Length == 0 && schedule.Enabled && schedule.Id == claim.ScheduleId &&
+                    schedule.NextDueAt == exact && schedule.LastOperationId != claim.OperationId) continue;
+                if (copies is not [{ Automatic: true, RestoreVerified: true } proof] ||
+                    !await ledger.CompleteAsync(claim, BackupClaimState.Completed, proof.ManifestHash, cancellationToken))
+                    throw new PostgreSqlBackupHostUnavailableException(new InvalidDataException());
             }
             if (!schedule.Enabled
                 || schedule.NextDueAt > (time ?? TimeProvider.System).GetUtcNow())

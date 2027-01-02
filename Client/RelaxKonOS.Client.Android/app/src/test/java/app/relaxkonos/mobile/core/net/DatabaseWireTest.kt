@@ -34,6 +34,27 @@ class DatabaseWireTest {
         }
     }
 
+    @Test fun containerHintsRequireMatchingSuccessfulSourceAndNoCapabilities() {
+        val hint = item.replace("nativeService", "container").replace("available", "missing")
+            .replace("\"$credential\"", "null").replace("verified", "none")
+            .replace("allowed", "denied").replace("reasonCode\":null", "reasonCode\":\"database.externalInstance\"")
+        val source = """{"sourceId":"database.postgresql.containers","status":"succeeded","issues":[]}"""
+        val body = partial(hint).replace("]}]}", "]},$source]}")
+        val result = parse(body)
+        assertEquals("partial", result.outcome)
+        assertFalse(result.rows.single().canTest)
+        assertFalse(result.rows.single().canObserve)
+        assertEquals("container", DatabaseWire.instances(DatabaseEngine.MySql, body.replace("postgresql", "mysql")
+            .replace("postgreSql", "mySql")).rows.single().source)
+        val failure = source.replace("succeeded", "failed").replace("[]",
+            """[{"sourceId":"database.postgresql.containers","retryable":true,"code":"database.containerSourceUnavailable"}]""")
+        assertEquals("partial", parse(body.replace(source, failure).replace(hint, "")).outcome)
+        for (bad in listOf(partial(hint), body.replace(source, failure), body.replace(".containers", ".objects"),
+            body.replace("missing", "available"), body.replace("notTested", "verified"), body.replace("none", "scheduled"))) {
+            assertThrows(Exception::class.java) { parse(bad) }
+        }
+    }
+
     @Test fun onlyAcceptsObjectsBoundToThisVerifiedConnection() {
         val instance = parse(partial(item)).rows.single()
         val ids = """"instanceRef":"$ref","connectionRef":"$connection""""
