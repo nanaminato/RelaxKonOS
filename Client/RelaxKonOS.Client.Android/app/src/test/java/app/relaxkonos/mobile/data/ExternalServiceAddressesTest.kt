@@ -9,7 +9,7 @@ import org.junit.Test
 
 class ExternalServiceAddressesTest {
     private fun owner(serviceId: String = "https://api.example.test/api-root") = SessionState.Active(serviceId, "http://127.0.0.1:40000/api-root", "alice", "workspace",
-        emptySet(), "linux", ExecutionEligibility(true, null, true), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "workspace")
+        emptySet(), "linux", ExecutionEligibility(true, null, true), userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "workspace")
     private fun site(tls: Boolean = false, redirect: Boolean = false, domain: String = "site.example.test") = WebServerSite("site", "server", "name",
         listOf(WebServerBinding(domain, 8088)), emptyList(), null, tls, 0, "2026-10-01T00:00:00Z", null, false, redirect, false, null, null)
     @Test fun `dangerous schemes userinfo malformed ports and wildcard hosts are rejected`() {

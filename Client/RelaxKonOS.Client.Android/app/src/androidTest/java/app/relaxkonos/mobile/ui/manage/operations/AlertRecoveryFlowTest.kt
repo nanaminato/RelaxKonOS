@@ -45,7 +45,7 @@ class AlertRecoveryFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.EVENT_ALERTS), true),
-                    AuthTokens("review-access", "review-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("review-access", "review-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "11111111-1111-1111-1111-111111111111"))
             private val snapshot = EventAlertSummary(1, 0, 0, "error", 1)
             override suspend fun operationalEvents(serverUrl: String, accessToken: String, cursor: String?, query: EventQuery): ApiResult<OperationalEventPage> {
                 eventQueries += query

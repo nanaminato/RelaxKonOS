@@ -18,7 +18,7 @@ class TerminalSettingsRecoveryTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val p = TerminalPresentation()
     private val owner = SessionState.Active("server", "https://settings-review.invalid", "review", "work", emptySet(), "linux",
-        ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
+        ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "11111111-1111-1111-1111-111111111111")
     private lateinit var controller: TerminalSettingsController
     private var saveAccepted = false
     private var cancelRead = false

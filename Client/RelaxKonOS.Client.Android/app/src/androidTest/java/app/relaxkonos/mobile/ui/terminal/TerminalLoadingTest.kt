@@ -32,7 +32,7 @@ class TerminalLoadingTest {
 
     private fun assertXtermChrome(width: Int, height: Int, sidebar: Boolean) {
         val owner = SessionState.Active("server", "https://host:5090", "nana", "workspace", emptySet(), "linux", ExecutionEligibility.Available,
-            userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
+            userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "11111111-1111-1111-1111-111111111111")
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 MaterialTheme {
@@ -62,7 +62,7 @@ class TerminalLoadingTest {
 
     @Test fun tabletChromeAppearsWhileOnlyOutputIsLoading() {
         val owner = SessionState.Active("server", "https://host:5090", "nana", "workspace", emptySet(), "linux", ExecutionEligibility.Available,
-            userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
+            userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "11111111-1111-1111-1111-111111111111")
         rule.mainClock.autoAdvance = false
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
@@ -129,7 +129,7 @@ class TerminalLoadingTest {
 
     @Test fun connectingSpinnerEndsOnFailureInsteadOfCoveringRetryActions() {
         val owner = SessionState.Active("server", "https://host:5090", "nana", "workspace", emptySet(), "linux", ExecutionEligibility.Available,
-            userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
+            userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "11111111-1111-1111-1111-111111111111")
         val state = mutableStateOf(ServerTerminalState(connecting = true))
         rule.setContent {
             MaterialTheme {

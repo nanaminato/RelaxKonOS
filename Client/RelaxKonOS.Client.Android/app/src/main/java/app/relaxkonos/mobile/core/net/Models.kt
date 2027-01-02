@@ -51,6 +51,7 @@ data class LoginSession(
     val executionEligibility: ExecutionEligibility = ExecutionEligibility.Available,
     val userId: String,
     val workspaceId: String,
+    val deviceId: String,
     val controller: Boolean = false,
 )
 
@@ -173,6 +174,8 @@ object UploadProtocol {
  * these; a raw I/O message is never a product message.
  */
 object UploadProblemCodes {
+    const val CONTROL_REQUIRED = "file-control-required"
+    const val INDEX_UNAVAILABLE = "upload-index-unavailable"
     const val INVALID_FILE_NAME = "invalid-file-name"
     const val INSUFFICIENT_STORAGE = "insufficient-storage"
     const val TOO_MANY_UPLOADS = "too-many-uploads"

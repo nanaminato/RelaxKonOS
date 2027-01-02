@@ -44,6 +44,7 @@ internal fun parseLogin(payload: String): ApiResult<LoginSession> = runCatching 
         userName = json.getJSONObject("user").optString("username"),
         workspaceName = json.getJSONObject("workspace").getString("name"),
         controller = json.getString("assignedRole").let { require(it in setOf("controller", "observer")); it == "controller" },
+        deviceId = json.getJSONObject("device").identity(),
         workspaceId = json.getJSONObject("workspace").identity(),
         server = ServerDescriptor(
             platform = server.optString("platform"),

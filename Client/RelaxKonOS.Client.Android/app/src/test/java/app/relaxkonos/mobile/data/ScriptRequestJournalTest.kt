@@ -13,7 +13,7 @@ class ScriptRequestJournalTest {
     }
     private val storage = Storage()
     private val owner = SessionState.Active("https://host", "https://host", "alice", "Workspace", emptySet(), "linux",
-        ExecutionEligibility(true, null, false), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "workspace")
+        ExecutionEligibility(true, null, false), userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "workspace")
     private val pending = PendingScriptRequest("11111111-1111-1111-1111-111111111111", false)
 
     @Test fun `recreated journal preserves only scoped lookup ID and operation type`() {

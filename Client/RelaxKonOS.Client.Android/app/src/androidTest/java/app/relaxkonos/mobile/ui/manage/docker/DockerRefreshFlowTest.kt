@@ -98,7 +98,7 @@ class DockerRefreshFlowTest {
             }
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.DOCKER), true),
-                    AuthTokens("test", "test", null, null), controller = controller, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test", "test", null, null), controller = controller, userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun dockerStatus(serverUrl: String, accessToken: String): ApiResult<DockerStatus> {
                 reads++
                 if (cancel) throw CancellationException("private cancelled read")

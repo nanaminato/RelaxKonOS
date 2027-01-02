@@ -6,7 +6,7 @@ import org.junit.Test
 class ScriptDraftTest {
     private fun owner(platform: String) = app.relaxkonos.mobile.core.auth.SessionState.Active(
         "https://example.com", "https://example.com", "alice", "Workspace", emptySet(), platform,
-        app.relaxkonos.mobile.core.net.ExecutionEligibility(true, null, false), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "workspace")
+        app.relaxkonos.mobile.core.net.ExecutionEligibility(true, null, false), userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "workspace")
 
     @Test fun `blank account resolves to current while account comparison follows the host`() {
         val blank = ScriptDraft(" \t ")

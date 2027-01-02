@@ -43,7 +43,7 @@ class CatalogAccessibilityTest {
 
     @Test fun features() {
         val owner = SessionState.Active("server", "https://example.invalid", "alice", "Work",
-            capabilities, "Linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "a")
+            capabilities, "Linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "a")
         val total = MobileFeatureCatalog.entries.count { it.available(capabilities) }
         verify(rule.activity.getString(R.string.help_files), rule.activity.getString(R.string.mobile_apps_match_count, 0, total),
             rule.activity.getString(R.string.mobile_apps_match_count, 1, total)) {

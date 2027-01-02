@@ -7,7 +7,7 @@ import org.junit.Test
 
 class UsageMemoryStoreTest {
     private fun owner(service: String = "server", user: String = "alice", workspace: String = "workspace") =
-        SessionState.Active(service, "http://127.0.0.1:6000", user, "main", emptySet(), "linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = workspace)
+        SessionState.Active(service, "http://127.0.0.1:6000", user, "main", emptySet(), "linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = workspace)
 
     @Test fun `defaults survive store recreation and remain partitioned`() {
         val storage = InMemoryUsageMemoryStorage()

@@ -1,0 +1,345 @@
+workspace-login-1142
+Selected assertions and SHA256. Two expected failure records: original session-valid, Linux alias without machine-id.
+Windows PowerShell / .NET 10. Build Tests/Server/RelaxKonOS.Server.Tests and Tests/Server/RelaxKonOS.GitWorkspace.Tests with dotnet build --no-restore -p:RunAnalyzers=false (Debug). Test fixtures revised during run. Server hash is final production binary.
+dotnet <project>/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --<case>-only (win or linux log suffix). Git: dotnet <project>/bin/Debug/net10.0/RelaxKonOS.GitWorkspace.Tests.dll
+Linux: docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute test output>:/test:ro --workdir /tmp --entrypoint dotnet relaxkonos-shell-x11:review /test/RelaxKonOS.Server.Tests.dll --<case>-only
+Image sha256:8d665550371589d1686ff11f2fa1e71758b20808cecff61eb255532937d1aba9. Also used dotnet build -o artifacts/1142/bin. For alias repeat with random 32 ASCII hex digits file mounted read-only at /etc/machine-id.
+Windows temporary Kestrel hosts and local Linux Docker Engine, busybox:1.37: RelaxKonOS.Server.Tests.exe --deployment-retain-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec user (then system)
+
+SHA256
+d1376e96ec843bc57d536012ecdba4af49811d89157796041e4ef5085bdd3765  RelaxKonOS.Server/Identity/SessionValidityService.cs
+01cf3d1a8576b68c38ed2af842de50268d51e7843e1c21bc8ee406c848814f32  RelaxKonOS.Server/Observations/ObservationScope.cs
+91325de3a085b2d911eef69ca89143a8d04b7cd1b5c4a3927e080317d0e8077c  RelaxKonOS.Server/Endpoints/ObservationRequestAccess.cs
+365a2f009962f44cc5c313d8ae878d6fd740fd80d97785460e65d64f705295e9  Tests/Server/RelaxKonOS.Server.Tests/SessionValidChecks.cs
+bbb5e1a48454258113fcb9c35a01fedb546b84290b409a0ae235f11d663006a9  Tests/Server/RelaxKonOS.Server.Tests/ObservationAuthorizationChecks.cs
+18d832726f143b09fee4755f779ba41fec9ac2fbd3ae3abb9ddb04dd43935d0b  Tests/Server/RelaxKonOS.Server.Tests/DeploymentLogChecks.cs
+0ef74b516811b7696295064371784bd124bae940ca83ce96e34101a559e5d079  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+3a292bbd6acfbb9503cefed2a5e190c48ddea2f53918d17e303ad24106a6331a  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDefinitionChecks.cs
+3a46255216513579a86b045684361627ba58e0b2a40e920d0017039555f039e5  Tests/Server/RelaxKonOS.Server.Tests/NginxNativeChecks.Session.cs
+f41affba6ca45ed121527477ff245e8d354f5a209913bf433c080a6a74406675  Tests/Server/RelaxKonOS.Server.Tests/NginxNativeChecks.Http.cs
+81f04624674497286ef5e52b5b3c23e254d732b89ad2747ff15128df947bbfe5  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeSessionChecks.cs
+cc7493d006457ea785805decbc839fe5164cf198ffc071873ce905e69091c53f  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeHttpChecks.cs
+5f11e31823d9f9d7340787b47b7a97599d7d60f480f169d3ccdada3aaa20fed1  Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs
+9e28c62aeab4939779ec56fd5bed4a17582a72c5002c4450396b51cd64e679e8  Tests/Server/RelaxKonOS.Server.Tests/DockerResourceChecks.cs
+676a3c822fd5d480622a3e645283efe869711bb5d47ad10c77c9533f85a96270  Tests/Server/RelaxKonOS.Server.Tests/DockerChecks.LiveStacks.cs
+e5e640b3a8af585c88371aebb180336c39243ce4979eea2ac26e3ed7cde7c192  Tests/Server/RelaxKonOS.Server.Tests/ComponentAuthorizationChecks.cs
+88e746d6d83d446aa93bde654f5d40053087c0393fcad8d4f9612144bbea34ce  Tests/Server/RelaxKonOS.Server.Tests/DatabaseHttpChecks.cs
+785b1cea9d1ea672e859e4b82ca9990aabf1b884ae076b8c5147353bd22f029d  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryHttpChecks.cs
+5f782cc0870393ccc8b88e7170b86c2217984e32f6fc454a0c4563da21d363e4  Tests/Server/RelaxKonOS.Server.Tests/FirewallObservationHttpChecks.cs
+191bedf6354e142d34acd3b215ca39cb22d47719b4edb5bddfb47137df1d7a67  Tests/Server/RelaxKonOS.Server.Tests/FrpcHttpChecks.cs
+ecd15886c2b01b093e9b91d6d4fb71a6626c935e8831c9a1e2d05b9cde6d9544  Tests/Server/RelaxKonOS.Server.Tests/SquidObservationHttpChecks.cs
+5f815e03f241c94558a33669b4e2a91a2992fb1a7c6b2755580071845f47cdbf  Tests/Server/RelaxKonOS.Server.Tests/TailscaleObservationHttpChecks.cs
+8117aa62de4014ba5cfa8a544b599ea75d5159df796c1ad3823be690ff96d5d8  Tests/Server/RelaxKonOS.Server.Tests/GitWorktreeReferenceChecks.cs
+6a1f3b166304b17f96ad2087ce6003a7adc9287c40df6ace40805cc0a2826dc6  Tests/Server/RelaxKonOS.Server.Tests/NginxManagementChecks.cs
+8f0daf650d7d8ebeb7100edcea80a986e2a00f870105369b6ad6414402719987  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+1210ac48eef075dc0c79a4bdc38e44bcacf1e1aa27be547faeee6c2b3e26000a  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.GitWorkspace.Tests.dll
+868636aeb363f8d2e8a67d03dc12c787cead17273693483eb203d39410440265  artifacts/1142-before-session-valid.log
+8dbbb14f67368866cb42f0326ec9398b959909b7e211d82b0e49e1d4871bcedc  artifacts/1142-check-build-build.log
+2bbf42cfe713f603196c9e571241aae7d49fa9fa467e6556961dab866d804ae8  artifacts/1142-git-build.log
+8d9e1d3e138ef563451daea0b81a8c84ddc6d3270deb44cf871bc28dfa514b5d  artifacts/1142-linux-alias.log
+f1d5506315a331f4d7d0061480aaf8ca4957cb773683f4823e9164307aa82e93  artifacts/1142-linux-backup-recovery.log
+ae9953527d641b2803b453d530ecaa351e24fe1e911b048d8ff3ccf5a0d92763  artifacts/1142-linux-business-transfer.log
+f128f31a6aebddfb9d010f4509245e749861ddd593e842ce9c42430ca72b61a5  artifacts/1142-linux-catalog-update.log
+9df6f742e1d1402f42f95c4655d78ce01925fc93b303bc7a7fad71801d1c3f27  artifacts/1142-linux-deployment-definition.log
+b38445665db19da663078381940aa24af634c6ccfe9ae578b516dd3e3e8bef7c  artifacts/1142-linux-docker-compose-code.log
+ca98d42ffb19e509987762404e2afd21f0924b613814c9a23a561431c2b16859  artifacts/1142-linux-docker-control.log
+2c6df18be4c5124b5cb8e551482ec37541ddeeb5efb29a97d190bd0e2e4b4ceb  artifacts/1142-linux-docker-resources.log
+3d334fd60db37e265a7ac0a2a278c69cdd1123e061afd198144d4cdba98ae12d  artifacts/1142-linux-guardian-read.log
+382b19016e7be86e15588292889c4a170969bba60e2e27b57e71a499a4d0fc5b  artifacts/1142-linux-logs-timeline.log
+09c36ba4a7aca004afd754e0a1155ff6c296dca38b2bd34cda361c8f608837f3  artifacts/1142-linux-nginx-management.log
+d1fa41689fd4ac47c9c3692dd35ee56f2891736fce7111913688842101dff2ad  artifacts/1142-linux-nginx-native.log
+43430f6c021b73caa21dce2efbdf0ae60c599c638b925628e8350e9b6d7574db  artifacts/1142-linux-observations.log
+22b3e2e99ee900af247606484a9857628e0bc6b52d5eacac88ea44c4d2876c03  artifacts/1142-linux-p5-uninstall.log
+27b8f69b4f5f7d70cc2012a7d70584da971464cc5da9934fb09a7a0e195662fb  artifacts/1142-linux-performance.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1142-linux-session-valid.log
+7383ce11a33ed3a38fa6249a4fd9ec93b69ff12ba7639c9fc917d8f9d946c5e8  artifacts/1142-linux-subscription-recovery.log
+2961c7235c30f2319d83b6397a215bf9fcd8c1025abb17164b6e677ee7376dec  artifacts/1142-machine-linux-alias.log
+2447d86877c85a5a7ddee3018def4502ac8b14c66c8fce08ff5ad0a6cc03bd11  artifacts/1142-retain-system.log
+38804d01a7d69c9b45795a30c57196a12d060a6e41a61b32573598c264fbf057  artifacts/1142-retain-user.log
+39d9f254a33eef9535a8bc0aa46b9743d9b6679dab0a5e870948b08200154d1e  artifacts/1142-server-build.log
+54ef26b5740d83784adba6edfbcd9af87ca9922df0acdb2acbd518f75d65c9fd  artifacts/1142-win-alias.log
+f1d5506315a331f4d7d0061480aaf8ca4957cb773683f4823e9164307aa82e93  artifacts/1142-win-backup-recovery.log
+70b0617a3fd543eafe1a57e3fee43db0a651696fbe078288b04d5c0ec6bf5ebd  artifacts/1142-win-business-transfer.log
+abcfd835ed7ea0d3ce15a9f22587359cb7154d0db87f0ad38525153b61a494a7  artifacts/1142-win-catalog-update.log
+7b82d76ec59bcf99d739b644469e8891a020761ed9dda98565aadf972fd05349  artifacts/1142-win-deployment-definition.log
+4b61255ac89d216586790afdf9215505095cb5375df20c50fbec3f73230a2538  artifacts/1142-win-docker-compose-code.log
+ca98d42ffb19e509987762404e2afd21f0924b613814c9a23a561431c2b16859  artifacts/1142-win-docker-control.log
+e3e5faa7e40a3813cfad475c4ed6e52f6c3ecf95c0cbf4ad68e5bf2c02692526  artifacts/1142-win-docker-observation.log
+d8f1c999c21599286e0afca3c52ca603717ff4143b15a39abfb36bcfbfe9247e  artifacts/1142-win-docker-resources.log
+ba7bc8f14576974587dd787a1f747aafa17994497e44c299786bf7ad4cc8a32a  artifacts/1142-win-git.log
+eb8bc7c72680e6b73bca92aafdfabad3aef8dce894edf326b1122db05b242739  artifacts/1142-win-guardian-read.log
+382b19016e7be86e15588292889c4a170969bba60e2e27b57e71a499a4d0fc5b  artifacts/1142-win-logs-timeline.log
+df0fe0fd9ecfb19bc09dbed14158552ec9192520b227591bdb1a71a5c1d4e0d4  artifacts/1142-win-nginx-management.log
+076a0704e3ed5b73ab495d64fcce5d43cbc874054da9b77148ee0c88b7d4273b  artifacts/1142-win-nginx-native.log
+bea512ca0b90a1f455506f37cd1a6e9072e6f02ecdcf7826eb1ac07fccc300cf  artifacts/1142-win-observations.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/1142-win-p5-uninstall.log
+ef272f109570039e1ce701c1db14b9c5824ded40d246cf2e8dde2851ae6cac12  artifacts/1142-win-performance.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1142-win-session-valid.log
+3ce5e21bba7c27ea5313e06e6db186bfb8a0518c8465008b6b76a02430c5982e  artifacts/1142-win-subscription-recovery.log
+
+1142-before-session-valid.log 2027-01-02T11:13:21.424913+08:00
+Unhandled exception. System.Exception: ambiguous login refused for sub
+
+1142-check-build-build.log 2027-01-02T11:15:45.391796+08:00
+    25 个警告
+    0 个错误
+
+1142-git-build.log 2027-01-02T11:20:13.078093+08:00
+    0 个警告
+    0 个错误
+
+1142-linux-alias.log 2027-01-02T11:16:35.457529+08:00
+Unhandled exception. System.InvalidOperationException: Host identity unavailable.
+
+1142-linux-backup-recovery.log 2027-01-02T11:16:33.740015+08:00
+PASS backup recovery, retention and orphan preservation
+
+1142-linux-business-transfer.log 2027-01-02T11:19:52.200802+08:00
+PASS recovery key handle, hard link, directory replacement, permissions, length and duplicate subject.
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1142-linux-catalog-update.log 2027-01-02T11:16:55.804091+08:00
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1142-linux-deployment-definition.log 2027-01-02T11:16:19.034236+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS restore preflight rejects missing, invalid, foreign backup, workspace and second-device proofs, creates a stopped copy and replays its receipt.
+PASS deployment reads and mutations denied for conflicting subject, swapped device or workspace.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1142-linux-docker-compose-code.log 2027-01-02T11:23:22.046154+08:00
+PASS Compose unregistered login and swapped workspace denied before receipt lookup.
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1142-linux-docker-control.log 2027-01-02T11:16:47.626770+08:00
+Docker mirror HTTP, owner isolation, validation, selection and resolver checks passed.
+
+1142-linux-docker-resources.log 2027-01-02T11:23:23.093788+08:00
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1142-linux-guardian-read.log 2027-01-02T11:16:21.982728+08:00
+Guardian read and desktop definition checks passed: 20.
+
+1142-linux-logs-timeline.log 2027-01-02T11:16:23.031172+08:00
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+
+1142-linux-nginx-management.log 2027-01-02T11:19:50.079768+08:00
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+1142-linux-nginx-native.log 2027-01-02T11:19:43.758936+08:00
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS Nginx mismatched workspace 403, distinct live login in other workspace 404 for receipt and site reference.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+1142-linux-observations.log 2027-01-02T11:23:27.642401+08:00
+PASS vault rejects zero, short and oversized export keys and refuses zero-key recovery.
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Component permissions, identity, busy and partial-source checks passed.
+
+1142-linux-p5-uninstall.log 2027-01-02T11:16:31.311368+08:00
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1142-linux-performance.log 2027-01-02T11:16:46.590106+08:00
+Performance sampler checks passed.
+
+1142-linux-session-valid.log 2027-01-02T11:16:17.235601+08:00
+PASS sessionValid: ambiguous login refused for sub
+PASS sessionValid: ambiguous login refused for http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier
+PASS sessionValid: ambiguous login refused for sid
+PASS sessionValid: ambiguous login refused for device_id
+PASS sessionValid: ambiguous login refused for workspace_id
+PASS sessionValid: ambiguous login refused for amr
+PASS sessionValid: ambiguous login refused for auth_time
+PASS sessionValid: ambiguous login refused for security_version
+PASS sessionValid: ambiguous login refused for http://schemas.microsoft.com/ws/2008/06/identity/claims/role
+PASS sessionValid: ambiguous login refused for app_id
+PASS sessionValid: live session rejects mismatched device_id
+PASS sessionValid: live session rejects mismatched workspace_id
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1142-linux-subscription-recovery.log 2027-01-02T11:16:33.016163+08:00
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1142-machine-linux-alias.log 2027-01-02T11:18:14.819041+08:00
+Alias login verification: 84 checks passed. Native PAM, domain authentication and Windows Service remain separate integration checks.
+
+1142-retain-system.log 2027-01-02T11:22:10.170576+08:00
+PASS real deployment port evidence created, rejected missing, wildcard, changed port and wrong state.
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS real deployment port evidence running, rejected missing, wildcard, changed port and wrong state.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS real deployment port evidence exited, rejected missing, wildcard, changed port and wrong state.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved System mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS authenticated descriptor with nonzero watermark refused, workload still available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved System mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1142-retain-user.log 2027-01-02T11:21:27.700891+08:00
+PASS real deployment port evidence created, rejected missing, wildcard, changed port and wrong state.
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS real deployment port evidence running, rejected missing, wildcard, changed port and wrong state.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS real deployment port evidence exited, rejected missing, wildcard, changed port and wrong state.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved User mode, native log engine: False.
+PASS real deployment list and snapshot, simulated ID changes before and after inspect, stable listing recovered.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS authenticated descriptor with nonzero watermark refused, workload still available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS rollback one-tick drift preserved original container, exact replay and stale new key refusal.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS Stop changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Start changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS Restart changed version, verified original Docker container state, foreign workspace conflict, exact replay and stale new key rejection.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved User mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+
+1142-server-build.log 2027-01-02T11:23:10.148619+08:00
+    7 个警告
+    0 个错误
+
+1142-win-alias.log 2027-01-02T11:16:10.886430+08:00
+Alias login verification: 86 checks passed. Native PAM, domain authentication and Windows Service remain separate integration checks.
+
+1142-win-backup-recovery.log 2027-01-02T11:16:20.894704+08:00
+PASS backup recovery, retention and orphan preservation
+
+1142-win-business-transfer.log 2027-01-02T11:18:58.277946+08:00
+PASS recovery key handle, hard link, directory replacement, permissions, length and duplicate subject.
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1142-win-catalog-update.log 2027-01-02T11:16:12.227603+08:00
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+1142-win-deployment-definition.log 2027-01-02T11:14:12.666683+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS restore preflight rejects missing, invalid, foreign backup, workspace and second-device proofs, creates a stopped copy and replays its receipt.
+PASS deployment reads and mutations denied for conflicting subject, swapped device or workspace.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1142-win-docker-compose-code.log 2027-01-02T11:23:13.310626+08:00
+PASS Compose unregistered login and swapped workspace denied before receipt lookup.
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1142-win-docker-control.log 2027-01-02T11:16:00.229151+08:00
+Docker mirror HTTP, owner isolation, validation, selection and resolver checks passed.
+
+1142-win-docker-observation.log 2027-01-02T11:15:59.611646+08:00
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1142-win-docker-resources.log 2027-01-02T11:23:14.059177+08:00
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1142-win-git.log 2027-01-02T11:22:45.564758+08:00
+PASS GIT WORKSPACE 25: HTTP discovery expected 403, got Forbidden
+PASS GIT WORKSPACE 34: HTTP discovery expected 403, got Forbidden
+PASS GIT WORKSPACE 35: HTTP discovery expected 409, got Conflict
+PASS GIT WORKSPACE 36: HTTP discovery expected 409, got Conflict
+PASS GIT WORKSPACE 38: HTTP discovery expected 409, got Conflict
+PASS GIT WORKSPACE 80: HTTP console excludes other workspace history even for same user, device and worktree
+PASS GIT WORKSPACE 89: HTTP discovery expected 403, got Forbidden
+Git workspace integration checks passed: 199.
+
+1142-win-guardian-read.log 2027-01-02T11:14:19.682524+08:00
+Guardian read and desktop definition checks passed: 82.
+
+1142-win-logs-timeline.log 2027-01-02T11:14:20.182861+08:00
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+
+1142-win-nginx-management.log 2027-01-02T11:18:55.879252+08:00
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+1142-win-nginx-native.log 2027-01-02T11:19:41.735903+08:00
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS Nginx mismatched workspace 403, distinct live login in other workspace 404 for receipt and site reference.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+1142-win-observations.log 2027-01-02T11:23:19.429544+08:00
+PASS vault rejects zero, short and oversized export keys and refuses zero-key recovery.
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+PASS Docker inventory and catalog HTTP stopped after each of six reads on session revocation.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Component permissions, identity, busy and partial-source checks passed.
+
+1142-win-p5-uninstall.log 2027-01-02T11:16:05.257478+08:00
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1142-win-performance.log 2027-01-02T11:16:34.030717+08:00
+Performance sampler checks passed.
+
+1142-win-session-valid.log 2027-01-02T11:15:47.663172+08:00
+PASS sessionValid: ambiguous login refused for sub
+PASS sessionValid: ambiguous login refused for http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier
+PASS sessionValid: ambiguous login refused for sid
+PASS sessionValid: ambiguous login refused for device_id
+PASS sessionValid: ambiguous login refused for workspace_id
+PASS sessionValid: ambiguous login refused for amr
+PASS sessionValid: ambiguous login refused for auth_time
+PASS sessionValid: ambiguous login refused for security_version
+PASS sessionValid: ambiguous login refused for http://schemas.microsoft.com/ws/2008/06/identity/claims/role
+PASS sessionValid: ambiguous login refused for app_id
+PASS sessionValid: live session rejects mismatched device_id
+PASS sessionValid: live session rejects mismatched workspace_id
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1142-win-subscription-recovery.log 2027-01-02T11:16:06.933487+08:00
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

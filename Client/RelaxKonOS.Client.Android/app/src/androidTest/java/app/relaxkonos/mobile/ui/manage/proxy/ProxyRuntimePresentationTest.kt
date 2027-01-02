@@ -92,7 +92,7 @@ class ProxyRuntimePresentationTest(private val language: String, private val dar
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
-                    AuthTokens("review-access", "review-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("review-access", "review-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun managedRuntime(serverUrl: String, accessToken: String, method: String, route: String,
                 body: JsonBody?, key: String?): ApiResult<String> {
                 requests += method to route

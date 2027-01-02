@@ -39,7 +39,7 @@ class MobileApplicationsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val owner = SessionState.Active(
         "server-" + "1234567890".repeat(6), "https://example.invalid", "alice", "Work",
-        setOf("zz.preview", ServerCapabilities.FILES), "Linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "a",
+        setOf("zz.preview", ServerCapabilities.FILES), "Linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = "a",
     )
     private val session = mutableStateOf<SessionState.Active?>(owner)
     private fun label(id: Int) = rule.activity.getString(id)

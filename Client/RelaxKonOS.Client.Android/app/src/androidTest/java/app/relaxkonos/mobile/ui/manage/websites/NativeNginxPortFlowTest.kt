@@ -42,7 +42,7 @@ private class PortFixture(val app: RelaxKonApplication, val finalOutcome: String
     val gateway = object : RelaxKonGateway by app.container.gateway {
         override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
             LoginSession(identifier, "review", ServerDescriptor("linux", setOf(ServerCapabilities.WEB_SERVER), authorized),
-                AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = workspace))
+                AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", deviceId = "33333333-3333-3333-3333-333333333333", workspaceId = workspace))
         override suspend fun hostOperatingSystem(serverUrl: String) = ApiResult.Success(HostOperatingSystemKind.Linux)
         override suspend fun nativeNginx(serverUrl: String, accessToken: String) =
             ApiResult.Success(NginxObservation("complete", listOf(NginxInstance(instance, "running"))))
