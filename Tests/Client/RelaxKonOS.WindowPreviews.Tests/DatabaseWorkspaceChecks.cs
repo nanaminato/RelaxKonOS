@@ -505,6 +505,18 @@ internal static class DatabaseWorkspaceChecks
         mysql.Installation = new(DesktopInstallationText.Instance,
             new InstallationClient(lifecycleHttp, DispatchProxy.Create<IAuthSession, EntrySession>()), null!,
             InstallationServiceId.MySql, false, () => Task.CompletedTask, () => Task.FromResult(false));
+        var reviewedAccount = mysql.State;
+        mysql.DatabaseName = "appdb";
+        mysql.ConfirmAccountAsync = (_, _) =>
+        {
+            mysql.State = mysql.State! with { InstanceId = Guid.NewGuid() };
+            return Task.FromResult(true);
+        };
+        Check(mysql.CanManageAccounts, "MySQL account test starts with a verified instance");
+        mysql.CreateDatabaseCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!mysql.CanResume && mysql.AccountInstallation.HasPendingSubmission == false && mysql.State.InstanceId != reviewedAccount.InstanceId,
+            "MySQL account confirmation rejects instance replacement");
+        mysql.State = reviewedAccount;
         var originalTarget = mysql.State.InstanceId;
         mysql.ConfirmAsync = () =>
         {

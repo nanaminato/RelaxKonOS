@@ -35,6 +35,14 @@ internal static class PostgreSqlAccountsWorkspaceChecks
         Check(handler.Bodies.Count==0 && client.Credentials.Count==0,"cancellation creates neither credentials nor native work");
         vm.NewAccount="app_reader";vm.Password="Fixture-Only-Password-30!";vm.PasswordAgain=vm.Password;
         Check(vm.CanCreateAccount,"valid inputs enable a least-privilege account");
+        vm.ConfirmAsync=_=>{ vm.PasswordAgain = ""; return Task.FromResult(true); };
+        vm.CreateAccountCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(client.Credentials.Count == 0 && handler.Bodies.Count == 0, "changed password confirmation does not stage a credential");
+        vm.PasswordAgain = vm.Password;
+        vm.ConfirmAsync=_=>{ vm.Snapshot = client.State with { InstanceId = Guid.NewGuid() }; return Task.FromResult(true); };
+        vm.CreateAccountCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(client.Credentials.Count == 0 && handler.Bodies.Count == 0, "replacement PostgreSQL instance blocks the reviewed account");
+        vm.Snapshot = client.State;
         vm.ConfirmAsync=_=>Task.FromResult(true);var elevations=0;
         vm.AuthorizeAsync=()=>{elevations++;return Task.FromResult(true);};
         vm.CreateAccountCommand.ExecuteAsync(null).GetAwaiter().GetResult();

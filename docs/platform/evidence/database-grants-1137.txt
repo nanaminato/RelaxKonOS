@@ -1,0 +1,281 @@
+database-grants-1137
+Controlled tests only. No installed service changed. Selected results and SHA256, timestamps local.
+Build Tests/Server/RelaxKonOS.Server.Tests Debug and Tests/Client/RelaxKonOS.WindowPreviews.Tests Release --no-restore -p:RunAnalyzers=false -v quiet.
+Run desktop --<case>-only for database-scope, database, component-center, component-installs, tunnels-scope, certificates. Repeated database suites and package after confirmation changes.
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.Databases --configuration Release --output artifacts/1137/relaxkonos.database.roapp. SHA256 sidecar then --official-roapp-only <absolute package>.
+Windows and Linux dotnet RelaxKonOS.Server.Tests.dll --<case>-only cases observations, certificate-binding, postgresql-process, mysql-cluster.
+Linux docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <bin/Debug/net10.0>:/test:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --<case>-only.
+After NETSDK1047 use cached packages with empty local source. dotnet publish RelaxKonOS.Server/RelaxKonOS.Server.csproj -c Release -r linux-x64 --self-contained true --artifacts-path artifacts/db-1137/build -p:NuGetAudit=false --source artifacts/db-1137/empty -p:RunAnalyzers=false -o artifacts/db-1137/server -v:q
+Images in order rk-stateless-local:1025-pg and rk-stateless-local:1025-my. python -IBu Tests/PostgreSql/isolated-cluster-pair.py <image> artifacts/db-1137/server <logical|physical|mysql>. Separate containers on one host. All three exited 0. Logical rejection code 66 expected.
+
+SHA256
+f6985e59ac0c826dff76a226dc6ea4853f8eff71962e9d9adbbba646437b6642  Client/RelaxKonOS.Client/Services/Databases/PostgreSqlClient.cs
+bdcabb392afa1ac6629e05fe7741aa09a76d8488b0cec6d76091cf27af7d2073  Client/RelaxKonOS.Client/Services/Databases/MySqlClient.cs
+2606a05ba200aea896a7a6b6b995ca087b57aa2632fbbef70f356e26df42e8cc  Client/RelaxKonOS.Client/Services/Databases/DatabaseCredentialClient.cs
+396a4ff0f930c7feb761f9129b21e787232f2a8e8dd6ad9922cdb23583680058  Client/RelaxKonOS.Client/Services/AppPermissions/ServerDatabaseCapability.cs
+45f193ca29e60e43a2e8d4c46de615b5425927227cd410965271608f9fc43002  Client/RelaxKonOS.Client/Services/Installation/InstallationClient.cs
+5b2bc5eed5623831bf26796d4431314d9ed33d8174da665b967114d930c90ea4  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+170d760c856ea4af80002ceeec05a1c2cab0de4a2acf19888a5cf7c5e2678824  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+c21fa7704259c4bed6db3afef986e22e9aab1e4ab958c271e6c621f7c39f93b0  Applications/RelaxKonOS.App.Databases/MySqlAccountsViewModel.cs
+e525bb6f6b86c829c472ef952a1a4f9b16c76ae19480284513c057433acb9630  Applications/RelaxKonOS.App.Databases/PostgreSqlAccountsViewModel.cs
+dff88b1104d49176aa7bb9925c15651e9a357ab1f8b62a0fa80349cda41a7b81  Framework/RelaxKonOS.App.SDK/IServerMySql.cs
+4c2c742052d5867df1989d2202160f30844f3058231dfdf18e0133f77bf79f06  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DatabaseScopeChecks.cs
+f120f5c289c30e675acb8b30fe5a5cb9a6c3733bb576ae52bf0a206d7ddc063a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DatabaseWorkspaceChecks.cs
+604751f1d68e0f7bcd44b37ade4897f9fc00c79d63315a8a91b25d8c1cc81a14  Tests/Client/RelaxKonOS.WindowPreviews.Tests/PostgreSqlAccountsWorkspaceChecks.cs
+67793e1e7820f0b21b373435e7967a39c3b28898c2f3e9314b6b08ffd6f051be  Tests/Server/RelaxKonOS.Server.Tests/DatabaseCredentialAuthorizationChecks.cs
+8627237d905a04200f8bc9fc562eb8c5b7fc33935de3d973d311610cef3a5442  Tests/Server/RelaxKonOS.Server.Tests/LoopbackDesktopSession.cs
+51c4656191a17493d2a1d7310333b4c88ba3b52a863856b8adfa8b2618541628  Tests/Server/RelaxKonOS.Server.Tests/CertificateBindingChecks.cs
+453ce7bb9634a55bd1526784e6fda54de472c004df7514dc1b2e88cd454f82b7  Tests/Server/RelaxKonOS.Server.Tests/PostgreSqlBackupProcessChecks.cs
+1ba5b4eeec455cc154535c62b0ba510c8b845fe4fba21d49b376070bdca834db  Tests/Server/RelaxKonOS.Server.Tests/MySqlClusterChecks.cs
+f101e612ee279584004f28f4d762e8153502f84d143f7d62243b71750f678635  Tests/PostgreSql/isolated-cluster-pair.py
+d0057bb12106cbc0eaffab4f0d4cffda812d576edc9755fcaf8bc48fed9d05df  Tests/PostgreSql/cluster-transfer.py
+298c3aab5f63a2fb11e29669b45889bcec10fd8e45616d3f3043c11cb6a49b5f  Tests/PostgreSql/portable-transfer.py
+a7ee4346835476e32f4bc4f305d280f8b9bbef2aa5eaec4d2d7ce3908f38bf3f  Tests/MySql/cluster-transfer.py
+f71f12f683cfa4575caed055f50b8cc4051410d4a761399fa1b8481936152594  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+df924cc1a1a7f50c7e43994084a270d76a81b40a684df3f3f61d6b8d9f178f5b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+4e453cd9847518af59fb60b00df749b41c447316c7b0d33d6e3e4ce1069430a6  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+ddbf465c2eebcf247928887d1209dd0fc172293d9db54a79514bd48e393b19da  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+843509f75e0bd9c694020f73a53668e1490b9beb1850741fcb27b23e52c57f4a  artifacts/db-1137/server/RelaxKonOS.Server
+181906aa7a05211b42ca5791252f75533b00e641f4bab1af0fe66820478a8bab  artifacts/db-1137/server/RelaxKonOS.Server.dll
+9b87aaa39e751c9aad786d9bdce9282f2df155307ba2aa982776f3f9655a0446  artifacts/1137/relaxkonos.database.roapp
+91c80cde09afbdd66beb2d7ed3a80c83f183bb10176f527dd533237941d1cd36  artifacts/1137-desktop-certificates.log
+672bef18d921d7d41e3533c60798c6e6a97352215a337e9480e84668a55d101c  artifacts/1137-desktop-component-center.log
+1f072386c2a2b8630fa051a8961b66a1f3612eed3890d2ce5477637a1d54006e  artifacts/1137-desktop-component-installs.log
+28d33fe84cfe7d73b4fe880947a052b343b827d1148fe0fa2fcdd70a93df6a91  artifacts/1137-desktop-database-scope.log
+680acbe955ab4494b445878e7bb255a8d007dd4b1aff2f09e3156abe1097e925  artifacts/1137-desktop-database.log
+5ba6b2bb5c563091c21995ac7a1cdb178cc0f28f1258a79f4c5ab6c6fc7d0053  artifacts/1137-desktop-tunnels-scope.log
+5106bcfad9c5b0959914c854efda146c1eea740ec2c8f43e88c9330df3f94cfd  artifacts/1137-images.log
+fa2e9e83507604788ebf5d1a842b9bdfb7e871e6ee880ae707df848db56d106f  artifacts/1137-linux-certificate-binding.log
+f03b362cd594e8096df911f7d3670960cc2c339f5ac01daa7d892613b593518d  artifacts/1137-linux-mysql-cluster.log
+43430f6c021b73caa21dce2efbdf0ae60c599c638b925628e8350e9b6d7574db  artifacts/1137-linux-observations.log
+f818e48b4879e298c7b3e8e71f82485c6d66bc8abdd7510e27a44132ba5dfbb5  artifacts/1137-linux-postgresql-process.log
+4fa81a3ebea2e9d88fbddcbf6f5ffde76a3f4be851da2d0e12c8477e49b2e507  artifacts/1137-live-Databases.log
+cc45b23cec32b916f12f4a8d9ae54bc159964f3ccc6fc60c890a99b45ecf8fb5  artifacts/1137-pack-Databases.log
+59ba4eb67fc9abbd302b45e2ed5faa99d2a37d2c4fd146aa7f27868bebd486cc  artifacts/1137-publish.log
+c601e184a2e4f5dcefb7cc7465c149a80cae5eea647e12f0368a24d69c8684a4  artifacts/1137-release-build.log
+5340529a94065a21b5a60c27249f173b438b58b885c019c8d84980f1ba063e18  artifacts/1137-server-build.log
+64d8c35f323dbb37ea382e0702a07a9473677233d6f6563530b04a6df343278a  artifacts/1137-transfer-logical.log
+a3909c63079a11fe3c0360619f142da222fd7f9fa7a35c761d45bb4e90df981e  artifacts/1137-transfer-mysql.log
+abd6710880035a9e44738582519d6974679f94b44d7da0c4159fe7f9db4871d6  artifacts/1137-transfer-physical.log
+4de3e8b246f80f540828d5336a8f28eb5b060d3e27fabf408fdeeced051bbccc  artifacts/1137-win-certificate-binding.log
+3ff2b63e7001070b85f0c160f4792e39623fc79ee1c9457e7573c488fd8ddbfd  artifacts/1137-win-mysql-cluster.log
+43430f6c021b73caa21dce2efbdf0ae60c599c638b925628e8350e9b6d7574db  artifacts/1137-win-observations.log
+f818e48b4879e298c7b3e8e71f82485c6d66bc8abdd7510e27a44132ba5dfbb5  artifacts/1137-win-postgresql-process.log
+
+1137-desktop-certificates.log 2027-01-02T10:09:48.501841+08:00
+PASS desktop certificate receipt identity, transport loss, session switch and closed workspace
+Certificate editor checks passed.
+
+1137-desktop-component-center.log 2027-01-02T10:09:31.389948+08:00
+Remote .roapp source review, signed deployment recovery, installation and disable checks passed.
+Component Center layout checks passed (3 languages × 2 themes)
+
+1137-desktop-component-installs.log 2027-01-02T10:09:03.991206+08:00
+PASS: Reopening the task dialog preserves the existing draft.
+Component installation entry checks passed (37 assertions).
+
+1137-desktop-database-scope.log 2027-01-02T10:13:03.596592+08:00
+PASS PostgreSQL and MySQL grant revision, credential reference, no-store, explicit elevation and endpoint change.
+PASS database maintenance denied before HTTP and 401 once.
+PASS database capability rejects empty IDs and mismatched start, active and cancellation receipts
+Database scoped reads, controller-gated credential staging, installation isolation, and host switching passed.
+PASS database SDK requires successful matching container source and rejects elevated hints.
+PASS database SDK scoping, cache rejection, forged instance rejection and connection invalidation.
+PASS database narrow UI, three languages, KeyUnavailable notice, queryDenied distinction and instance/scope clearing.
+PASS database window closed and eleven outstanding queries cancelled after account
+PASS database window closed and eleven outstanding queries cancelled after connection
+PASS database window closed and eleven outstanding queries cancelled after login
+PASS database window closed and eleven outstanding queries cancelled after workspace
+PASS database window closed and eleven outstanding queries cancelled after owner
+
+1137-desktop-database.log 2027-01-02T10:13:02.139828+08:00
+PASS Database pending transaction blocks ordinary actions
+PASS Database administrator pending operation uses dedicated recovery entry
+PASS Database lost migration response preserves pending intent
+PASS Database migration retries exact target and confirmed signing identity
+PASS Database invalidated session cannot resume migration
+PASS Database scheduled pending work uses its dedicated recovery authority
+PASS Database MySQL account confirmation rejects instance replacement
+PASS Database MySQL target replacement at the same revision during confirmation blocks submission
+PASS Database MySQL running account form masks the password
+PASS Database MySQL pending operation exposes only recovery
+PASS Database session invalidation disables stale window
+PASS Database accounts changed password confirmation does not stage a credential
+PASS Database accounts replacement PostgreSQL instance blocks the reviewed account
+PASS Database accounts credential staging retries the exact reference after scoped elevation
+PASS Database accounts lost submission clears password fields and blocks new work
+PASS Database accounts resume preserves exact account command and operation key
+PASS Database accounts partial application update is explicit and connection display omits passwords
+PASS Database accounts both password fields remain masked
+PASS Database accounts both password fields remain masked
+PASS Database accounts both password fields remain masked
+PASS Database accounts session invalidation clears secret drafts and disables actions
+
+1137-desktop-tunnels-scope.log 2027-01-02T10:09:33.710417+08:00
+PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only
+Tunnel SDK read, edit and lifecycle checks passed.
+
+1137-images.log 2027-01-02T10:09:06.395851+08:00
+sha256:2d7ede0476c9f14f3d169310cbe613d7f127546dac9ffbf7bdd7285e08baabf2
+sha256:a2742a3983bd336504598cbe73648d8c422ef599522d451e8bdf688dbc6fcc71
+
+1137-linux-certificate-binding.log 2027-01-02T10:11:12.416882+08:00
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
+Certificate binding, live facts, and deployment replay checks passed.
+
+1137-linux-mysql-cluster.log 2027-01-02T10:11:21.251111+08:00
+PASS MySQL staged settings drift, second frame drift, missing file and symlink refused.
+MySQL cluster paths and inventory checks passed.
+
+1137-linux-observations.log 2027-01-02T10:11:05.688899+08:00
+PASS installation multipart rejected duplicate package and chunked extra field without leaking staging.
+PASS installation upload refused absent login, discarded after handoff and survived foreign actor and service attempts exactly once.
+PASS installation archive rejected identical replacement and same-size drift, froze consumed bytes and preserved unrelated files.
+PASS installation lost control or elevation during validation without allocation, approved retry delivered original file once.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+PASS six installation and credential writes after handoff, two expired receipt reads denied.
+PASS database observation generation isolation.
+database.backup_handoff_core
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS database official Docker repositories, tag and digest validation for PostgreSQL and MySQL.
+PASS database container and native source outcomes remain independent on failure, empty and populated lists.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+PASS both desktop database clients staged over Kestrel, encrypted file reread and exact replay verified.
+Database read revocation (4), staging revocation, elevation loss, instance mismatch, replay (2 engines), flush cancellation and cleanup passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+
+1137-linux-postgresql-process.log 2027-01-02T10:11:20.359591+08:00
+PASS two independent PostgreSQL claim workers, one winner, pending blocks takeover after exit.
+PASS PostgreSQL cross-process owner drift blocked, restored evidence allowed one transfer and no replay.
+
+1137-live-Databases.log 2027-01-02T10:13:33.933550+08:00
+relaxkonos.database: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1137-pack-Databases.log 2027-01-02T10:13:23.161767+08:00
+relaxkonos.database.roapp
+
+1137-publish.log 2027-01-02T10:09:16.711807+08:00
+warning lines 2
+
+1137-release-build.log 2027-01-02T10:12:57.620787+08:00
+    133 个警告
+    0 个错误
+
+1137-server-build.log 2027-01-02T10:10:52.971846+08:00
+    17 个警告
+    0 个错误
+
+1137-transfer-logical.log 2027-01-02T10:09:31.151160+08:00
+sender SHA256 1d15e899ecc5ae10e7ad386aefc4a0e2f1b534b358ee2ea5cd021c3644b3ace0
+PASS source retired before target recovery
+bundle SHA256 1d15e899ecc5ae10e7ad386aefc4a0e2f1b534b358ee2ea5cd021c3644b3ace0
+verify empty target 66
+wrong key 66
+wrong password 66
+wrong source 66
+wrong target 66
+same cluster 66
+wrong batch 66
+tampering 66
+verify tampering 66
+schema drift 66
+verify schema drift 66
+dropped column 66
+nonempty destination 66
+no INSERT on second table 66
+restore 0
+replay 66
+read-only verify 0
+verify index-only drift 66
+verify wrong batch 66
+verify wrong key 66
+verify changed value 66
+verify missing duplicate 66
+verify reordered rows 0
+1027 rows verified, original target ownership, no source role
+bundle SHA256 1d15e899ecc5ae10e7ad386aefc4a0e2f1b534b358ee2ea5cd021c3644b3ace0
+read-only verify after restart 0
+1027 rows verified, original target ownership, no source role
+
+1137-transfer-mysql.log 2027-01-02T10:10:30.300863+08:00
+PASS source 9f3f4df4-0651-11f2-83e1-b503f0a97e7e
+PASS refused running instance
+PASS refused missing file against approved digest
+PASS refused page checksum error
+PASS refused symlink and hardlink
+PASS export a795ae69-75a0-40eb-82c9-313337f496a3 3683246845FB018403B61DFA1F4FD57F1FA666E5932E817CF57941C028106310 197865897 e85185f6270ee8e681bb6dd3f26183f1bdbaaf560729cf9e3941629ea669095d
+PASS source retired before target recovery
+PASS received e85185f6270ee8e681bb6dd3f26183f1bdbaaf560729cf9e3941629ea669095d
+PASS refused source
+PASS refused target
+PASS refused batch
+PASS refused inventory
+PASS refused tools
+PASS refused fingerprint
+PASS refused wrong key
+PASS refused same-length ciphertext change
+PASS refused partial packet
+PASS private restore, identity and keys isolated, no overwrite
+PASS two databases, roles, CHECK TABLE, locked old login, start 1 adc74d72-0651-11f2-aa29-aee77aacf0ae
+PASS two databases, roles, CHECK TABLE, locked old login, start 2 adc74d72-0651-11f2-aa29-aee77aacf0ae
+
+1137-transfer-physical.log 2027-01-02T10:09:57.948742+08:00
+PASS source cluster 7726026731210125341
+PASS active cluster refused
+PASS unexpected file refused
+PASS page checksum mismatch refused
+PASS missing checkpoint WAL refused
+PASS symlink and hardlink refused
+PASS encrypted export cf1a154b-bed1-4101-8688-76163de84f8e 803F0AC04A16B4CB20DE44715294A243261DFB44B292563D7A9054E52199F08F 132676276 47cc548c6a7e2b83c2af6c46698c0a9ad12bd07764fed5022b33a1fc23f4bd8f
+PASS source retired before target recovery
+PASS ciphertext received 47cc548c6a7e2b83c2af6c46698c0a9ad12bd07764fed5022b33a1fc23f4bd8f
+PASS refused source
+PASS refused target
+PASS refused batch
+PASS refused control
+PASS refused toolchain
+PASS refused fingerprint
+PASS refused wrong key
+PASS refused repeated frame
+PASS refused omitted frame
+PASS refused truncation
+PASS refused trailing bytes
+PASS refused corrupt payload
+PASS rejected post-decryption settings content drift
+PASS rejected post-decryption identical settings replacement
+PASS rejected post-decryption settings permission change
+PASS rejected post-decryption unexpected file
+PASS isolated restore, exact control, private permissions and no overwrite
+PASS isolated start 1 7726026731210125341 old login disabled
+PASS isolated start 2 7726026731210125341 old login disabled
+
+1137-win-certificate-binding.log 2027-01-02T10:11:10.788660+08:00
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
+Certificate binding, live facts, and deployment replay checks passed.
+
+1137-win-mysql-cluster.log 2027-01-02T10:11:20.737088+08:00
+MySQL cluster paths and inventory checks passed.
+
+1137-win-observations.log 2027-01-02T10:11:00.895067+08:00
+PASS installation multipart rejected duplicate package and chunked extra field without leaking staging.
+PASS installation upload refused absent login, discarded after handoff and survived foreign actor and service attempts exactly once.
+PASS installation archive rejected identical replacement and same-size drift, froze consumed bytes and preserved unrelated files.
+PASS installation lost control or elevation during validation without allocation, approved retry delivered original file once.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+PASS six installation and credential writes after handoff, two expired receipt reads denied.
+PASS database observation generation isolation.
+database.backup_handoff_core
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS database official Docker repositories, tag and digest validation for PostgreSQL and MySQL.
+PASS database container and native source outcomes remain independent on failure, empty and populated lists.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+PASS both desktop database clients staged over Kestrel, encrypted file reread and exact replay verified.
+Database read revocation (4), staging revocation, elevation loss, instance mismatch, replay (2 engines), flush cancellation and cleanup passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+
+1137-win-postgresql-process.log 2027-01-02T10:11:16.779008+08:00
+PASS two independent PostgreSQL claim workers, one winner, pending blocks takeover after exit.
+PASS PostgreSQL cross-process owner drift blocked, restored evidence allowed one transfer and no replay.

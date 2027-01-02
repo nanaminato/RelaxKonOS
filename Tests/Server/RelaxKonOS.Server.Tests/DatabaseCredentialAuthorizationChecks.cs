@@ -1,3 +1,8 @@
+extern alias desktopclient;
+
+using System.Reflection;
+using desktopclient::RelaxKonOS.Client.Services.Auth;
+using desktopclient::RelaxKonOS.Client.Services.Databases;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -65,6 +70,10 @@ internal sealed class DatabaseCredentialAuthorizationChecks : IDatabaseQueryHost
             await app.StartAsync();
             using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
             client.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+            var login = DispatchProxy.Create<IAuthSession, LoopbackDesktopSession>();
+            ((LoopbackDesktopSession)(object)login).BaseUrl = client.BaseAddress.AbsoluteUri;
+            var postgresClient = new PostgreSqlClient(client, login);
+            var mysqlClient = new MySqlClient(client, login);
             foreach (var route in new[] { MySqlRoutes.State, PostgreSqlRoutes.State, PostgreSqlRoutes.MigrationPlan, PostgreSqlRoutes.MaintenancePlan })
             {
                 fixture.afterRead = () => live = false;
@@ -121,7 +130,10 @@ internal sealed class DatabaseCredentialAuthorizationChecks : IDatabaseQueryHost
                 fixture.elevated = true;
                 fixture.afterRead = null;
                 if (Directory.GetFiles(secrets).Length != count) throw new Exception("Denied staging wrote files");
-                await Check(request, HttpStatusCode.OK);
+                if (route == PostgreSqlRoutes.Credentials)
+                    await postgresClient.StageCredentialAsync(request, default);
+                else
+                    await mysqlClient.StageCredentialAsync(request, default);
                 await Check(request, HttpStatusCode.OK);
                 if (Directory.GetFiles(secrets).Length != count + 1 ||
                     store.Read(request.Reference, fixture.instance, "progress-test") != request.Password ||
@@ -129,6 +141,7 @@ internal sealed class DatabaseCredentialAuthorizationChecks : IDatabaseQueryHost
                     throw new Exception("Credential publication mismatch");
             }
             await app.StopAsync();
+            Console.WriteLine("PASS both desktop database clients staged over Kestrel, encrypted file reread and exact replay verified.");
             Console.WriteLine("Database read revocation (4), staging revocation, elevation loss, instance mismatch, replay (2 engines), flush cancellation and cleanup passed.");
         }
         finally { root.Delete(true); }

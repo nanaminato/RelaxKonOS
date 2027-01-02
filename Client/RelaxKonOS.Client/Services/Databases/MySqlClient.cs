@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services.Auth;
@@ -10,40 +8,16 @@ namespace RelaxKonOS.Client.Services.Databases;
 
 public sealed class MySqlClient(HttpClient http, IAuthSession session) : IServerMySql
 {
-    private readonly object? _login = session.CurrentSession;
+    private readonly WorkspaceRequest.Window _window = new(session);
 
-    public async Task<MySqlState?> ReadAsync(CancellationToken cancellationToken)
-    {
-        using var request = await CreateRequestAsync(HttpMethod.Get, MySqlRoutes.State, cancellationToken);
-        using var response = await http.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<MySqlState>(RelaxKonOsJsonOptions.Default, cancellationToken);
-    }
+    public Task<MySqlState?> ReadAsync(CancellationToken cancellationToken) =>
+        _window.SendOnceAsync(http, HttpMethod.Get, MySqlRoutes.State, null, null, cancellationToken,
+            "database.session_changed", async (response, token) =>
+            {
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadFromJsonAsync<MySqlState>(RelaxKonOsJsonOptions.Default, token);
+            }, requireControl: false);
 
-    public async Task<HttpStatusCode> StageCredentialAsync(PostgreSqlCredentialRequest value, CancellationToken cancellationToken)
-    {
-        using var request = await CreateRequestAsync(HttpMethod.Post, MySqlRoutes.Credentials, cancellationToken);
-        request.Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, cancellationToken);
-        return response.StatusCode;
-    }
-
-    private async Task<HttpRequestMessage> CreateRequestAsync(HttpMethod method, string route, CancellationToken cancellationToken)
-    {
-        var address = session.EffectiveBaseUrl;
-        VerifyConnection(address);
-        var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: cancellationToken);
-        VerifyConnection(address);
-        return new HttpRequestMessage(method, new Uri(new Uri(address!), route.TrimStart('/')))
-        {
-            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) }
-        };
-    }
-
-    private void VerifyConnection(string? address)
-    {
-        if (_login is null || !ReferenceEquals(_login, session.CurrentSession)
-            || session.State != AuthSessionState.Authenticated || address is null || address != session.EffectiveBaseUrl)
-            throw new InvalidOperationException("database.session_changed");
-    }
+    public Task StageCredentialAsync(PostgreSqlCredentialRequest value, CancellationToken cancellationToken) =>
+        DatabaseCredentialClient.StageAsync(_window, http, MySqlRoutes.Credentials, value, cancellationToken);
 }

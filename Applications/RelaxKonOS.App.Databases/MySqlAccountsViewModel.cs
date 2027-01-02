@@ -1,5 +1,4 @@
 using RelaxKonOS.AppSDK;
-using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Protocol.Databases;
@@ -48,17 +47,20 @@ public sealed partial class MySqlViewModel
             Notice = DatabaseStatus.Key("database.mysql_account_invalid");
             return;
         }
+        bool Current() => !_invalid && connection.IsCurrent && State == snapshot && CanManage &&
+            AccountInstallation is { IsActive: false } && !Installation.IsActive && _submission is null &&
+            (secret is null || AccountPassword == secret);
         Busy = true;
         try
         {
-            if (ConfirmAccountAsync is null || !await ConfirmAccountAsync(action, account) || _invalid) return;
-            if (reference is { } id && !await StageAccountSecretAsync(new PostgreSqlCredentialRequest(id, instance, secret!))) return;
-            if (_invalid || !connection.IsCurrent) return;
+            if (ConfirmAccountAsync is null || !await ConfirmAccountAsync(action, account) || !Current()) return;
+            if (reference is { } id && !await StageAccountSecretAsync(new PostgreSqlCredentialRequest(id, instance, secret!), Current)) return;
+            if (!Current()) return;
             _submission = new MySqlRequest(true, action, snapshot.Revision, Account: account);
             _submissionTask = AccountInstallation;
             await SendAsync();
         }
-        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception error) when (error is InstallationApiException or HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
         { Notice = DatabaseStatus.Key("database.credential_unavailable"); }
         finally
         {
@@ -69,16 +71,14 @@ public sealed partial class MySqlViewModel
 
     public Func<MySqlAction, MySqlAccountCommand, Task<bool>>? ConfirmAccountAsync { get; set; }
 
-    private async Task<bool> StageAccountSecretAsync(PostgreSqlCredentialRequest value)
+    private async Task<bool> StageAccountSecretAsync(PostgreSqlCredentialRequest value, Func<bool> current)
     {
-        Task<HttpStatusCode> Stage() => _invalid || !connection.IsCurrent
-            ? Task.FromResult(HttpStatusCode.Unauthorized)
-            : client.StageCredentialAsync(value, _lifetime.Token);
-        var status = await Stage();
-        if (status == HttpStatusCode.Forbidden && AuthorizeAccountsAsync is not null && await AuthorizeAccountsAsync())
-            status = await Stage();
-        if ((int)status is >= 200 and < 300) return true;
-        Notice = DatabaseStatus.Key("database.credential_unavailable");
-        return false;
+        try { await client.StageCredentialAsync(value, _lifetime.Token); }
+        catch (InstallationApiException error) when (error.ProblemCode == "elevation-required")
+        {
+            if (!current() || AuthorizeAccountsAsync is null || !await AuthorizeAccountsAsync() || !current()) return false;
+            await client.StageCredentialAsync(value, _lifetime.Token);
+        }
+        return true;
     }
 }

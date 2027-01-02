@@ -35,8 +35,12 @@ internal sealed class ServerDatabaseCapability(AppId appId, IAppPermissionManage
     Task<MySqlState?> IServerMySql.ReadAsync(CancellationToken cancellationToken) =>
         InvokeAsync(createMySqlClient, (client, token) => client.ReadAsync(token), manage: false, cancellationToken);
 
-    Task<HttpStatusCode> IServerMySql.StageCredentialAsync(PostgreSqlCredentialRequest request, CancellationToken cancellationToken) =>
-        InvokeAsync(createMySqlClient, (client, token) => client.StageCredentialAsync(request, token), manage: true, cancellationToken);
+    Task IServerMySql.StageCredentialAsync(PostgreSqlCredentialRequest request, CancellationToken cancellationToken) =>
+        InvokeAsync(createMySqlClient, async (client, token) =>
+        {
+            await client.StageCredentialAsync(request, token);
+            return true;
+        }, manage: true, cancellationToken);
 
     public Task<InstallationOperationDto?> StartAsync(InstallationServiceId service, InstallationOperationKind kind,
         object options, string key, CancellationToken cancellationToken)
@@ -78,24 +82,22 @@ internal sealed class ServerDatabaseCapability(AppId appId, IAppPermissionManage
     public async Task<bool> RequestAuthorizationAsync(InstallationServiceId service, CancellationToken cancellationToken = default)
     {
         VerifyInstallationService(service);
+        VerifyAccess(manage: true);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         using var invalidation = connection.ObserveInvalidation(cancellation.Cancel);
-        VerifyAccess(manage: true);
-        cancellation.Token.ThrowIfCancellationRequested();
+        var check = CaptureAccess(true, cancellation.Token);
+        check();
         if (elevationBroker is null) return false;
 
         try
         {
-            var granted = await elevationBroker.RequestGrantAsync(InstallationClient.ElevationCapability(service),
-                service.ToString().ToLowerInvariant(), cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
-            VerifyAccess(manage: true);
-            return granted;
+            return await WorkspaceRequest.WithAccessCheckAsync(check, () =>
+                elevationBroker.RequestGrantAsync(InstallationClient.ElevationCapability(service),
+                    service.ToString().ToLowerInvariant(), cancellation.Token));
         }
         catch (RelaxKonOsAuthException error)
         {
-            cancellation.Token.ThrowIfCancellationRequested();
-            VerifyAccess(manage: true);
+            check();
             throw new InstallationAuthorizationException(error.Type.Split('/').Last());
         }
     }
@@ -123,17 +125,27 @@ internal sealed class ServerDatabaseCapability(AppId appId, IAppPermissionManage
         Func<TClient, CancellationToken, Task<T>> operation,
         bool manage, CancellationToken cancellationToken) where TClient : class
     {
+        VerifyAccess(manage);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         using var invalidation = connection.ObserveInvalidation(cancellation.Cancel);
-        VerifyAccess(manage);
-        cancellation.Token.ThrowIfCancellationRequested();
+        var check = CaptureAccess(manage, cancellation.Token);
+        check();
         var client = createClient?.Invoke() ?? throw new InvalidOperationException("database.state_unavailable");
-        VerifyAccess(manage);
-        cancellation.Token.ThrowIfCancellationRequested();
-        var result = await operation(client, cancellation.Token);
-        cancellation.Token.ThrowIfCancellationRequested();
-        VerifyAccess(manage);
-        return result;
+        return await WorkspaceRequest.WithAccessCheckAsync(check, () => operation(client, cancellation.Token));
+    }
+
+    private Action CaptureAccess(bool manage, CancellationToken token)
+    {
+        var read = permissions.GetRevision(appId, CoreAppPermissions.ServerDatabasesRead);
+        var write = manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerDatabasesManage) : 0;
+        return () =>
+        {
+            token.ThrowIfCancellationRequested();
+            VerifyAccess(manage);
+            if (read != permissions.GetRevision(appId, CoreAppPermissions.ServerDatabasesRead) ||
+                manage && write != permissions.GetRevision(appId, CoreAppPermissions.ServerDatabasesManage))
+                throw new UnauthorizedAccessException();
+        };
     }
 
     private void VerifyAccess(bool manage)

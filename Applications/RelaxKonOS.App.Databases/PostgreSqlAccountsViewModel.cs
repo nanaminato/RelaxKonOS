@@ -80,9 +80,13 @@ public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client
                 action == PostgreSqlAccountAction.CreateDatabase ? NewDatabase : SelectedDatabase!.Name,
                 action == PostgreSqlAccountAction.CreateDatabase ? null : action == PostgreSqlAccountAction.CreateAccount ? NewAccount : SelectedAccount!.Name,
                 action is PostgreSqlAccountAction.CreateAccount or PostgreSqlAccountAction.SetGrant ? SelectedPermission!.Value : null, reference);
-            if (ConfirmAsync is null || !await ConfirmAsync(command) || _invalid) return;
+            var reviewed = Snapshot;
+            var password = reference.HasValue ? Password : null;
+            if (ConfirmAsync is null || !await ConfirmAsync(command) || _invalid || !CanManage || Snapshot != reviewed ||
+                Installation.IsActive || LifecycleBusy?.Invoke() == true ||
+                password is not null && (Password != password || PasswordAgain != password)) return;
             _pending = command;
-            if (reference is { } id) _pendingSecret = new PostgreSqlCredentialRequest(id, instance, Password);
+            if (reference is { } id) _pendingSecret = new PostgreSqlCredentialRequest(id, instance, password!);
             Password = ""; PasswordAgain = "";
             await RunPendingAsync();
         }
@@ -94,12 +98,24 @@ public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client
         {
             if (_pendingSecret is { } secret)
             {
+                bool Current()
+                {
+                    if (!_invalid && CanManage && !Installation.IsActive && _pending is { } command &&
+                        Snapshot is { Managed: true, Running: true, ConnectionVerified: true, PendingOperationId: null, ProblemCode: null } state &&
+                        state.InstanceId == command.InstanceId && state.Revision == command.ExpectedRevision) return true;
+                    _pending = null;
+                    _pendingSecret = null;
+                    Notice = DatabaseStatus.Key("database.credential_unavailable");
+                    return false;
+                }
+                if (!Current()) return;
                 try { await client.StageCredentialAsync(secret, _lifetime.Token); }
                 catch (InstallationApiException ex) when (ex.ProblemCode == "elevation-required")
                 {
-                    if (AuthorizeAsync is null || !await AuthorizeAsync() || _invalid) return;
+                    if (!Current() || AuthorizeAsync is null || !await AuthorizeAsync() || !Current()) return;
                     await client.StageCredentialAsync(secret, _lifetime.Token);
                 }
+                if (!Current()) return;
                 _pendingSecret = null;
             }
             if (_invalid || _pending is null) return;
@@ -123,7 +139,9 @@ public sealed partial class PostgreSqlAccountsViewModel(IServerPostgreSql client
         Busy = true;
         try
         {
-            if (ConfirmRecoveryAsync is null || !await ConfirmRecoveryAsync() || _invalid) return;
+            var reviewed = Snapshot;
+            if (ConfirmRecoveryAsync is null || !await ConfirmRecoveryAsync() || _invalid || !CanManage ||
+                Snapshot != reviewed || Installation.IsActive) return;
             await Installation.SubmitAsync(InstallationOperationKind.Repair, new PostgreSqlInstallationRequest(true, RecoverOperationId: original));
         }
         finally { Busy = false; }

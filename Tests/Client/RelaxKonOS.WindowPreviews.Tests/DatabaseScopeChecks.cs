@@ -1,4 +1,8 @@
 using System.Net;
+using System.Net.Http.Json;
+using RelaxKonOS.Client.Services.Databases;
+using RelaxKonOS.Client.Services.Installation;
+using RelaxKonOS.Protocol.Common;
 using System.Reflection;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
@@ -20,6 +24,7 @@ internal static class DatabaseScopeChecks
         var session = DispatchProxy.Create<IAuthSession, TailscaleScopeAuthFixture>();
         var auth = (TailscaleScopeAuthFixture)(object)session;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "database-sdk-memory.json"));
+        await VerifyDispatchAsync(id, memory);
         var transport = new Transport();
         var broker = new Broker();
         using var lifetime = new CancellationTokenSource();
@@ -83,7 +88,8 @@ internal static class DatabaseScopeChecks
         transport.Override = null;
         Console.WriteLine("PASS database capability rejects empty IDs and mismatched start, active and cancellation receipts");
         await scoped.StageCredentialAsync(request, default);
-        if (await mysql.StageCredentialAsync(request, default) != HttpStatusCode.Forbidden || transport.MySqlStages != 1 || transport.MySqlReads != 1)
+        await RejectAsync<InstallationApiException>(() => mysql.StageCredentialAsync(request, default));
+        if (transport.MySqlStages != 1 || transport.MySqlReads != 1)
             throw new InvalidOperationException("MySQL scope did not preserve the credential authorization response.");
         if (transport.Instance != request.InstanceId || transport.Staged != 1)
             throw new InvalidOperationException("PostgreSQL scope dispatched an unauthorized write or changed the selected instance.");
@@ -141,6 +147,135 @@ internal static class DatabaseScopeChecks
 
         public Task<T> ExecuteAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> operation,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private static async Task VerifyDispatchAsync(AppId app, UsageMemoryStore memory)
+    {
+        var auth = WorkspaceRecoveryChecks.Login();
+        var login = (WorkspaceLoginFixture)(object)auth;
+        var permissions = new CertificateCapabilityChecks.Permission(app.Value);
+        permissions.Granted.UnionWith([AppPermissions.ServerDatabasesRead, AppPermissions.ServerDatabasesManage]);
+        var handler = new DatabaseHttp();
+        using var databaseHttp = new HttpClient(handler, disposeHandler: false);
+        using var installationHttp = new HttpClient(new AuthenticatedHttpHandler(auth) { InnerHandler = handler });
+        var capability = new ServerDatabaseCapability(app, permissions, new ExternalServerConnection(memory.Capture(auth)),
+            () => new PostgreSqlClient(databaseHttp, auth), default, () => new MySqlClient(databaseHttp, auth),
+            () => new InstallationClient(installationHttp, auth), null);
+        var request = new PostgreSqlCredentialRequest(Guid.NewGuid(), Guid.NewGuid(), "fixture");
+        var mysql = (IServerMySql)capability;
+        foreach (var stage in new Func<Task>[] { () => capability.StageCredentialAsync(request, default),
+            () => mysql.StageCredentialAsync(request, default) })
+        {
+            var before = handler.Calls;
+            login.OnToken = () => permissions.Revision++;
+            await RejectAsync<UnauthorizedAccessException>(stage);
+            if (handler.Calls != before) throw new InvalidOperationException("Revoked staging dispatched.");
+            handler.Response = () => new(HttpStatusCode.OK) { Content = JsonContent.Create(new PostgreSqlCredentialReference(request.Reference)) };
+            await RejectAsync<InstallationApiException>(stage);
+            handler.Response = () => Receipt(Guid.NewGuid());
+            await RejectAsync<InstallationApiException>(stage);
+            handler.Response = () => new(HttpStatusCode.NoContent);
+            await RejectAsync<InstallationApiException>(stage);
+            foreach (var title in new[] { "forbidden", "elevation-required" })
+            {
+                handler.Response = () => new(HttpStatusCode.Forbidden) { Content = JsonContent.Create(new { title }) };
+                try { await stage(); throw new Exception("Denied staging succeeded."); }
+                catch (InstallationApiException error) when (error.Status == HttpStatusCode.Forbidden &&
+                    error.ProblemCode == (title == "forbidden" ? "database.credential_unavailable" : title)) { }
+            }
+            handler.Response = () => Receipt(request.Reference);
+            await stage();
+        }
+        var old = new PostgreSqlClient(databaseHttp, auth);
+        login.OnToken = () => login.Address = "http://other.invalid";
+        await RejectAsync<InvalidOperationException>(() => old.ReadAsync(default));
+        login.Address = "http://fixture.invalid";
+        Console.WriteLine("PASS PostgreSQL and MySQL grant revision, credential reference, no-store, explicit elevation and endpoint change.");
+
+        var service = InstallationServiceId.PostgreSqlMaintenance;
+        Task Start() => capability.StartAsync(service, InstallationOperationKind.Configure, new { }, "test-key", default);
+        var count = handler.Calls;
+        login.OnToken = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(Start);
+        if (handler.Calls != count) throw new Exception("Revoked database maintenance reached HTTP.");
+        handler.Response = () => new(HttpStatusCode.Unauthorized) { Content = JsonContent.Create(new { }) };
+        await RejectAsync<InstallationApiException>(Start);
+        if (handler.Calls != count + 1) throw new Exception("Database maintenance request replayed.");
+        Console.WriteLine("PASS database maintenance denied before HTTP and 401 once.");
+
+        using var download = new HandoffDownload(() => login.Role = DeviceRole.Observer);
+        var packages = new InstallationClient(installationHttp, auth, download);
+        Task Fetch() => packages.DownloadAndUploadPackageAsync(InstallationServiceId.MySql,
+            "https://fixture.invalid/package", "fixture.zip", default);
+        login.Role = DeviceRole.Observer;
+        await RejectAsync<InstallationApiException>(Fetch);
+        if (download.Calls != 0) throw new Exception("Observer started a package download.");
+        foreach (var redirect in new[] { true, false })
+        {
+            login.Role = DeviceRole.Controller;
+            download.Redirect = redirect;
+            var before = download.Calls;
+            await RejectAsync<InstallationApiException>(Fetch);
+            if (download.Calls != before + 1 || handler.Calls != count + 1)
+                throw new Exception("Download continued after control handoff.");
+        }
+        login.Role = DeviceRole.Controller;
+        using var body = new HandoffStream(() => login.Role = DeviceRole.Observer);
+        download.Body = body;
+        await RejectAsync<InstallationApiException>(Fetch);
+        if (body.Reads != 1 || handler.Calls != count + 1)
+            throw new Exception("Package body continued after control handoff.");
+        Console.WriteLine("PASS package download blocked before observer request, redirect, next body read and upload on handoff.");
+
+        static HttpResponseMessage Receipt(Guid id)
+        {
+            var reply = new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PostgreSqlCredentialReference(id)) };
+            reply.Headers.CacheControl = new() { NoStore = true };
+            return reply;
+        }
+    }
+
+    private sealed class HandoffStream(Action handoff) : MemoryStream([1, 2])
+    {
+        public int Reads;
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            Reads++;
+            handoff();
+            return base.ReadAsync(buffer[..1], ct);
+        }
+    }
+
+    private sealed class HandoffDownload(Action handoff) : HttpMessageHandler, IHttpClientFactory
+    {
+        public int Calls;
+        public bool Redirect;
+        public Stream? Body;
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            if (Body is not null) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(Body) });
+            handoff();
+            if (!Redirect) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) });
+            var response = new HttpResponseMessage(HttpStatusCode.Found);
+            response.Headers.Location = new Uri("https://fixture.invalid/next");
+            return Task.FromResult(response);
+        }
+    }
+
+    private sealed class DatabaseHttp : HttpMessageHandler
+    {
+        public int Calls;
+        public Func<HttpResponseMessage> Response = () => throw new Exception("Unexpected request.");
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            if (request.Headers.Authorization?.Parameter != "fixture-token" ||
+                !request.Options.TryGetValue(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture,
+                    out var skip) || !skip) throw new Exception("Missing bearer or diagnostic suppression.");
+            return Task.FromResult(Response());
+        }
     }
 
     private sealed class Transport : IServerPostgreSql, IServerMySql, IInstallationOperations
@@ -204,10 +339,10 @@ internal static class DatabaseScopeChecks
             return Task.FromResult<MySqlState?>(null);
         }
 
-        Task<HttpStatusCode> IServerMySql.StageCredentialAsync(PostgreSqlCredentialRequest request, CancellationToken cancellationToken)
+        Task IServerMySql.StageCredentialAsync(PostgreSqlCredentialRequest request, CancellationToken cancellationToken)
         {
             MySqlStages++;
-            return Task.FromResult(HttpStatusCode.Forbidden);
+            throw new InstallationApiException("database.credential_unavailable", HttpStatusCode.Forbidden);
         }
 
         public Task StageCredentialAsync(PostgreSqlCredentialRequest request, CancellationToken cancellationToken)

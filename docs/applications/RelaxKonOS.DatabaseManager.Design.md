@@ -81,6 +81,8 @@ set -C
 
 ## 原生实例与维护资格
 
+桌面数据库窗口绑定连接地址、登录、工作区和权限修订。账号确认期间替换实例将中止本次提交。PostgreSQL 还核对两次密码输入。MySQL SDK 的 `StageCredentialAsync` 直接返回 `Task`，与 PostgreSQL 共用校验。仅接受 HTTP 200、`Cache-Control: no-store` 且引用与请求一致的回执。仅当 403 的问题标题为 `elevation-required` 时允许提示提权，重试前重新核对目标。见[回环和真实数据库转交记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-grants-1137)。
+
 工作区控制权交接后，原登录仍可按读权限观察原生实例和查看本人任务。PostgreSQL 和 MySQL 的凭据暂存要求当前数据库管理权限，安装协调器的变更操作还须通过实时工作区控制权与服务安装权限检查。
 
 两种引擎在查询受管实例后、取得凭据存储锁后、加密刷盘并发布前，以及返回引用前复核当前主体、控制权、账号管理提权和受监督模块准入。目标须为同一已安装实例，无待处理操作，PostgreSQL 还要求受管且未删除数据或卸除软件。拒绝发布时清理本次临时文件。相同引用仅允许原主体、原实例、相同内容重放。此前已完成发布的不可变引用不会因响应丢失而删除。
