@@ -28,7 +28,7 @@ internal static class TerminalOperationAlertChecks
                      DeploymentOperationState.Interrupted, DeploymentOperationState.Succeeded })
         {
             var entry = apps.Create(app, "terminal-alerts", DeploymentOperationKind.Deploy, "fixture", state.ToString(),
-                request, ["test"], out _);
+                request, out _);
             apps.Update(entry.Operation.OperationId, op => op with
             {
                 State = state, Cancellable = false, CompletedAt = DateTimeOffset.UtcNow,
@@ -126,7 +126,7 @@ internal static class TerminalOperationAlertChecks
         {
             await captured.WaitForAsync(recovery.OperationId);
             var queued = apps.Create(failure.ApplicationId, "terminal-alerts", DeploymentOperationKind.Deploy, "fixture",
-                "late-write", ApplicationDeploymentOperationStore.Reference("fixture"), ["test"], out _);
+                "late-write", ApplicationDeploymentOperationStore.Reference("fixture"), out _);
             var committed = apps.Update(queued.Operation.OperationId, op => op with
             {
                 State = DeploymentOperationState.Failed, Stage = DeploymentStage.Failed,

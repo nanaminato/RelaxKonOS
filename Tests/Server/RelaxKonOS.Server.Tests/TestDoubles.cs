@@ -113,15 +113,15 @@ sealed class HealthyMihomoController : IMihomoControllerClient
 {
     public Task<ControllerResult<bool>> IsReachableAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<bool>.Success(true));
     public Task<ControllerResult<IReadOnlyList<ProxyGroupDto>>> GetGroupsAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<IReadOnlyList<ProxyGroupDto>>.Success([]));
-    public Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    public Task<string?> SelectGroupAsync(string groupName, string proxyName, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     public Task<ProxyControllerConfigurationDto> GetControllerConfigurationAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new ProxyControllerConfigurationDto(new(ProxyRoutingMode.Rule), new(false, false, null)));
-    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
-    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken) => Task.FromResult(new ProxyDelayDto(proxyName, 42, false));
+    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult(new ProxyDelayDto(proxyName, 42, false));
     public Task<ControllerResult<IReadOnlyList<ProxyConnectionDto>>> GetConnectionsAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<IReadOnlyList<ProxyConnectionDto>>.Success([]));
     public Task<ControllerResult<int>> GetConnectionCountAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<int>.Success(0));
     public Task<ProxyTrafficDto> GetTrafficAsync(CancellationToken cancellationToken) => Task.FromResult(new ProxyTrafficDto(0, 0, 0, 0, 0));
-    public Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    public Task<string?> CloseConnectionAsync(string connectionId, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     public Task<ControllerResult<IReadOnlyList<ProxyLogEntryDto>>> GetLogsAsync(int limit, CancellationToken cancellationToken) => Task.FromResult(ControllerResult<IReadOnlyList<ProxyLogEntryDto>>.Success([]));
     public Task<ControllerResult<bool>> GetTunEnabledAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<bool>.Success(false));
     public Task<ControllerResult<MihomoListenerState>> GetListenerStateAsync(CancellationToken cancellationToken) =>
@@ -133,15 +133,15 @@ sealed class StaticGroupMihomoController(IReadOnlyList<ProxyGroupDto> groups) : 
 {
     public Task<ControllerResult<bool>> IsReachableAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<bool>.Success(true));
     public Task<ControllerResult<IReadOnlyList<ProxyGroupDto>>> GetGroupsAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<IReadOnlyList<ProxyGroupDto>>.Success(groups));
-    public Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    public Task<string?> SelectGroupAsync(string groupName, string proxyName, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     public Task<ProxyControllerConfigurationDto> GetControllerConfigurationAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new ProxyControllerConfigurationDto(new(ProxyRoutingMode.Rule), new(false, false, null)));
-    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
-    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken) => Task.FromResult(new ProxyDelayDto(proxyName, null, false));
+    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult(new ProxyDelayDto(proxyName, null, false));
     public Task<ControllerResult<IReadOnlyList<ProxyConnectionDto>>> GetConnectionsAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<IReadOnlyList<ProxyConnectionDto>>.Success([]));
     public Task<ControllerResult<int>> GetConnectionCountAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<int>.Success(0));
     public Task<ProxyTrafficDto> GetTrafficAsync(CancellationToken cancellationToken) => Task.FromResult(new ProxyTrafficDto(0, 0, 0, 0, 0));
-    public Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    public Task<string?> CloseConnectionAsync(string connectionId, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     public Task<ControllerResult<IReadOnlyList<ProxyLogEntryDto>>> GetLogsAsync(int limit, CancellationToken cancellationToken) => Task.FromResult(ControllerResult<IReadOnlyList<ProxyLogEntryDto>>.Success([]));
     public Task<ControllerResult<bool>> GetTunEnabledAsync(CancellationToken cancellationToken) => Task.FromResult(ControllerResult<bool>.Success(false));
     public Task<ControllerResult<MihomoListenerState>> GetListenerStateAsync(CancellationToken cancellationToken) =>
@@ -163,15 +163,15 @@ sealed class DelayedHealthyMihomoController(int unavailableResponses) : IMihomoC
             : ControllerResult<bool>.Success(true));
     }
     public Task<ControllerResult<IReadOnlyList<ProxyGroupDto>>> GetGroupsAsync(CancellationToken cancellationToken) => _healthy.GetGroupsAsync(cancellationToken);
-    public Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken) => _healthy.SelectGroupAsync(groupName, proxyName, cancellationToken);
+    public Task<string?> SelectGroupAsync(string groupName, string proxyName, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => _healthy.SelectGroupAsync(groupName, proxyName, canDispatch, cancellationToken);
     public Task<ProxyControllerConfigurationDto> GetControllerConfigurationAsync(CancellationToken cancellationToken) =>
         _healthy.GetControllerConfigurationAsync(cancellationToken);
-    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken) => _healthy.SetRoutingModeAsync(mode, cancellationToken);
-    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken) => _healthy.TestProxyDelayAsync(proxyName, url, timeoutMilliseconds, cancellationToken);
+    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => _healthy.SetRoutingModeAsync(mode, canDispatch, cancellationToken);
+    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => _healthy.TestProxyDelayAsync(proxyName, url, timeoutMilliseconds, canDispatch, cancellationToken);
     public Task<ControllerResult<IReadOnlyList<ProxyConnectionDto>>> GetConnectionsAsync(CancellationToken cancellationToken) => _healthy.GetConnectionsAsync(cancellationToken);
     public Task<ControllerResult<int>> GetConnectionCountAsync(CancellationToken cancellationToken) => _healthy.GetConnectionCountAsync(cancellationToken);
     public Task<ProxyTrafficDto> GetTrafficAsync(CancellationToken cancellationToken) => _healthy.GetTrafficAsync(cancellationToken);
-    public Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken) => _healthy.CloseConnectionAsync(connectionId, cancellationToken);
+    public Task<string?> CloseConnectionAsync(string connectionId, Func<Task<bool>> canDispatch, CancellationToken cancellationToken) => _healthy.CloseConnectionAsync(connectionId, canDispatch, cancellationToken);
     public Task<ControllerResult<IReadOnlyList<ProxyLogEntryDto>>> GetLogsAsync(int limit, CancellationToken cancellationToken) => _healthy.GetLogsAsync(limit, cancellationToken);
     public Task<ControllerResult<bool>> GetTunEnabledAsync(CancellationToken cancellationToken) => _healthy.GetTunEnabledAsync(cancellationToken);
     public Task<ControllerResult<MihomoListenerState>> GetListenerStateAsync(CancellationToken cancellationToken) => _healthy.GetListenerStateAsync(cancellationToken);
@@ -217,7 +217,6 @@ sealed class TransactionTestEngine : IProxyEngine
     public int ReloadCalls { get; private set; }
     public string? LastValidatedConfiguration { get; private set; }
     public List<string> ValidatedConfigurations { get; } = [];
-    public Task<ProxyEngineCapabilities> GetCapabilitiesAsync(CancellationToken cancellationToken) => Task.FromResult(new ProxyEngineCapabilities(true, true, false, false, false, false));
     public Task<ProxyHealthDto> GetHealthAsync(CancellationToken cancellationToken) => Task.FromResult(new ProxyHealthDto(ProxyRuntimeState.Running, ProxyTunState.Disabled, ProxyHealthState.Healthy, true, true, true));
     public async Task<string?> ValidateConfigurationAsync(string configurationPath, CancellationToken cancellationToken)
     {
@@ -234,11 +233,6 @@ sealed class TransactionTestEngine : IProxyEngine
         var problem = NextReloadProblem; NextReloadProblem = null;
         return Task.FromResult(problem ?? (failed ? ProxyProblemCodes.ControllerUnavailable : null));
     }
-    public Task<IReadOnlyList<ProxyGroupDto>> GetGroupsAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ProxyGroupDto>>([]);
-    public Task<string?> SelectGroupAsync(string groupName, string proxyName, CancellationToken cancellationToken) => Task.FromResult<string?>(ProxyProblemCodes.NotSupported);
-    public Task<string?> SetRoutingModeAsync(ProxyRoutingMode mode, CancellationToken cancellationToken) => Task.FromResult<string?>(ProxyProblemCodes.NotSupported);
-    public Task<ProxyDelayDto> TestProxyDelayAsync(string proxyName, string url, int timeoutMilliseconds, CancellationToken cancellationToken) => Task.FromResult(new ProxyDelayDto(proxyName, null, false, ProxyProblemCodes.NotSupported));
-    public Task<string?> CloseConnectionAsync(string connectionId, CancellationToken cancellationToken) => Task.FromResult<string?>(ProxyProblemCodes.NotSupported);
 }
 
 sealed class TestProxyNetworkSafetyPlatform : IProxyNetworkSafetyPlatform

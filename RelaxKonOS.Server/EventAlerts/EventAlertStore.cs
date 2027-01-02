@@ -23,8 +23,9 @@ public sealed class EventAlertStore
         : this(environment, options, sanitizer, standby: false) { }
 
     internal EventAlertStore(IHostEnvironment environment, EventAlertsOptions options, IObservabilitySanitizer sanitizer,
-        bool standby)
+        bool standby, Startup.WatchLease? watch = null)
     {
+        _watch = watch;
         _options = options;
         _sanitizer = sanitizer;
         var path = Path.Combine(environment.ContentRootPath, options.DatabasePath);
@@ -35,6 +36,9 @@ public sealed class EventAlertStore
         if (standby) connection.DefaultTimeout = 1;
         _connectionString = connection.ToString();
     }
+
+    private readonly Startup.WatchLease? _watch;
+    internal void VerifyWatchLease() => _watch?.Verify();
 
     internal int MaximumEvidenceLength => _options.MaximumEvidenceLength;
     public event Func<AlertChangedDto, Task>? AlertChanged;
@@ -79,6 +83,13 @@ public sealed class EventAlertStore
         return false;
     }
 
+    private Task CommitObservationAsync(SqliteTransaction transaction, CancellationToken ct)
+    {
+        VerifyWatchLease();
+        ct.ThrowIfCancellationRequested();
+        return transaction.CommitAsync(ct);
+    }
+
     internal async Task AppendAsync(AppendRequest request, CancellationToken ct, GuardianEventCursor? guardian = null,
         Func<CancellationToken, Task<bool>>? confirmObservation = null)
     {
@@ -86,6 +97,7 @@ public sealed class EventAlertStore
         await _gate.WaitAsync(ct);
         try
         {
+            VerifyWatchLease();
             await using var connection = await OpenAsync(ct);
             var heartbeat = request.Definition == EventAlertCatalog.GuardianAgentUnavailable ? "guardian-heartbeat"
                 : request.Definition == EventAlertCatalog.TunnelDisconnected ? "tunnel"
@@ -126,7 +138,7 @@ public sealed class EventAlertStore
             {
                 // The first healthy sample can establish a baseline without creating an event.
                 if (confirmObservation != null && !await confirmObservation(ct)) return;
-                await transaction.CommitAsync(ct);
+                await CommitObservationAsync(transaction, ct);
                 return;
             }
             if (guardian != null)
@@ -154,13 +166,13 @@ public sealed class EventAlertStore
                 }
             }
             if (await ExistsAsync(connection, transaction, "SELECT 1 FROM operational_events WHERE source_event_key=$key", "$key", request.SourceEventKey, ct))
-            { await transaction.CommitAsync(ct); return; }
+            { await CommitObservationAsync(transaction, ct); return; }
 
             changed = await ProjectAsync(connection, transaction, request, ct);
             // Waiting for the writer and staging the projection may outlive the observation.
             // Returning here disposes the uncommitted transaction and skips notification.
             if (confirmObservation != null && !await confirmObservation(ct)) return;
-            await transaction.CommitAsync(ct);
+            await CommitObservationAsync(transaction, ct);
         }
         finally { _gate.Release(); }
         if (changed is not null && AlertChanged is { } notify) await notify(changed);
@@ -178,6 +190,7 @@ public sealed class EventAlertStore
         await _gate.WaitAsync(ct);
         try
         {
+            VerifyWatchLease();
             await using var connection = await OpenAsync(ct);
             await using var transaction = connection.BeginTransaction();
             AppendRequest? missed = null;
@@ -199,7 +212,7 @@ public sealed class EventAlertStore
                 throw new InvalidDataException("Inconsistent Docker observation time.");
             if (transitioned)
                 changed = await ProjectAsync(connection, transaction, current, ct);
-            await transaction.CommitAsync(ct);
+            await CommitObservationAsync(transaction, ct);
         }
         finally { _gate.Release(); }
         // Clients see only the committed final state, never a transient open notification.

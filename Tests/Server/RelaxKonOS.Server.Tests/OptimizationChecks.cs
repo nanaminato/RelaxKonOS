@@ -523,6 +523,12 @@ internal static class OptimizationChecks
         using var foreign = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
         TestAssert.True(foreign.StatusCode == HttpStatusCode.Conflict && repo.SnapshotBookmarks(other).Count == 0, "Cross-user restore blocked even with matching key");
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        var marked = new BrowserBackup(BusinessTransferChecks.WithCredentialWatermark(file.Data, recoveryFile));
+        using (var invalid = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, marked))
+            TestAssert.True(invalid.StatusCode == HttpStatusCode.Conflict &&
+                (await invalid.Content.ReadAsStringAsync()).Contains("RevocationConflict") && repo.SnapshotBookmarks(owner).Count == 0,
+                "A credential watermark crossed the bookmark removal boundary.");
+        Console.WriteLine("PASS authenticated nonzero watermark rejected after reviewed bookmark removal, no rows restored.");
         var platform = users.FindById(owner)!.Platform;
         var ownerKey = $"BusinessRecovery:Subjects:{platform}:{owner}:SubjectId";
         var otherKey = $"BusinessRecovery:Subjects:{platform}:{other}:SubjectId";

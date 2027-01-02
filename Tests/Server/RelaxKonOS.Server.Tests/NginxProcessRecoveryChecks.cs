@@ -434,12 +434,12 @@ internal static class NginxProcessRecoveryChecks
         var verification = new PublicationCrashVerification();
         var clients = new FixtureHttpClientFactory([]);
         var runtime = new ApplicationDeploymentRuntime(engine, options, clients, NullLogger<ApplicationDeploymentRuntime>.Instance);
-        var observation = new ApplicationContainerObservation(engine);
+        var observation = DefinitionReadEngine.Observation(engine);
         var applications = new ApplicationDeploymentManager(catalog, secrets, new ApplicationDeploymentOperationStore(environment, options),
             runtime, observation, options, new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance));
         var app = await applications.CreateAsync(new CreateApplicationRequest("live-publication", ApplicationSourceKind.Image,
             HostPort: UpstreamPort), Actor, default);
-        ((BackgroundWebsiteEngine)(object)engine).SetRunning(app.Id);
+        ((BackgroundWebsiteEngine)(object)engine).SetRunning(catalog, app.Id);
 
         var certificateId = Guid.NewGuid();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);

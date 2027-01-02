@@ -12,6 +12,16 @@ internal sealed class BusinessRecovery(string hostId, Guid subjectId, byte[] key
     public ReadOnlySpan<byte> Key => key;
     public void Dispose() => CryptographicOperations.ZeroMemory(key);
 
+    // Portable definitions do not have a credential revocation ledger. Never
+    // consume a credential generation here or discard one during re-export.
+    internal StateRestoreResult<T> RestoreDefinition<T>(ReadOnlySpan<byte> data, string domain) where T : class
+    {
+        var bundle = EncryptedBusinessStateVault.Decode(data);
+        if (bundle.Manifest is { RevocationWatermark: > 0 })
+            return new(StateRestoreOutcome.RevocationConflict, null);
+        return EncryptedBusinessStateVault.Restore<T>(bundle, domain, HostId, SubjectId, 0, Key);
+    }
+
     internal bool StillBound(IConfiguration config, User? user)
     {
         using var current = Open(config, user);

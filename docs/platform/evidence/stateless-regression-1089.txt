@@ -1,0 +1,422 @@
+stateless-regression-1089 | selected assertions, see report for scope and prior failed attempts.
+$failed=0;foreach ($case in 'observations-only','module-domain-boundaries-only','tailscale-observation-only','docker-observation-only','business-transfer-only','subscription-recovery-only','backup-recovery-only','p5-uninstall-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1089-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1089-linux-$case.log" -Tail 4;"$case $c"|Add-Content artifacts/1089-l89.log;if($c){$failed++}};exit $failed
+$failed=0;foreach($case in 'observations-only','module-domain-boundaries-only','tailscale-observation-only','docker-observation-only','business-transfer-only','subscription-recovery-only','backup-recovery-only','p5-uninstall-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1089-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1089-$case.log" -Tail 8;"$case $c"|Add-Content artifacts/1089-w89.log;if($c){$failed++}};exit $failed
+
+SHA256
+ae4be6f96c3fb90b4e5065b24aefa73243fb198ae8cd3a8f45530be2fd6ee842  Tests/Server/RelaxKonOS.Server.Tests/ObservationAuthorizationChecks.cs
+1dc1fba379953f05e17afa60edc4a12609cf288ddd9cb6a50677be857eea8daa  Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs
+261ae47f4db08546dd84d67dc3d3d867d54a88296a4c900fa183b27e9d03f416  Tests/Server/RelaxKonOS.Server.Tests/WindowsFirewallChecks.cs
+4bbcc910903b6fe54ee82fc40b563c90a6154f1439a23baac1fabacc917c40bd  Tests/Server/RelaxKonOS.Server.Tests/BusinessTransferChecks.cs
+7548787f47b579fb9a4286fd485c4c524dcd25bd9a482dd665c153975e5c5417  Tests/Server/RelaxKonOS.Server.Tests/P5UninstallDecouplingChecks.cs
+e4c7844083ac1fab6ac2608679ddf35edfb89f5bc2d5ff35bd62e52a48cb6bcb  Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs
+4239fb46e463a06a8915a904b3e20a094d521d833cb24345c6ba69e106b194a4  Tests/Server/RelaxKonOS.Server.Tests/P4StatelessChecks.cs
+a5faf7c56e07788e180dec7c6b5844d04731708585c2c2f23f11cf9fd54e2a12  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+6806b4403e5eaa19e4ab84c488c572120d9bfdc6c97460f6e2ebb6c6f24d419d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+cf5854591129f445da025724894c2ed0a509a4fb4d38af8a662460d7e05dbe17  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+6f569d96d5104b982b54ffe548431961d2477e7c2e49f86f6a67a719bbe41333  artifacts/1089-backup-recovery-only.log
+4bc7891183cf7dda15e8f71b120d7399f903fb7a96932500870eba0cc80b04af  artifacts/1089-business-transfer-only.log
+3e922154c86b4c695c2e171223c619418534f4e30af1c7e25ce0dcfc95fb408e  artifacts/1089-docker-observation-only.log
+3b2bdc9ff8beacaca5450ab8d036145d85c18ad4fdcd7bf64a86a764a2d4ac23  artifacts/1089-l89.log
+6f569d96d5104b982b54ffe548431961d2477e7c2e49f86f6a67a719bbe41333  artifacts/1089-linux-backup-recovery-only.log
+928e6e4c263b032afb0527befdd32db98e82d93ea2004bb0af47f1e7306c6a87  artifacts/1089-linux-business-transfer-only.log
+3e922154c86b4c695c2e171223c619418534f4e30af1c7e25ce0dcfc95fb408e  artifacts/1089-linux-docker-observation-only.log
+ac4efd651f53090a783761e12d9042a4ab56e6e395d44ff7109e0e53d395483b  artifacts/1089-linux-module-domain-boundaries-only.log
+f6c05e0a70eef283ddae35451701cf0026d5ba976e9262546903dcb159d6ae04  artifacts/1089-linux-observations-only.log
+22b3e2e99ee900af247606484a9857628e0bc6b52d5eacac88ea44c4d2876c03  artifacts/1089-linux-p5-uninstall-only.log
+0ac674a64fb002c19fa8bb0a918c643147abbc4dfc4c5f53c7ec6c1e12cbf930  artifacts/1089-linux-subscription-recovery-only.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1089-linux-tailscale-observation-only.log
+b6ad27b023fd3b675b2b524c020224f39850aa1f0a9fda6333b18804a52a75b0  artifacts/1089-module-domain-boundaries-only.log
+d2b7c134e3a0bb4a73b4ebe94d4cbc3cbce3807dbd3d8c4fc156a512bfd0fd72  artifacts/1089-observations-only.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/1089-p5-uninstall-only.log
+def9ffbe91c806b455506ae3dae42027615e2cfa3f41284e83b3a457f1f8cb65  artifacts/1089-subscription-recovery-only.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1089-tailscale-observation-only.log
+3b2bdc9ff8beacaca5450ab8d036145d85c18ad4fdcd7bf64a86a764a2d4ac23  artifacts/1089-w89.log
+
+1089-backup-recovery-only.log 2027-01-02T03:42:34.054574+08:00
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+1089-business-transfer-only.log 2027-01-02T03:42:32.126858+08:00
+PASS recovery key handle, hard link, directory replacement, permissions, length and duplicate subject.
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1089-docker-observation-only.log 2027-01-02T03:42:29.983569+08:00
+PASS Git busy before residency, overlapping Docker writers, failed admission, cancellation and cleanup
+PASS post-exit build admission after 0 retries, 0 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS Docker null ports accepted for network none and refused for bridge.
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker zero-line log probe, finite streams only, unexpected bytes refused, cancellation propagated.
+PASS Docker zero-line log probe timed out on unfinished body after successful headers.
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.
+PASS stalled Docker network list timed out while containers, images and volumes completed independently.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.
+PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.
+PASS Compose bounded YAML, explicit variables, missing profiles, external inputs and unsafe mounts.
+PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1089-l89.log 2027-01-02T03:40:57.764957+08:00
+observations-only 0
+module-domain-boundaries-only 0
+tailscale-observation-only 0
+docker-observation-only 0
+business-transfer-only 0
+subscription-recovery-only 0
+backup-recovery-only 0
+p5-uninstall-only 0
+
+1089-linux-backup-recovery-only.log 2027-01-02T03:40:54.164376+08:00
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+1089-linux-business-transfer-only.log 2027-01-02T03:40:51.935745+08:00
+PASS recovery key handle, hard link, directory replacement, permissions, length and duplicate subject.
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1089-linux-docker-observation-only.log 2027-01-02T03:40:49.772952+08:00
+PASS Git busy before residency, overlapping Docker writers, failed admission, cancellation and cleanup
+PASS post-exit build admission after 0 retries, 0 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS Docker null ports accepted for network none and refused for bridge.
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker zero-line log probe, finite streams only, unexpected bytes refused, cancellation propagated.
+PASS Docker zero-line log probe timed out on unfinished body after successful headers.
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.
+PASS stalled Docker network list timed out while containers, images and volumes completed independently.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.
+PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.
+PASS Compose bounded YAML, explicit variables, missing profiles, external inputs and unsafe mounts.
+PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1089-linux-module-domain-boundaries-only.log 2027-01-02T03:39:57.514356+08:00
+Firewall boundary checks passed: 31
+Tailscale boundary checks passed: 47
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+
+1089-linux-observations-only.log 2027-01-02T03:39:50.690749+08:00
+Observation contracts, aggregation and action checks passed.
+PASS: Permission identity, scope, explicit denial and temporary grant expiration.
+Read-only control root, exclusion, evidence and installer contract checks passed.
+PASS: Git reference scope, live login, entity change, revocation, idle/absolute expiry and eviction.
+PASS UFW default reject, enabled scope, single direction and before-state binding.
+PASS firewall guard platform, Windows identity, generation, scope and UFW isolation.
+PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.
+PASS Firewall policy review separation, stale grants, evidence, inactive UFW and mixed Windows profiles.
+PASS Windows application, package and service exclusions preserved without identity disclosure.
+PASS Windows missing or empty scope withheld revisions, unknown negation refused editing.
+PASS Firewall scoped references, reorder, duplicate families, policy takeover, filter gaps and revocation.
+PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.
+PASS Firewall policy HTTP redaction, roles, stale scope, exact grant and GET-only recovery.
+PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.
+PASS tunnel wrong-key HTTP detail 503, observer read 200 with configured flag only.
+PASS tunnel removal receipt 404 for missing id, 403 after equivalent principal replacement.
+PASS tunnel Kestrel observer write denied, revocation at audit 403 with rollback, retry 201, replaced reader 403.
+PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.
+PASS component HTTP state, plan and release error: late principal replacement, revocation and controller handoff.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+PASS six installation and credential writes after handoff, two expired receipt reads denied.
+PASS PostgreSQL partial Helper outage and inventory drift discard staged maintenance and schedules.
+PASS PostgreSQL contradictory instance, reserved port, version or revision discards the full maintenance batch.
+PASS MySQL invalid owner, revision or package version retains only native rows.
+PASS exact PostgreSQL and MySQL maintenance identity, schedule isolation and Helper loss.
+PASS MySQL profile trust file validation, revision and VerifyFull.
+PASS SQL profile scope, duplicates, literal address and native loopback checks.
+PASS database observation generation isolation.
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS subscription handoff rejects invalid history before executor readiness.
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS vault rejects zero, short and oversized export keys and refuses zero-key recovery.
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+PASS Squid authenticated listener submission, explicit confirmation, immutable receipt after generation change.
+PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.
+PASS Squid principal replacement denied before Helper dispatch and after native read.
+PASS Squid isolated HTTP observation without snapshots, authorization, partial coverage and late invalidation.
+PASS Tailscale HTTP principal replacement denied during review and before and after node read.
+PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.
+PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.
+PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.
+PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS Engine HTTP review while building, 409 before dispatch, one host call after drain, replay during build
+PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+PASS Compose file authorization, closed pinned input protocol, bounded reads, reply validation and revocation.
+Observation authorization and revocation checks passed.
+Component observation projection checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1089-linux-p5-uninstall-only.log 2027-01-02T03:40:57.602347+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS mode-bound FRPC preflight, old syntax, foreign host and Linux personal refusal.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS inbound external checkpoint accepts sealed retirement without reactivation.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS Linux pinned marker creation refuses overwrites, inode reuse and dangling links.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1089-linux-subscription-recovery-only.log 2027-01-02T03:40:53.502136+08:00
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1089-linux-tailscale-observation-only.log 2027-01-02T03:39:58.393656+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+1089-module-domain-boundaries-only.log 2027-01-02T03:41:38.362433+08:00
+Firewall boundary checks passed: 31
+Tailscale boundary checks passed: 47
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+PASS Windows local rule exact predicate, missing and contradictory evidence.
+PASS Windows native rule projection: Partial, rows=778.
+PASS Windows domain, private and public profiles identified.
+PASS Windows native read: rules=778, profiles=3, tables=Application, Service, application=778, service=778, ports=0, addresses=0, interfaces=0, type=0.
+Windows firewall validation, routing, failed-read and native read checks passed.
+
+1089-observations-only.log 2027-01-02T03:41:28.273057+08:00
+Observation contracts, aggregation and action checks passed.
+PASS: Permission identity, scope, explicit denial and temporary grant expiration.
+Read-only control root, exclusion, evidence and installer contract checks passed.
+PASS: Git reference scope, live login, entity change, revocation, idle/absolute expiry and eviction.
+PASS UFW default reject, enabled scope, single direction and before-state binding.
+PASS firewall guard platform, Windows identity, generation, scope and UFW isolation.
+PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.
+PASS Firewall policy review separation, stale grants, evidence, inactive UFW and mixed Windows profiles.
+PASS Windows application, package and service exclusions preserved without identity disclosure.
+PASS Windows missing or empty scope withheld revisions, unknown negation refused editing.
+PASS Firewall scoped references, reorder, duplicate families, policy takeover, filter gaps and revocation.
+PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.
+PASS Firewall policy HTTP redaction, roles, stale scope, exact grant and GET-only recovery.
+PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.
+PASS tunnel wrong-key HTTP detail 503, observer read 200 with configured flag only.
+PASS tunnel removal receipt 404 for missing id, 403 after equivalent principal replacement.
+PASS tunnel Kestrel observer write denied, revocation at audit 403 with rollback, retry 201, replaced reader 403.
+PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.
+PASS component HTTP state, plan and release error: late principal replacement, revocation and controller handoff.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+PASS six installation and credential writes after handoff, two expired receipt reads denied.
+PASS PostgreSQL partial Helper outage and inventory drift discard staged maintenance and schedules.
+PASS PostgreSQL contradictory instance, reserved port, version or revision discards the full maintenance batch.
+PASS MySQL invalid owner, revision or package version retains only native rows.
+PASS exact PostgreSQL and MySQL maintenance identity, schedule isolation and Helper loss.
+PASS MySQL profile trust file validation, revision and VerifyFull.
+PASS SQL profile scope, duplicates, literal address and native loopback checks.
+PASS database observation generation isolation.
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS subscription handoff rejects invalid history before executor readiness.
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS vault rejects zero, short and oversized export keys and refuses zero-key recovery.
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+PASS Squid authenticated listener submission, explicit confirmation, immutable receipt after generation change.
+PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.
+PASS Squid principal replacement denied before Helper dispatch and after native read.
+PASS Squid isolated HTTP observation without snapshots, authorization, partial coverage and late invalidation.
+PASS Tailscale HTTP principal replacement denied during review and before and after node read.
+PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.
+PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.
+PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.
+PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS Engine HTTP review while building, 409 before dispatch, one host call after drain, replay during build
+PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+PASS Compose file authorization, closed pinned input protocol, bounded reads, reply validation and revocation.
+Observation authorization and revocation checks passed.
+Component observation projection checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1089-p5-uninstall-only.log 2027-01-02T03:42:42.855058+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS mode-bound FRPC preflight, old syntax, foreign host and Linux personal refusal.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS inbound external checkpoint accepts sealed retirement without reactivation.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS personal Nginx elevation pipe checks expiry, grant loss, unconfirmed journal and single receipt commit.
+PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last Windows slot.
+PASS Windows Nginx recovery binds the first plan, requires new consent and cannot substitute a committed receipt.
+PASS Windows Nginx receipt requires the original account, workspace and schema, and rolls back with the transaction.
+PASS Windows Nginx missing parent returns empty inventory, a conflicting file or active root remains blocked.
+PASS Windows Nginx recovery accepts only original remaining members and stores no entry names.
+PASS Windows retained Nginx bound root, empty folders, bytes and same-content replacement.
+PASS Windows Nginx preflight refused delete-denying readers of content and witness without changing the tree or journal.
+PASS Windows retained Nginx refused hard links, open writers, file and directory streams and binary reappearance.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1089-subscription-recovery-only.log 2027-01-02T03:42:33.651112+08:00
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS profile read revocation, workspace and device rollback, stale edit 409 and single revision advance.
+PASS subscription import revoked at profile, draft and URL commits. Published YAML retained independently. Late content denied.
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription backup withheld after audit for changed session, device, workspace, app, subject, role and key.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription restore refused changed subject, session, device, workspace and app at commit.
+PASS subscription removal review withheld after session replacement.
+PASS subscription removal rolled back on device replacement at commit.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal rolled back on workspace replacement at commit.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1089-tailscale-observation-only.log 2027-01-02T03:41:38.811174+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+1089-w89.log 2027-01-02T03:42:42.875693+08:00
+observations-only 0
+module-domain-boundaries-only 0
+tailscale-observation-only 0
+docker-observation-only 0
+business-transfer-only 0
+subscription-recovery-only 0
+backup-recovery-only 0
+p5-uninstall-only 0

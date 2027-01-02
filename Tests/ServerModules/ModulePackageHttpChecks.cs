@@ -1026,14 +1026,14 @@ internal static class ModulePackageHttpChecks
         await coordinator.StartAsync(budget.Token);
         try
         {
-            var started = await coordinator.DeployAsync(request, actor, key, budget.Token);
+            var started = await coordinator.DeployAsync(static () => Task.FromResult(true), request, actor, key, budget.Token);
             var applied = await WaitForReceiptAsync(started.OperationId, budget.Token);
             check(applied is { State: DockerStackOperationState.Succeeded, Services: [{ Service: "probe", State: "running" }] },
                 "the coordinator records successful deployment and the real running container in the signed package receipt");
-            var replay = await coordinator.DeployAsync(request, actor, key, budget.Token);
+            var replay = await coordinator.DeployAsync(static () => Task.FromResult(true), request, actor, key, budget.Token);
             check(replay.OperationId == applied.OperationId && replay.State == applied.State,
                 "the same deployment key replays the durable receipt");
-            var pendingRemoval = await coordinator.ApplyActionAsync(project, DockerStackOperationKind.Delete, (await compose.InspectActionAsync(project)).Revision, true, actor,
+            var pendingRemoval = await coordinator.ApplyActionAsync(static () => Task.FromResult(true), project, DockerStackOperationKind.Delete, (await compose.InspectActionAsync(project)).Revision, true, actor,
                 Guid.NewGuid().ToString("N"), budget.Token);
             var removed = await WaitForReceiptAsync(pendingRemoval.OperationId, budget.Token);
             check(removed is { State: DockerStackOperationState.Succeeded, Services.Count: 0 },

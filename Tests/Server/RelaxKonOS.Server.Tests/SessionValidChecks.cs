@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using RelaxKonOS.Protocol.ProcessGuardian;
+using RelaxKonOS.Server.Hubs;
 using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Observations;
@@ -11,7 +13,7 @@ using RelaxKonOS.Server.Settings;
 
 internal static class SessionValidChecks
 {
-    internal static void Run(string root)
+    internal static async Task RunAsync(string root)
     {
         Directory.CreateDirectory(root);
         var settings = new ServerRuntimeSettingsStore(Path.Combine(root, "runtime.json"));
@@ -96,6 +98,11 @@ internal static class SessionValidChecks
         var policies = new ServiceCollection();
         policies.AddLogging();
         policies.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, validity.HasWorkspaceAccess));
+        policies.AddSingleton(validity);
+        policies.AddSingleton<RelaxKonOS.Server.HostMode.IServerModeResolver>(new ProgressTestMode());
+        policies.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver>(
+            new ArchiveContexts(new(user.Id, new(HostPlatformKind.Windows, "fixture", "fixture", root))));
+        policies.AddScoped<ObservationScopeFactory>();
         using var auth = policies.BuildServiceProvider();
         var authorize = auth.GetRequiredService<IAuthorizationService>();
         string[] reads = [ObservationPolicy.Docker.ReadPolicy, ObservationPolicy.Firewall.ReadPolicy,
@@ -144,8 +151,30 @@ internal static class SessionValidChecks
             "Only active event readers may subscribe.");
         ExpectAlerts("first", "closed");
         cancelled.Cancel();
-        var viewers = new RelaxKonOS.Server.Hubs.GuardianLogSubscriptionRegistry(validity);
-        Verify(viewers.Subscribe("first", "test", controller) && viewers.Subscribe("second", "test", controller),
+        var viewers = new GuardianLogSubscriptionRegistry(auth.GetRequiredService<IServiceScopeFactory>());
+        ClaimsPrincipal Viewer(ClaimsIdentity identity, string role)
+        {
+            var copy = new ClaimsIdentity(identity);
+            copy.AddClaims([new("role", role), new("auth_time", "1")]);
+            return new(copy);
+        }
+        var logController = Viewer(subject, "controller");
+        var timestamp = DateTimeOffset.UtcNow;
+        Task<IReadOnlyList<GuardianLogEntryDto>> Logs(string message) =>
+            Task.FromResult<IReadOnlyList<GuardianLogEntryDto>>([new(timestamp, "out", message)]);
+        async Task<bool> Subscribe(string id, string workload, ClaimsPrincipal viewer,
+            string message = "initial", CancellationToken closed = default) =>
+            await viewers.SubscribeAsync(id, workload, () => viewer, closed, () => Logs(message)) != null;
+        var ended = new List<string>();
+        Task End(string id) { lock (ended) ended.Add(id); return Task.CompletedTask; }
+        async Task<List<string>> Poll(string workload, string message, bool allowRead = true)
+        {
+            var result = new List<string>();
+            await viewers.PollAsync(workload, () => allowRead ? Logs(message) : throw new Exception("Unauthorized Guardian read"),
+                (id, _) => { lock (result) result.Add(id); return Task.CompletedTask; }, End, default);
+            return result;
+        }
+        Verify(await Subscribe("first", "test", logController) && await Subscribe("second", "test", logController),
             "live workspace can subscribe to guardian logs");
         var time = DateTimeOffset.UtcNow;
         var single = RelaxKonOS.Server.Hubs.GuardianLogBroadcastService.CreateFingerprint(
@@ -161,7 +190,7 @@ internal static class SessionValidChecks
         Verify(!validity.HasWorkspaceAccess(controller, true) && validity.HasWorkspaceAccess(controller, false),
             "handed-over device can still observe but cannot control");
         ExpectAlerts("first");
-        Verify(viewers.Recipients("test").SequenceEqual(["first"]), "takeover preserves existing log observation");
+        Verify((await Poll("test", "handoff")).SequenceEqual(["first"]), "takeover preserves existing log observation");
         workspace.ControllerDeviceId = login.DeviceId;
         workspace.ControllerGrantedAt = login.AuthenticatedAt.AddSeconds(-1);
         workspaces.Update(workspace);
@@ -185,9 +214,42 @@ internal static class SessionValidChecks
         var observer = new ClaimsIdentity(Principal(session: peer.Id.ToString()).Identity!);
         observer.AddClaim(new("device_id", peer.DeviceId.ToString()));
         observer.AddClaim(new("workspace_id", workspace.Id.ToString()));
-        Verify(viewers.Subscribe("primary", "shared", controller) &&
-            viewers.Subscribe("peer", "shared", new ClaimsPrincipal(observer)) && viewers.CanPoll("shared"),
+        var logPeer = Viewer(observer, "observer");
+        Verify(await Subscribe("primary", "shared", logController) &&
+            await Subscribe("peer", "shared", logPeer) && (await Poll("shared", "initial")).Count == 0,
             "two distinct logins can observe the same Guardian workload");
+        Verify(!await Subscribe("invalid", "test", Viewer(subject, "unknown")), "Guardian logs require the read role");
+        var changed = Viewer(subject, "observer");
+        Verify(await Subscribe("switched", "identity", changed), "Guardian viewer initially authorized");
+        ((ClaimsIdentity)changed.Identity!).AddClaim(new("app_id", "replacement"));
+        Verify((await Poll("identity", "private", false)).Count == 0, "Guardian app identity change removes subscription");
+        using var disconnected = new CancellationTokenSource();
+        Verify(await Subscribe("gone", "closed", logPeer, closed: disconnected.Token), "live connection registered");
+        disconnected.Cancel();
+        await Poll("closed", "private", false);
+        Verify(await viewers.SubscribeAsync("replaced", "closed", () => changed, default, () =>
+        {
+            changed = new ClaimsPrincipal(changed);
+            return Logs("private");
+        }) == null, "Guardian initial snapshot rejected after principal replacement");
+
+        Verify(await Subscribe("a", "race", logController) && await Subscribe("b", "race", logPeer),
+            "two Guardian clients registered before in-flight refresh");
+        var pushes = new List<string>();
+        await viewers.PollAsync("race", async () =>
+        {
+            viewers.Unsubscribe("b", "race");
+            if (!await Subscribe("b", "race", logPeer, "fresh")) throw new Exception("Reconnect failed");
+            return await Logs("stale");
+        }, (id, _) => { lock (pushes) pushes.Add(id); return Task.CompletedTask; }, End, default);
+        Verify(pushes.SequenceEqual(["a"]) && (await Poll("race", "fresh")).SequenceEqual(["a"]),
+            "Guardian reconnect cannot receive a stale in-flight snapshot or suppress another viewer");
+        await viewers.PollAsync("race", () => Logs("next"), (id, _) =>
+            id == "a" ? Task.FromException(new IOException()) : Task.CompletedTask, End, default);
+        Verify((await Poll("race", "next")).SequenceEqual(["a"]) && (await Poll("race", "next")).Count == 0,
+            "Guardian delivery failure retries only the affected viewer and unchanged logs are silent");
+        viewers.RemoveConnection("a");
+        viewers.RemoveConnection("b");
         Verify(SubscribeAlert("peer", observer, "observer"), "independent observer can subscribe");
         Verify(SubscribeAlert("failed", observer, "observer"), "another device can subscribe");
         alerts.DispatchAsync(id => id == "failed" ? Task.FromException(new IOException()) : Task.CompletedTask).GetAwaiter().GetResult();
@@ -199,12 +261,14 @@ internal static class SessionValidChecks
         Verify(!validity.HasWorkspaceAccess(controller, false), "expired sessions lose observation access");
         ExpectAlerts("peer");
         Verify(!SubscribeAlert("stale", subject, "controller"), "expired alert subscription rejected");
-        Verify(viewers.Recipients("shared").SequenceEqual(["peer"]) && viewers.CanPoll("shared"),
+        Verify((await Poll("shared", "changed")).SequenceEqual(["peer"]),
             "revocation during a Guardian read only removes the expired login");
+        Verify(ended.SequenceEqual(["switched", "primary"]), "Guardian notifies only revoked, still-connected subscriptions");
         viewers.RemoveConnection("peer");
-        Verify(!viewers.CanObserve(controller) && !viewers.CanPoll("test") && viewers.WorkloadIds.Count == 0,
+        Verify((await Poll("test", "expired", false)).Count == 0 && viewers.WorkloadIds.Count == 0,
             "expired login cannot trigger an initial or idle Guardian read");
-        Verify(!viewers.Subscribe("third", "test", controller) && viewers.Recipients("test").Count == 0 &&
+        Verify(await viewers.SubscribeAsync("third", "test", () => logController, default,
+            () => throw new Exception("Expired viewer reached Guardian")) == null &&
             viewers.WorkloadIds.Count == 0, "revoked log viewers cannot receive changed snapshots or resubscribe");
         Verify(!checkedStore.IsGranted(principal, other, target) && !checkedStore.IsGranted(principal, original, "host/processes"),
             "persisted session revocation blocks remembered and scoped authorization");

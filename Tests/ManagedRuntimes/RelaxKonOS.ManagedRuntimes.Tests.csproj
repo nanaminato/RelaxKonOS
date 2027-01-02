@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../InstallationUploadProbe.cs" />
     <ProjectReference Include="../../Shared/RelaxKonOS.Protocol/RelaxKonOS.Protocol.csproj" />
     <ProjectReference Include="../../Shared/RelaxKonOS.ManagedRuntimes/RelaxKonOS.ManagedRuntimes.csproj" />
     <ProjectReference Include="../../RelaxKonOS.PrivilegedHelper/RelaxKonOS.PrivilegedHelper.csproj" Aliases="global,helper" />

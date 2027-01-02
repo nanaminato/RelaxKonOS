@@ -14,22 +14,31 @@ internal static class P3IntegrationChecks
         // Database connection capability is evaluated independently; Maintenance stays denied (no host/volume authority).
         var dbSource = new DatabaseObservationChecks();
         dbSource.candidates.Add(new(
-            DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.Container,
-            "docker/engine-1/pg-data-vol", "Container PostgreSQL (pg-data-vol)", "16.4",
+            DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.ExplicitRemote,
+            "profile/pg-data", "Container PostgreSQL (pg-data-vol)", "16.4",
             DatabaseServiceState.Running, DatabaseCredentialState.Available,
             DatabaseMaintenanceEvidence.None, DatabaseBackupState.None, "fp-i01-container"));
         var dbObserver = new DatabaseObserver(dbSource);
         var dbScope = await scopes.CreateAsync(principal, ObservationPolicy.Databases, default)
             ?? throw new Exception("Missing I01 database scope");
         Task<bool> Allow(CancellationToken _) => Task.FromResult(true);
-        var i01Instances = await dbObserver.ObserveInstancesAsync(dbScope, DatabaseEngineKind.PostgreSql, true, Allow, default);
-        var containerDb = i01Instances.Items.Single();
-        if (containerDb.Source != DatabaseInstanceSource.Container ||
+        var i01Instances = await dbObserver.ObserveInstancesAsync(dbScope, DatabaseEngineKind.PostgreSql, true, Allow, default,
+            containers: _ => Task.FromResult<IReadOnlyList<DatabaseNativeCandidate>?>([
+                new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.Container, "docker/engine-1/pg-data-vol",
+                    "Container PostgreSQL (pg-data-vol)", null, DatabaseServiceState.Running, DatabaseCredentialState.Missing,
+                    DatabaseMaintenanceEvidence.None, DatabaseBackupState.None, "fp-hint") ]));
+        var hint = i01Instances.Items.Single(i => i.Source == DatabaseInstanceSource.Container);
+        var containerDb = i01Instances.Items.Single(i => i.Source == DatabaseInstanceSource.ExplicitRemote);
+        if (hint.CredentialRef != null || hint.TestConnection.Availability != ActionAvailability.Denied ||
+            hint.ObserveObjects.Availability != ActionAvailability.Denied ||
+            hint.Maintenance.Availability != ActionAvailability.Denied || hint.InstanceRef == containerDb.InstanceRef ||
             containerDb.TestConnection.Availability != ActionAvailability.Allowed ||
             containerDb.Maintenance.Availability != ActionAvailability.Denied ||
             containerDb.Maintenance.ReasonCode != "database.externalInstance")
             throw new Exception("I01 failed: container database boundary violated");
         var i01Cred = containerDb.CredentialRef!.Value;
+        if (await dbObserver.TestConnectionAsync(dbScope, DatabaseEngineKind.PostgreSql, hint.InstanceRef, i01Cred, Allow, default) != null)
+            throw new Exception("A same-name container inherited explicit SQL access.");
         var i01Conn = await dbObserver.TestConnectionAsync(dbScope, DatabaseEngineKind.PostgreSql, containerDb.InstanceRef, i01Cred, Allow, default);
         if (i01Conn?.State != DatabaseConnectionState.Verified)
             throw new Exception("I01 failed: container database connection should be independently verifiable");

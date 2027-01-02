@@ -26,6 +26,12 @@ using RoyalTerminal.Terminal;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 
+if (args is ["--webserver-deactivation-checks"])
+{
+    await CheckWebServerDeactivationAsync();
+    return;
+}
+
 if (args is ["--docker-deactivation-checks"])
 {
     await CheckDockerDeactivationAsync();
@@ -900,7 +906,10 @@ static async Task CheckDockerDeactivationAsync()
     }
 }
 
+await CheckWebServerDeactivationAsync();
+
 // The web server guard reads its own ledger, and asking must not reconcile anything by itself.
+static async Task CheckWebServerDeactivationAsync()
 {
     var root = Path.Combine(Path.GetTempPath(), "rk-gate-webserver-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(Path.Combine(root, "data"));
@@ -908,18 +917,26 @@ static async Task CheckDockerDeactivationAsync()
     {
         var hostBuilder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         var context = ServerModuleContext.Create(hostBuilder.Configuration, hostBuilder.Environment, "sqlite");
-        var store = new RelaxKonOS.Server.WebsitePublishing.WebsitePublicationStore(hostBuilder.Environment);
-        store.Start(new RelaxKonOS.Protocol.WebsitePublishing.PublishWebsiteRequest(Guid.NewGuid(),
+        var keys = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "keys")));
+        var store = new RelaxKonOS.Server.WebsitePublishing.WebsitePublicationStore(hostBuilder.Environment, keys);
+        var publication = store.Start(new RelaxKonOS.Protocol.WebsitePublishing.PublishWebsiteRequest(Guid.NewGuid(),
                 "nginx-1", "example.test", null, null, true, true, true),
             "actor", "gate-key", static () => { }, out _);
 
         var guard = new RelaxKonOS.Server.Startup.Modules.WebServerModule();
-        using var services = new ServiceCollection().BuildServiceProvider();
+        using var services = new ServiceCollection().AddSingleton<IDataProtectionProvider>(keys).BuildServiceProvider();
         var orphaned = await guard.InspectOrphanedWorkAsync(services, context, CancellationToken.None);
         Check(orphaned.Count == 1 && orphaned[0].ModuleId == RelaxKonOS.Server.Startup.ServerModules.WebServerId
-                && orphaned[0].Description.Contains("example.test"),
-            "the web server guard reports the queued site publication");
-        Check(new RelaxKonOS.Server.WebsitePublishing.WebsitePublicationStore(hostBuilder.Environment).Pending().Count == 1,
+                && orphaned[0].Description.Contains(publication.OperationId.ToString())
+                && !orphaned[0].Description.Contains("example.test"),
+            "the web server guard reports the queued operation without disclosing the domain");
+        using var unavailable = new ServiceCollection().AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider()).BuildServiceProvider();
+        var unreadable = await guard.InspectOrphanedWorkAsync(unavailable, context, CancellationToken.None);
+        Check(unreadable.Count == 1 && unreadable[0].Description.Contains("cannot be read") &&
+              !unreadable[0].Description.Contains("example.test"), "missing publication key blocks module deactivation without disclosing the domain");
+        var reopened = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "keys")));
+        Check(new RelaxKonOS.Server.WebsitePublishing.WebsitePublicationStore(hostBuilder.Environment, reopened)
+            .Pending().Single().OperationId == publication.OperationId,
             "inspecting the publication ledger never interrupts the operation");
     }
     finally
@@ -1532,12 +1549,12 @@ sealed class NoWebServerManager : RelaxKonOS.Server.WebServer.IWebServerManager
     public Task<IReadOnlyList<RelaxKonOS.Protocol.WebServers.WebServerDto>> ListAsync(CancellationToken ct) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Protocol.WebServers.WebServerIntegrationCandidateDto>> ListIntegrationCandidatesAsync(CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Protocol.WebServers.WebServerStatusDto?> GetStatusAsync(string instanceId, CancellationToken ct) => throw Missing();
-    public Task<RelaxKonOS.Protocol.WebServers.WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, CancellationToken ct) => throw Missing();
+    public Task<RelaxKonOS.Protocol.WebServers.WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, Func<Task<bool>> current, CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Protocol.WebServers.WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, string idempotencyKey,
-        RelaxKonOS.Protocol.WebServers.IntegrateWebServerRequest request, string? actor, CancellationToken ct) => throw Missing();
+        RelaxKonOS.Protocol.WebServers.IntegrateWebServerRequest request, RelaxKonOS.Server.WebServer.WebServerAdmission admission, CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Protocol.WebServers.WebServerOperationDto?> ApplyLifecycleAsync(string instanceId,
-        RelaxKonOS.Protocol.WebServers.WebServerLifecycleAction action, string idempotencyKey, string? actor, CancellationToken ct) => throw Missing();
-    public Task<RelaxKonOS.Protocol.WebServers.WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, string? actor, CancellationToken ct) => throw Missing();
+        RelaxKonOS.Protocol.WebServers.WebServerLifecycleAction action, string idempotencyKey, RelaxKonOS.Server.WebServer.WebServerAdmission admission, CancellationToken ct) => throw Missing();
+    public Task<RelaxKonOS.Protocol.WebServers.WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, RelaxKonOS.Server.WebServer.WebServerAdmission admission, CancellationToken ct) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Protocol.WebServers.WebServerSiteDto>?> ListSitesAsync(string instanceId, CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Protocol.WebServers.WebServerSiteDto?> UpsertSiteAsync(string instanceId,
         RelaxKonOS.Protocol.WebServers.UpsertWebServerSiteRequest request, CancellationToken ct) => throw Missing();
@@ -1568,7 +1585,7 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> UpdateContainerAsync(string id,
         RelaxKonOS.Server.Docker.DockerContainerUpdateRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken ct = default) => throw Missing();
-    public Task<IReadOnlyList<RelaxKonOS.Server.Docker.DockerDeploymentMount>> InspectDeploymentMountsAsync(string containerId, RelaxKonOS.Server.Docker.DockerDeploymentSecretMount? secrets, RelaxKonOS.Server.Docker.DockerDeploymentPort? port, CancellationToken ct = default) => throw Missing();
+    public Task<IReadOnlyList<RelaxKonOS.Server.Docker.DockerDeploymentMount>> InspectDeploymentMountsAsync(string containerId, RelaxKonOS.Server.Docker.DockerDeploymentSecretMount? secrets, RelaxKonOS.Server.Docker.DockerDeploymentPort port, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> CreateVolumeAsync(
         RelaxKonOS.Server.Docker.ManagedVolumeCreateRequest request, CancellationToken ct = default) => throw Missing();

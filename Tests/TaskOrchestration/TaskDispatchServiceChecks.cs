@@ -57,7 +57,7 @@ internal static class TaskDispatchServiceChecks
             Check(retry.OperationId == operation.OperationId && domain.Starts == 1 && ledger.Read().Length == 1,
                 "retries return the accepted operation without creating or restarting a worker");
             var request = TaskPlanJson.ReadInputs<ManagedRuntimeInstallationRequest>(dispatch.Request);
-            try { coordinator.Start(dispatch.Service, dispatch.Kind, dispatch.Request, "subject", request.Plan.Request.IdempotencyKey); throw new Exception("Retargeted task operation to generic execution"); }
+            try { coordinator.StartInteractive(static () => { }, dispatch.Service, dispatch.Kind, dispatch.Request, "subject", request.Plan.Request.IdempotencyKey); throw new Exception("Retargeted task operation to generic execution"); }
             catch (InstallationException ex) { Check(ex.ProblemCode == InstallationProblemCodes.IdempotencyConflict, "ordinary installation start cannot adopt a task-owned idempotency key"); }
             policies.Denied = true;
             try { await domain.Authority!.ValidateAsync(default); throw new Exception("Worker retained revoked policy"); }
@@ -68,6 +68,17 @@ internal static class TaskDispatchServiceChecks
             Check(coordinator.Get(operation.OperationId)!.Operation.State == InstallationOperationState.Succeeded,
                 "domain worker outcome uses the existing durable installation ledger");
             ledger.Update(operation.OperationId, value => value with { State = InstallationOperationState.Running, CompletedAt = null }, "fixture-interrupted");
+            var runningPath = Path.Combine(root, "data", "installation-operations.json");
+            var runningBytes = File.ReadAllBytes(runningPath);
+            var stripped = JsonNode.Parse(runningBytes)!;
+            stripped["entries"]![0]!["taskOwner"] = null;
+            File.WriteAllText(runningPath, stripped.ToJsonString());
+            var unavailable = new InstallationCoordinator(new InstallationOperationStore(host.Services.GetRequiredService<IHostEnvironment>()),
+                [domain], host.Services.GetRequiredService<IHostApplicationLifetime>());
+            await unavailable.StartAsync(default);
+            Check(domain.Recoveries == 0 && File.ReadAllText(runningPath) == stripped.ToJsonString(),
+                "A stripped task owner reached ordinary domain recovery.");
+            File.WriteAllBytes(runningPath, runningBytes);
             var reopened = new InstallationOperationStore(host.Services.GetRequiredService<IHostEnvironment>());
             var restarted = new InstallationCoordinator(reopened, [domain], host.Services.GetRequiredService<IHostApplicationLifetime>());
             await restarted.StartAsync(default);
@@ -112,7 +123,46 @@ internal static class TaskDispatchServiceChecks
                 runtime.Installation with { Receipt = new(nextOperation.OperationId, RuntimeSwitchOutcome.Cancelled, null) }), cancelling.Revision);
             Check(cancelledRun.State == TaskRunState.Cancelled, "matching cancellation receipt and restored state are required before the task becomes cancelled");
             var file = Path.Combine(root, "data", "installation-operations.json");
-            var json = JsonNode.Parse(File.ReadAllText(file))!;
+            var original = File.ReadAllBytes(file);
+            var recoveryLedger = new InstallationOperationStore(host.Services.GetRequiredService<IHostEnvironment>());
+            foreach (var resource in new[] { "one", "two" })
+            {
+                var pending = recoveryLedger.Create(domain.Id, InstallationOperationKind.Install, "fixture", resource,
+                    InstallationOperationStore.Reference(resource), [resource], out _);
+                recoveryLedger.Update(pending.Operation.OperationId,
+                    op => op with { State = InstallationOperationState.Running, Stage = InstallationStage.Preflight }, "started");
+            }
+            var interruptedDomain = new Domain { DuringRecovery = () => File.AppendAllText(file, " ") };
+            var recoveryHost = new InstallationCoordinator(recoveryLedger, [interruptedDomain],
+                host.Services.GetRequiredService<IHostApplicationLifetime>());
+            await recoveryHost.StartAsync(default);
+            Check(interruptedDomain.Recoveries == 1 && File.ReadAllText(file).EndsWith("} ", StringComparison.Ordinal),
+                "A failed recovery commit must fence the next native recovery.");
+            Console.WriteLine("PASS stripped task ownership blocked ordinary recovery and a late journal edit stopped the next recovery.");
+            File.WriteAllBytes(file, original);
+            foreach (Action<JsonNode> edit in new Action<JsonNode>[]
+            {
+                data => data["entries"]![0]!["taskOwner"] = null,
+                data => data["entries"]![0]!["taskOwner"]!["runId"] = Guid.NewGuid(),
+                data => data["entries"]![0]!["requestReference"] = InstallationOperationStore.Reference("different"),
+                data => data["audit"]![0]!["actorReference"] = InstallationOperationStore.Reference("different"),
+                data => data["audit"]![0]!.AsObject().Remove("admissionReference"),
+                data => data["audit"]!.AsArray().RemoveAt(0)
+            })
+            {
+                var damaged = JsonNode.Parse(original)!;
+                edit(damaged);
+                File.WriteAllText(file, damaged.ToJsonString());
+                var invalid = new InstallationOperationStore(host.Services.GetRequiredService<IHostEnvironment>());
+                try { invalid.Read(); throw new Exception("Accepted changed task binding."); }
+                catch (InstallationException ex)
+                {
+                    Check(ex.ProblemCode == InstallationProblemCodes.StoreUnavailable && File.ReadAllText(file) == damaged.ToJsonString(),
+                        "Changed task admission must block recovery without rewriting the ledger.");
+                }
+            }
+            Console.WriteLine("PASS task owner removal, run substitution, request drift, audit actor and missing admission proof rejected.");
+            var json = JsonNode.Parse(original)!;
             json["entries"]![0]!.AsObject().Remove("taskOwner"); File.WriteAllText(file, json.ToJsonString());
             try { new InstallationOperationStore(host.Services.GetRequiredService<IHostEnvironment>()).Read(); throw new Exception("Read legacy task ownership format"); }
             catch (InstallationException ex) { Check(ex.ProblemCode == InstallationProblemCodes.StoreUnavailable && File.ReadAllText(file) == json.ToJsonString(),
@@ -145,7 +195,7 @@ internal static class TaskDispatchServiceChecks
         public TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool CancellationReceived; public Action? DuringCancel;
-        public Action? DuringValidate;
+        public Action? DuringValidate, DuringRecovery;
         public InstallationServiceId Id => InstallationServiceId.SingBox;
         public IReadOnlyList<string> Resources => SingBoxInstallationService.ResourceKeys;
         public object Validate(InstallationOperationKind kind, JsonElement options, string idempotencyKey)
@@ -160,7 +210,7 @@ internal static class TaskDispatchServiceChecks
             if (CancellationReceived) throw new InstallationCancelledException("runtime.operation_cancelled");
         }
         public Task<InstallationRecovery> RecoverAsync(InstallationOperationDto operation, CancellationToken ct)
-        { Recoveries++; return Task.FromResult(new InstallationRecovery(InstallationOperationState.Interrupted)); }
+        { Recoveries++; DuringRecovery?.Invoke(); return Task.FromResult(new InstallationRecovery(InstallationOperationState.Interrupted)); }
         public bool Cancel(InstallationOperationDto operation) => InstallationOperationStore.Active(operation);
         public bool CooperativeCancel => true;
         public Task RequestCancelAsync(InstallationOperationDto operation, CancellationToken ct)

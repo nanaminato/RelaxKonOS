@@ -64,7 +64,7 @@ flowchart LR
 | **SignalR Hub**（`/hubs/workspace`）     | 实时双向：桌面状态增量广播、设备上下线通知、控制权变更通知、Session/Workspace 状态变更通知                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **SignalR Hub**（`/hubs/terminals`）     | 实时双向：远端 PTY 字节流中继（输入/输出/尺寸/退出/会话附加/列表/手动终止）。PTY 由 `TerminalSessionManager` 持有，与 Hub 连接解耦                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **SignalR Hub**（`/hubs/performance`）   | 实时单向：至少一个客户端显式订阅期间，服务端统一采样器每秒广播 `PerformanceRealtimeSnapshotDto`（CPU/内存/文件系统/磁盘/网络/GPU/网络地址）；客户端以 REST history 回补重连空洞                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| **SignalR Hub**（`/hubs/guardian-logs`） | 实时单向：Process Guardian 守护日志广播；客户端 `Subscribe/Unsubscribe` 按工作负载订阅，服务端推送结构化日志事件（包含 workload id、级别、消息、时间戳）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **SignalR Hub**（`/hubs/guardian-logs`） | 实时单向：Process Guardian 守护日志广播；客户端 `Subscribe/Unsubscribe` 按工作负载订阅，服务端按工作负载 ID 推送日志快照和访问终止通知                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 SignalR 内部走 WebSocket（不可用降级 SSE/长轮询），**不裸用 WebSocket**。Workspace 多设备通过 SignalR Group（一个 Workspace 一个 Group）广播。Terminal Hub 不启用 `WithAutomaticReconnect`（自动重连后服务端不会自动重新附加会话），恢复路径是"再次登录打开终端 → 重新 `Start(Attach)` → 回放 1MB 缓冲快照"。
 
@@ -820,22 +820,16 @@ Hub 路径 `/hubs/workspace`。Server 端实现 `WorkspaceHub : Hub<IWorkspaceHu
 
 ### GuardianLogs Hub（`/hubs/guardian-logs`）
 
-Process Guardian 守护日志的实时广播。客户端通过 `Subscribe/Unsubscribe` 按工作负载 ID 或全部订阅；服务端 `GuardianLogBroadcastService` + `GuardianLogSubscriptionRegistry`（Singleton）维护订阅列表。详见 [`RelaxKonOS.ProcessGuardian.md`](../applications/RelaxKonOS.ProcessGuardian.md)。
+客户端必须指定非空的工作负载 ID。连接可分别订阅多个工作负载。取消订阅、断开连接和撤权均不改变工作负载的运行状态。
 
-#### Client → Server（invoke，方法名见 `GuardianLogsHubMethods`）
+| 方向 | 方法 | 行为 |
+| --- | --- | --- |
+| 客户端调用 | `Subscribe(string workloadId)` | 返回该工作负载当前的 `GuardianLogEntryDto[]` 快照。重连需重新调用。 |
+| 客户端调用 | `Unsubscribe(string workloadId)` | 只取消指定工作负载的订阅，无返回值。 |
+| 服务端推送 | `OnLogSnapshot(string workloadId, GuardianLogEntryDto[] logs)` | 用整份快照替换该工作负载当前日志。每行包含 timestamp、stream 和 message。 |
+| 服务端推送 | `OnLogAccessEnded(string workloadId)` | 已失去该订阅的访问权。清空匹配的日志和暂停内容，停止自动重连。 |
 
-| 方法            | 参数                                                         | 返回   | 说明                                |
-| ------------- | ---------------------------------------------------------- | ---- | --------------------------------- |
-| `Subscribe`   | `SubscribeGuardianLogsRequest { workloadId: Guid? }`（空=全部） | void | 订阅 Guardian 日志事件；可同时订阅多个 workload |
-| `Unsubscribe` | `SubscribeGuardianLogsRequest` 或空（空=取消全部）                  | void | 取消订阅                              |
-
-#### Server → Client（on，事件名见 `GuardianLogsHubEvents`，接口 `IGuardianLogsHubClient`）
-
-* `OnLogEntry(GuardianLogEntryDto dto)`：结构化日志事件
-
-  * 字段：`WorkloadId`（Guid，可空=系统级日志）、`Level`（Trace/Debug/Info/Warning/Error/Critical）、`Message`、`Timestamp`、`Category`（Agent/Pipe/Supervisor/NativeService/Healthcheck）、`Exception`（可空）、`Properties`（可选字典，如 PID、退出码）
-
-> **连接语义**：Hub 使用 JWT `sub` claim 校验工作负载归属；HostGlobal 管理员级日志（如 Agent 安装进度）单独通过系统级事件广播。重连不补发历史日志；需要完整历史的客户端从 REST `/guardian/workloads/{id}` 或专用日志端点读取（由 ProcessGuardian 实现决定）。
+服务端在初始读取前后、轮询前和每次交付前通过 Guardian 观察作用域核对工作区读取权与原登录。客户端按工作负载 ID 和当前连接筛选推送。订阅应答晚于同一次订阅的新推送时，保留新推送。见[进程守护](../applications/RelaxKonOS.ProcessGuardian.md)。
 
 ***
 

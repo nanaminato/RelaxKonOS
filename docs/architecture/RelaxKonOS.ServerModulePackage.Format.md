@@ -137,7 +137,7 @@ Tailscale 包在这些边界校验 `ITailscaleExecution` 接口及公开无参�
 Tunnels 包在这些边界校验 `ITunnelExecution` 接口及公开无参构造函数。
 Application Deployments 包在 CLI 打包、安装、已选版本重试、激活、回退和启动时校验公开静态 `PrepareBuildContextAsync` 和 `PruneBuildContexts` 入口。打包时入口不兼容会在写出归档和签名前返回 `module-package-execution-contract`。该执行包无模块依赖，需随目标 Core 契约重新打包并签名。
 Docker 与 Web Server 包在这些边界复用启动时的全部入口检查。Docker 覆盖 Compose、Engine 控制、镜像源、代理投影和操作结果。Web Server 覆盖站点发布、Nginx 集成、重载、网站根目录和生命周期。
-Certificates 包校验 ACME 服务及续期信息接口、公开构造签名和私有依赖程序集。Git 包校验 `IGitExecutionModule` 接口和接收 `GitExecutionContext` 的公开构造函数。
+Certificates 包校验 ACME 服务及续期信息接口、公开构造签名和私有依赖程序集。Git 包在暂存和激活时均校验 `IGitExecutionModule` 接口，唯一公开构造函数依次接收 `GitExecutionContext` 与 `Lazy<IGitRepositoryHost>`。后者负责原生派发前的当前请求授权。宿主、共享契约和执行包需一起构建及更新，拒绝单参数入口。
 
 ## 在线上传与安装 API
 

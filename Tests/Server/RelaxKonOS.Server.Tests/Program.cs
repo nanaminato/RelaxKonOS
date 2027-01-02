@@ -9,6 +9,11 @@ if (args is ["--linux-nginx-retention-checks", var nginxStorage] && OperatingSys
     await LinuxNginxRetentionChecks.RunAsync(nginxStorage);
     return;
 }
+if (args is ["--frpc-external-isolated"] && OperatingSystem.IsLinux())
+{
+    await FrpcExternalLiveChecks.RunAsync();
+    return;
+}
 if (args is ["--frpc-linux-live", var targetService, var controlPort, var localPort, var remotePort])
 {
     await FrpcLinuxLiveChecks.RunAsync(targetService, int.Parse(controlPort), int.Parse(localPort), int.Parse(remotePort));
@@ -84,6 +89,16 @@ if (args is ["--database-linux-external-mysql"] && OperatingSystem.IsLinux())
     await DatabaseObservationChecks.CheckExternalMySqlAsync();
     return;
 }
+if (args is ["--installation-upload-child", var uploadRoot, var uploadPhase])
+{
+    await InstallationUploadChecks.ChildAsync(uploadRoot, uploadPhase);
+    return;
+}
+if (args is ["--installation-upload-only"])
+{
+    await InstallationUploadChecks.RunAsync();
+    return;
+}
 if (args is ["--observations-only"])
 {
     ObservationContractChecks.Run();
@@ -131,6 +146,11 @@ if (args is ["--logs-timeline-only"])
     await LogsTimelineChecks.RunAsync();
     return;
 }
+if (args is ["--deployment-emulator-review", "system" or "user", var emulatorImageId])
+{
+    await DeploymentRuntimeLiveChecks.RunAsync(emulatorImageId, device: new DeploymentDeviceReview(), mountedMode: args[1]);
+    return;
+}
 if (args is ["--deployment-device-review", "system" or "user", var deviceImageId, var linuxAddress, var tabletAddress])
 {
     await DeploymentRuntimeLiveChecks.RunAsync(deviceImageId, device: new(linuxAddress, tabletAddress), mountedMode: args[1]);
@@ -147,10 +167,10 @@ if (args is ["--deployment-volume-live"])
     return;
 }
 if (args is [var mountedCase, var mountedImageId, var mountedMode] &&
-    mountedCase is "--deployment-mounted-live" or "--deployment-retain-live" && mountedMode is "system" or "user")
+    mountedCase is "--deployment-mounted-live" or "--deployment-retain-live" or "--deployment-compensation-live" && mountedMode is "system" or "user")
 {
     await DeploymentRuntimeLiveChecks.RunAsync(mountedImageId, mountedMode: mountedMode,
-        retainVolume: mountedCase == "--deployment-retain-live");
+        retainVolume: mountedCase == "--deployment-retain-live", compensation: mountedCase == "--deployment-compensation-live");
     return;
 }
 if (args is ["--deployment-runtime-live", var busyBoxImageId])
@@ -161,6 +181,16 @@ if (args is ["--deployment-runtime-live", var busyBoxImageId])
 if (args is ["--deployment-runtime-live", var desktopImageId, var deploymentRunner, var deploymentPackage])
 {
     await DeploymentRuntimeLiveChecks.RunAsync(desktopImageId, deploymentRunner, deploymentPackage);
+    return;
+}
+if (args is ["--postgresql-claim-worker"])
+{
+    await PostgreSqlBackupProcessChecks.WorkerAsync();
+    return;
+}
+if (args is ["--postgresql-process-only"])
+{
+    await PostgreSqlBackupProcessChecks.RunAsync();
     return;
 }
 if (args is ["--postgresql-only"]) { PostgreSqlTransferChecks.Run(); await PostgreSqlChecks.RunAsync(); await PostgreSqlBackupAutomationChecks.RunAsync(); return; }
@@ -178,6 +208,12 @@ if (args is ["--module-domain-boundaries-only"])
     if (OperatingSystem.IsWindows()) await WindowsFirewallChecks.RunAsync();
     return;
 }
+if (args is ["--windows-personal-tailscale-live"])
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+    await TailscaleNodeProbeChecks.PersonalAsync();
+    return;
+}
 if (args is ["--tailscale-node-live-only"])
 {
     await TailscaleNodeProbeChecks.LiveNodeAsync();
@@ -186,6 +222,11 @@ if (args is ["--tailscale-node-live-only"])
 if (args is ["--tailscale-service-sample-only"])
 {
     await TailscaleNodeProbeChecks.SampleServiceAsync();
+    return;
+}
+if (args is ["--tailscale-dispatch-only"])
+{
+    await TailscaleDispatchChecks.RunAsync();
     return;
 }
 if (args is ["--tailscale-observation-only"])
@@ -349,6 +390,16 @@ if (args.Contains("--acme-code-only"))
     await AcmeExecutionChecks.RunAsync();
     return;
 }
+if (args is ["--compose-windows-uninstall-live"] && OperatingSystem.IsWindows())
+{
+    try { await WindowsComposeUninstallChecks.RunLocalEngineAsync(); }
+    catch (RelaxKonOS.Server.Docker.DockerReadException error)
+    {
+        Console.Error.WriteLine("BLOCKED Windows Compose local inventory: " + error.ProblemCode);
+        Environment.ExitCode = 2;
+    }
+    return;
+}
 if (args.Contains("--docker-compose-code-only"))
 {
     DockerChecks.VerifyComposeSubsetValidation();
@@ -478,7 +529,7 @@ if (args.Contains("--session-valid-only"))
     var sessionValidRoot = Path.Combine(Environment.CurrentDirectory, ".tmp", "relaxkonos-session-valid-" + Guid.NewGuid().ToString("N"));
     try
     {
-        SessionValidChecks.Run(sessionValidRoot);
+        await SessionValidChecks.RunAsync(sessionValidRoot);
         await HostElevationWireChecks.RunAsync();
     }
     finally
@@ -568,6 +619,17 @@ if (args.Contains("--certificate-renewal-records-only"))
     return;
 }
 
+if (args is ["--windows-personal-firewall-live"])
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+    try { await WindowsFirewallChecks.ReadPersonalAsync(); }
+    catch (RelaxKonOS.ServerModule.Firewall.Contracts.FirewallRulesUnavailableException error)
+    {
+        Console.Error.WriteLine($"FAIL WindowsUser installed Helper observation: {error.ProblemCode}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
 if (args.Contains("--windows-firewall-only"))
 {
     if (OperatingSystem.IsWindows()) await WindowsFirewallChecks.RunAsync();
@@ -907,9 +969,9 @@ if (args is ["--export-retained-deployment", var retainedFixture])
     await CatalogUpdateChecks.RunAsync(retainedFixture);
     return;
 }
-if (args.Contains("--catalog-update-only"))
+if (args.Contains("--catalog-update-only") || args is ["--catalog-removal-live"])
 {
-    try { await CatalogUpdateChecks.RunAsync(); }
+    try { await CatalogUpdateChecks.RunAsync(liveRemoval: args is ["--catalog-removal-live"]); }
     catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
     return;
 }
@@ -937,6 +999,7 @@ if (args is ["--guardian-agent-live", var guardianExecutable, .. var guardianDes
 }
 if (args.Contains("--guardian-read-only"))
 {
+    await GuardianAccessChecks.RunAsync();
     await GuardianReadChecks.RunAsync();
     return;
 }
@@ -1060,6 +1123,11 @@ if (args is ["--docker-bindings-live", var bindingContainer, var bindingPort])
     await DockerObservationChecks.CheckBindingsAsync(bindingContainer, int.Parse(bindingPort));
     return;
 }
+if (args is ["--reviewed-compose-live", var projectToken, var originalMember, var binary, var digest])
+{
+    await ReviewedComposeLiveChecks.RunAsync(Guid.ParseExact(projectToken, "N"), originalMember, binary, digest);
+    return;
+}
 if (args is ["--docker-inventory-live", var liveRenderer, var rendererDigest])
 {
     await DockerObservationChecks.LiveAsync(liveRenderer, rendererDigest);
@@ -1153,6 +1221,11 @@ if (args.Contains("--file-services-only"))
 if (args.Contains("--firewall-read-only"))
 {
     await FirewallReadChecks.RunAsync();
+    return;
+}
+if (args is ["--proxy-observation-lease-only"])
+{
+    await ProxyObservationLeaseChecks.RunAsync();
     return;
 }
 if (args.Contains("--proxy-settings-boundary-only"))
@@ -1335,6 +1408,12 @@ var root = Path.Combine(Path.GetTempPath(), $"relaxkonos-server-tests-{Guid.NewG
 Directory.CreateDirectory(root);
 try
 {
+    if (args.Contains("--deployment-progress-only"))
+    {
+        ApplicationDeploymentDiagnosticsVerification.Run(root);
+        await ApplicationDeploymentProgressVerification.RunAsync(root);
+        return;
+    }
     if (args.Contains("--alias-only")) { await AliasLoginVerification.RunAsync(root); return; }
     if (args.Contains("--windows-privileges-only")) { await WindowsPrivilegeChecks.RunAsync(root); return; }
     if (args.Contains("--thumbnails-only")) { ImageThumbnailChecks.Run(root); Console.WriteLine("Thumbnail checks passed."); return; }
@@ -1364,6 +1443,19 @@ try
         Console.WriteLine("User-execution contract checks passed.");
         return;
     }
+    if (args.Contains("--proxy-tun-only"))
+    {
+        await ProxyTunBoundaryChecks.RunAsync();
+        await ProxyConfigurationChecks.VerifyProxyConfigurationTransactionAsync(root);
+        await ProxyConfigurationChecks.VerifyProxyTunSafetyAsync(root);
+        await ProxyConfigurationChecks.VerifyMihomoTunActivationPreservationAsync(root);
+        await NetworkProxyTunnelChecks.VerifyMihomoControllerSafetyAsync();
+        await NetworkProxyTunnelChecks.VerifyMihomoLiveStreamsAsync();
+        await NetworkProxyTunnelChecks.VerifyMihomoProxyGroupOrderingAsync(root);
+        await NetworkProxyTunnelChecks.VerifyProxyDiagnosticLogsAsync(root);
+        Console.WriteLine("Proxy TUN activation checks passed.");
+        return;
+    }
     await FirewallBoundaryChecks.RunAsync();
     await TailscaleBoundaryChecks.RunAsync();
     await ResidentModuleCatalogChecks.RunAsync();
@@ -1387,25 +1479,6 @@ try
         await ProxyConfigurationChecks.VerifyProxyConfigurationTransactionAsync(root);
         await NetworkProxyTunnelChecks.VerifyProxyDiagnosticLogsAsync(root);
         Console.WriteLine("Proxy GEO data and configuration checks passed.");
-        return;
-    }
-    if (args.Contains("--proxy-tun-only"))
-    {
-        await ProxyTunBoundaryChecks.RunAsync();
-        await ProxyConfigurationChecks.VerifyProxyConfigurationTransactionAsync(root);
-        await ProxyConfigurationChecks.VerifyProxyTunSafetyAsync(root);
-        await ProxyConfigurationChecks.VerifyMihomoTunActivationPreservationAsync(root);
-        await NetworkProxyTunnelChecks.VerifyMihomoControllerSafetyAsync();
-    await NetworkProxyTunnelChecks.VerifyMihomoLiveStreamsAsync();
-        await NetworkProxyTunnelChecks.VerifyMihomoProxyGroupOrderingAsync(root);
-        await NetworkProxyTunnelChecks.VerifyProxyDiagnosticLogsAsync(root);
-        Console.WriteLine("Proxy TUN activation checks passed.");
-        return;
-    }
-    if (args.Contains("--deployment-progress-only"))
-    {
-        ApplicationDeploymentDiagnosticsVerification.Run(root);
-        await ApplicationDeploymentProgressVerification.RunAsync(root);
         return;
     }
     if (args.Contains("--helper-allowlist-only")) { await DeveloperUserSidAllowListVerification.RunAsync(); return; }

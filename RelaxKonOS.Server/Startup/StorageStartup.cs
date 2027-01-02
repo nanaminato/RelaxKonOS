@@ -73,7 +73,8 @@ internal static class StorageStartup
             builder.Services.AddSingleton<IOwnerDeviceKeyRepository, InMemoryOwnerDeviceKeyRepository>();
             builder.Services.AddSingleton<IBrowserRepository, InMemoryBrowserRepository>();
             builder.Services.AddSingleton<IAppSettingsRepository, InMemoryAppSettingsRepository>();
-            builder.Services.AddSingleton<IRegistryRepository, InMemoryRegistryRepository>();
+            builder.Services.AddSingleton<InMemoryRegistryRepository>();
+            builder.Services.AddSingleton<IRegistryRepository>(sp => sp.GetRequiredService<InMemoryRegistryRepository>());
             builder.Services.AddSingleton<IImageMirrorRepository, InMemoryImageMirrorRepository>();
             builder.Services.AddSingleton<RelaxKonOS.Server.Tunnels.ITunnelAudit, RelaxKonOS.Server.Tunnels.InMemoryTunnelAudit>();
             builder.Services.AddSingleton<IDockerProxySettingsRepository, InMemoryDockerProxySettingsRepository>();

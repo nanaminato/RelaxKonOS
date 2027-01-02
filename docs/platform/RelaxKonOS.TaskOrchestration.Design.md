@@ -300,6 +300,8 @@ Executor 只有在依赖满足且资源锁兼容时才调度。第一版宁可�
 
 ## 8. 幂等、重跑与恢复
 
+[安装任务归属核验](RelaxKonOS.StatelessApplications.Acceptance.md#installation-admission-1100) 任务运行号、步骤 ID 与请求摘要一并纳入安装受理记录。安装协调器重启后拒绝归属与审计不一致的记录，禁止将失去归属的任务交给普通安装恢复器。
+
 服务器初始化脚本必须允许用户在“部分已经配置”的机器上重新执行，因此动作应尽量采用 desired-state / ensure 语义。
 
 例如：
