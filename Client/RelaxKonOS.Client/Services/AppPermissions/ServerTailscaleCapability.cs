@@ -81,23 +81,26 @@ internal sealed class ServerTailscaleCapability(AppId appId, IAppPermissionManag
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime);
         var token = linked.Token;
-        CheckAccess(target, manage, token);
+        var readRevision = permissions.GetRevision(appId, CoreAppPermissions.ServerTailscaleRead);
+        var manageRevision = permissions.GetRevision(appId, CoreAppPermissions.ServerTailscaleManage);
+        var privileged = CanManage;
+        void Check()
+        {
+            CheckAccess(target, manage, token);
+            if (readRevision != permissions.GetRevision(appId, CoreAppPermissions.ServerTailscaleRead) ||
+                manageRevision != permissions.GetRevision(appId, CoreAppPermissions.ServerTailscaleManage) ||
+                privileged != CanManage)
+                throw Problem(403, "tailscale.permission_denied");
+        }
         using var observation = connection.ObserveInvalidation(linked.Cancel);
         try
         {
-            var result = await RunAsync();
-            CheckAccess(target, manage, token);
-            return result;
+            return await WorkspaceRequest.WithAccessCheckAsync(Check, () => request(token));
         }
         catch (RelaxKonOsAuthException problem)
         {
+            Check();
             throw new TailscaleRequestException(problem.Title, problem.Status);
-        }
-
-        Task<T> RunAsync()
-        {
-            CheckAccess(target, manage, token);
-            return request(token);
         }
     }
 

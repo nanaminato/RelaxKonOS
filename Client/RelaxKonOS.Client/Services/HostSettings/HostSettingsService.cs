@@ -54,6 +54,7 @@ public abstract class HostSettingsService(HttpClient http, IAuthSession session)
     protected async Task<T> SendAsync<T>(HostSettingsConnection connection, HttpMethod method, string route, object? body, CancellationToken ct,
         Func<bool>? isTargetCurrent = null)
     {
+        var access = WorkspaceRequest.CaptureAccessCheck();
         CheckTarget();
         var baseUrl = CurrentBaseUrl(connection);
         var token = await session.GetAccessTokenAsync(TimeSpan.FromSeconds(30), ct: ct);
@@ -64,6 +65,11 @@ public abstract class HostSettingsService(HttpClient http, IAuthSession session)
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) }
         };
+        AuthenticatedHttpHandler.BindLogin(request, session, () =>
+        {
+            CheckTarget();
+            return IsCurrent(connection) && session.EffectiveBaseUrl == baseUrl;
+        });
         if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, ct);
         CheckTarget();
@@ -83,6 +89,7 @@ public abstract class HostSettingsService(HttpClient http, IAuthSession session)
 
         void CheckTarget()
         {
+            access?.Invoke();
             if (isTargetCurrent?.Invoke() == false) throw Problem(409, "settings.connection_changed");
         }
     }

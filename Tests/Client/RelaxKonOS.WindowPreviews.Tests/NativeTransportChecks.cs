@@ -1,3 +1,5 @@
+using RelaxKonOS.Client.Services.AppPermissions;
+using RelaxKonOS.Core.Applications;
 using System.Net;
 using System.Net.Http.Json;
 using RelaxKonOS.AppSDK;
@@ -51,6 +53,25 @@ internal static class NativeTransportChecks
         wire.OnSend = null;
         session.Address = "https://fixture.invalid";
         session.Role = DeviceRole.Controller;
+        var files = new AppId("relaxkonos.file-services");
+        var web = new AppId("relaxkonos.webservers");
+        var fileGrants = new CertificateCapabilityChecks.Permission(files.Value);
+        var webGrants = new CertificateCapabilityChecks.Permission(web.Value);
+        var link = new ExternalServerConnection(memory.Capture(auth));
+        fileGrants.Granted.UnionWith([AppPermissions.ServerFileServicesRead, AppPermissions.ServerFileServicesManage]);
+        webGrants.Granted.UnionWith([AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage]);
+        var shares = new ServerFileServicesCapability(files, fileGrants, link, smb, default);
+        var sites = new ServerWebServersCapability(web, webGrants, link, nginx, null);
+        async Task Revoke(CertificateCapabilityChecks.Permission grants, Func<Task> send)
+        {
+            session.OnToken = () => grants.Revision++;
+            try { await send(); throw new Exception("Changed grant was accepted."); }
+            catch (UnauthorizedAccessException) { }
+        }
+        await Revoke(fileGrants, () => shares.ApplyShareChangeAsync(change, default));
+        await Revoke(webGrants, () => sites.ListRetainedNginxAsync(default));
+        if (wire.Count != 4) throw new Exception("Stale request reached the network.");
+        Console.WriteLine("PASS SMB and Nginx block dispatch after a grant change during token acquisition.");
         session.OnToken = () => session.Role = DeviceRole.Observer;
         await Denied(() => smb.ApplyShareChangeAsync(change));
         if (wire.Count != 4) throw new Exception("Unexpected stale call.");

@@ -372,7 +372,7 @@ internal static class RegistryAccessChecks
             Check(baseline.DesiredValue.GetString() == "12h", "Desktop baseline was not persisted.");
             Console.WriteLine("PASS Registry desktop baseline 12h verified after first SQLite reopen.");
             await EventAlertChecks.RunDesktopPackageAsync(desktopRunner, archive, "RK_TEST_REGISTRY_PORT", new Uri(restarted.Urls.Single()).Port,
-                new("RK_TEST_REGISTRY_USER", owner.ToString("D")));
+                new("RK_TEST_REGISTRY_SCOPE", $"{owner:D}/{ownWorkspace.Id:D}/{device:D}"));
             await restarted.StopAsync();
             await using var verified = CreateHost(new CachedSqliteRegistryRepository(factory));
             await verified.StartAsync();

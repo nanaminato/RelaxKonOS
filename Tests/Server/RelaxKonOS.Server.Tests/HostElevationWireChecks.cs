@@ -34,7 +34,10 @@ public static class HostElevationWireChecks
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddAuthorization();
+        var controller = true;
+        var workspace = true;
+        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(
+            options, (_, control) => workspace && (!control || controller)));
         builder.Services.AddSingleton<IServerModeResolver>(mode);
         builder.Services.AddSingleton<IHostAccountPrivilegeService>(privileges);
         builder.Services.AddSingleton(state);
@@ -52,7 +55,7 @@ public static class HostElevationWireChecks
         app.Use((context, next) =>
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim("sub", "wire-user"), new Claim("jti", method + (rememberToken ? "-remembered-token" : "-token")), new Claim("name", "alice"),
+                new Claim("role", "controller"), new Claim("sub", "wire-user"), new Claim("jti", method + (rememberToken ? "-remembered-token" : "-token")), new Claim("name", "alice"),
                 new Claim("amr", method),
                 .. (rememberToken ? new[] { new Claim("sid", Guid.Parse("11111111-1111-1111-1111-111111111111").ToString()),
                     new Claim("security_version", "1"), new Claim("exp", rememberedExpiry) } : Array.Empty<Claim>())], "test"));
@@ -176,6 +179,53 @@ public static class HostElevationWireChecks
         Assert(administrator.Calls == authenticationCalls, "Already authenticated administrator enters process mode without another password");
         using (var ordinary = await http.GetAsync(SystemMonitorApiRoutes.ProcessQuery))
             Assert(ordinary.IsSuccessStatusCode && !processes.LastElevated, "Ordinary request remains ordinary even for an administrator");
+        var beforeLegacy = processes.Calls;
+        foreach (var (query, json) in new[]
+        {
+            ("", "{}"),
+            ("", """{"expectedStartTime":"2026-10-01T00:00:00Z"}"""),
+            ("", """{"expectedStartTime":"0001-01-01T00:00:00Z","elevated":false}"""),
+            ("", """{"expectedStartTime":"2026-10-01T00:00:00Z","elevated":false,"force":true}"""),
+            ("?force=true", """{"expectedStartTime":"2026-10-01T00:00:00Z","elevated":false}""")
+        })
+        {
+            using var legacy = new HttpRequestMessage(HttpMethod.Delete, SystemMonitorApiRoutes.ProcessKill.Replace("{id}", "42") + query)
+            { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+            using var refused = await http.SendAsync(legacy);
+            Assert(refused.StatusCode == HttpStatusCode.BadRequest && processes.Calls == beforeLegacy,
+                "Unreviewed legacy process request reached the service.");
+        }
+        using (var exact = new HttpRequestMessage(HttpMethod.Delete, SystemMonitorApiRoutes.ProcessKill.Replace("{id}", "42"))
+            { Content = JsonContent.Create(new TerminateProcessRequest(DateTimeOffset.UtcNow, false), options: RelaxKonOsJsonOptions.Default) })
+        using (var accepted = await http.SendAsync(exact))
+            Assert(accepted.IsSuccessStatusCode && processes.Calls == beforeLegacy + 1 && !processes.LastElevated,
+                "Current process instance request did not reach the test service exactly once.");
+        Console.WriteLine("PASS process DELETE rejects PID-only, missing mode, zero time, force field and force query; current contract dispatched once.");
+        controller = false;
+        var beforeHandoff = processes.Calls;
+        using (var observerRead = await http.GetAsync(SystemMonitorApiRoutes.ProcessQuery))
+            Assert(observerRead.IsSuccessStatusCode && processes.Calls == beforeHandoff + 1, "Ordinary process observation survives handoff");
+        using (var elevatedRead = await http.GetAsync(SystemMonitorApiRoutes.ProcessQuery + "?Elevated=True"))
+            Assert(elevatedRead.StatusCode == HttpStatusCode.Forbidden, "Lost control blocks elevated query despite grant");
+        using (var elevatedIcon = await http.GetAsync(SystemMonitorApiRoutes.ProcessIcon.Replace("{id}", "42") + "?startTime=2026-10-01T00:00:00Z&elevated=true"))
+            Assert(elevatedIcon.StatusCode == HttpStatusCode.Forbidden, "Lost control blocks elevated icon despite grant");
+        foreach (var elevatedMode in new[] { false, true })
+        {
+            using var blockedKill = new HttpRequestMessage(HttpMethod.Delete, SystemMonitorApiRoutes.ProcessKill.Replace("{id}", "42"))
+            { Content = JsonContent.Create(new TerminateProcessRequest(DateTimeOffset.UtcNow, elevatedMode), options: RelaxKonOsJsonOptions.Default) };
+            using var denied = await http.SendAsync(blockedKill);
+            Assert(denied.StatusCode == HttpStatusCode.Forbidden && processes.Calls == beforeHandoff + 1,
+                "Control handoff reached process management");
+        }
+        controller = true;
+        processes.OnQuery = () => workspace = false;
+        using (var late = await http.GetAsync(SystemMonitorApiRoutes.ProcessQuery))
+            Assert(late.StatusCode == HttpStatusCode.Forbidden && (await late.Content.ReadAsByteArrayAsync()).Length == 0,
+                "Late process page exposed after workspace loss");
+        processes.OnQuery = null;
+        workspace = true;
+        Console.WriteLine("PASS process response withheld after workspace revocation during query.");
+        Console.WriteLine("PASS process controller handoff preserves ordinary read, blocks privileged query, icon and both termination modes.");
         using (var elevated = await http.GetAsync(SystemMonitorApiRoutes.ProcessQuery + "?elevated=true"))
             Assert(elevated.IsSuccessStatusCode && processes.LastElevated, "Authorized process query selects the helper context");
         privileges.Level = HostAccountPrivilege.StandardUser;
@@ -225,9 +275,10 @@ public static class HostElevationWireChecks
     {
         public int Calls { get; private set; }
         public bool LastElevated { get; private set; }
+        internal Action? OnQuery;
         public Task<ProcessPageDto> QueryAsync(int page, int pageSize, string? filter, string? sort, bool descending,
             bool elevated = false, CancellationToken cancellationToken = default)
-        { Calls++; LastElevated = elevated; return Task.FromResult(new ProcessPageDto([], 0, DateTimeOffset.UtcNow)); }
+        { Calls++; LastElevated = elevated; OnQuery?.Invoke(); return Task.FromResult(new ProcessPageDto([], 0, DateTimeOffset.UtcNow)); }
         public Task<ProcessIconContent?> GetIconAsync(int id, DateTimeOffset time, bool elevated = false, CancellationToken cancellationToken = default)
         { Calls++; LastElevated = elevated; return Task.FromResult<ProcessIconContent?>(null); }
         public Task<KillProcessResultDto> KillAsync(int id, DateTimeOffset time, bool elevated = false, CancellationToken cancellationToken = default)

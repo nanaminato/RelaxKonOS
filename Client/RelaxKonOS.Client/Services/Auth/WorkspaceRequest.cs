@@ -10,6 +10,80 @@ internal sealed class WorkspaceSessionException(string message) : InvalidOperati
 /// <summary>Bind requests to the current workspace. Management reads also require control.</summary>
 internal static class WorkspaceRequest
 {
+    // The SDK exposes cancellation, not host permission delegates. Carry the host check through the
+    // current async call only. Capture it on the request before a token refresh can switch threads.
+    private static readonly AsyncLocal<Action?> Access = new();
+
+    internal static Action? CaptureAccessCheck() => Access.Value;
+
+    internal static async Task<T> WithAccessCheckAsync<T>(Action check, Func<Task<T>> send)
+    {
+        var parent = Access.Value;
+        void Verify() { parent?.Invoke(); check(); }
+        Access.Value = Verify;
+        try
+        {
+            Verify();
+            var result = await send();
+            Verify();
+            return result;
+        }
+        finally { Access.Value = parent; }
+    }
+
+    // Clients created for a window must never rebind when the active account changes.
+    internal sealed class Window(IAuthSession session)
+    {
+        private readonly SessionDto? _login = session.CurrentSession;
+        private readonly string? _service = session.ServiceId;
+        internal string? Origin { get; } = session.EffectiveBaseUrl;
+
+        internal bool Current(bool control) => _login is not null && session.State == AuthSessionState.Authenticated &&
+            ReferenceEquals(session.CurrentSession, _login) && !string.IsNullOrWhiteSpace(_service) &&
+            session.ServiceId == _service && !string.IsNullOrWhiteSpace(Origin) && session.EffectiveBaseUrl == Origin &&
+            session.CurrentUser?.Id == _login.UserId && session.CurrentDevice?.Id == _login.DeviceId &&
+            session.CurrentWorkspace?.Id == _login.WorkspaceId &&
+            (!control || session.AssignedRole == DeviceRole.Controller);
+
+        // The proxy clients acquire their own bearer. They never retry a request, even with an operation key.
+        internal async Task<T> SendOnceAsync<T>(HttpClient http, HttpMethod method, string route, object? body,
+            string? key, CancellationToken ct, string error, Func<HttpResponseMessage, CancellationToken, Task<T>> read,
+            bool requireControl)
+        {
+            requireControl |= method != HttpMethod.Get;
+            var access = Access.Value;
+            void Verify()
+            {
+                ct.ThrowIfCancellationRequested();
+                access?.Invoke();
+                if (!Current(requireControl)) throw new WorkspaceSessionException(error);
+            }
+            Verify();
+            var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct);
+            Verify();
+            if (string.IsNullOrWhiteSpace(token)) throw new WorkspaceSessionException(error);
+            var endpoint = new Uri(new Uri(Origin!), route.TrimStart('/'));
+            using var request = new HttpRequestMessage(method, endpoint);
+            request.Headers.Authorization = new("Bearer", token);
+            if (key is not null) request.Headers.Add("Idempotency-Key", key);
+            request.Options.Set(Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+            AuthenticatedHttpHandler.BindLogin(request, session, () => { Verify(); return true; });
+            AuthenticatedHttpHandler.PreventReplay(request);
+            Verify();
+            using var response = await http.SendAsync(request, ct);
+            Verify();
+            if (response.RequestMessage?.RequestUri is { } actual && actual != endpoint ||
+                (int)response.StatusCode is >= 300 and < 400)
+                throw new HttpRequestException(error, null, response.StatusCode);
+            T result;
+            try { result = await read(response, ct); }
+            catch { Verify(); throw; }
+            Verify();
+            return result;
+        }
+    }
+
     public static Task<T> SendJsonAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
         object? body, Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct,
         bool requireControl = false, bool idempotent = false) =>
@@ -40,14 +114,14 @@ internal static class WorkspaceRequest
         CancellationToken ct, string sessionError, string controlError, bool requireControl = false, bool readOnlyPost = false)
     {
         requireControl |= method != HttpMethod.Get && !(readOnlyPost && method == HttpMethod.Post);
-        var login = session.CurrentSession;
-        var service = session.ServiceId;
-        var origin = session.EffectiveBaseUrl;
-        bool Current() => login is not null && session.State == AuthSessionState.Authenticated &&
-            ReferenceEquals(session.CurrentSession, login) && session.ServiceId == service &&
-            session.EffectiveBaseUrl == origin && session.CurrentUser?.Id == login.UserId &&
-            session.CurrentDevice?.Id == login.DeviceId && session.CurrentWorkspace?.Id == login.WorkspaceId &&
-            (!requireControl || session.AssignedRole == DeviceRole.Controller);
+        var binding = new Window(session);
+        var access = Access.Value;
+        bool Current()
+        {
+            if (!binding.Current(requireControl)) return false;
+            access?.Invoke();
+            return true;
+        }
 
         void Check()
         {
@@ -59,9 +133,7 @@ internal static class WorkspaceRequest
             session.AssignedRole != DeviceRole.Controller)
             throw new WorkspaceSessionException(LocalizedText.Get(controlError));
         Check();
-        if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(origin))
-            throw new WorkspaceSessionException(LocalizedText.Get(sessionError));
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(origin, UriKind.Absolute), route.TrimStart('/')));
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(binding.Origin!, UriKind.Absolute), route.TrimStart('/')));
         AuthenticatedHttpHandler.BindLogin(request, session, Current);
         configure?.Invoke(request, Check);
         Check();

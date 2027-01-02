@@ -29,6 +29,26 @@ internal static class TailscaleScopeChecks
 
         permissions.Granted.Add(AppPermissions.ServerTailscaleRead);
         var identity = scoped.CaptureConnection();
+        var login = WorkspaceRecoveryChecks.Login();
+        var fixture = (WorkspaceLoginFixture)(object)login;
+        using var http = new HttpClient(new AuthenticatedHttpHandler(login) { InnerHandler = new UnexpectedDispatch() });
+        var remote = new ServerTailscaleCapability(id, permissions, new ExternalServerConnection(memory.Capture(login)),
+            new RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleClient(http, login), broker, lifetime.Token);
+        var bound = remote.CaptureConnection();
+        fixture.OnToken = () => permissions.Revision++;
+        await RejectAsync<TailscaleRequestException>(() => remote.GetStatusAsync(bound, default));
+        if (fixture.OnToken != null) throw new InvalidOperationException("Bearer check was not reached.");
+        var rebound = false;
+        using var delayed = new HttpClient(new BeforeBearer(() => fixture.OnToken = () =>
+        {
+            rebound = true;
+            permissions.Revision++;
+        }) { InnerHandler = new AuthenticatedHttpHandler(login) { InnerHandler = new UnexpectedDispatch() } });
+        var delayedRemote = new ServerTailscaleCapability(id, permissions, new ExternalServerConnection(memory.Capture(login)),
+            new RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleClient(delayed, login), broker, lifetime.Token);
+        await RejectAsync<TailscaleRequestException>(() => delayedRemote.GetStatusAsync(bound, default));
+        if (!rebound) throw new InvalidOperationException("Authentication handler was not reached.");
+        Console.WriteLine("PASS Tailscale grant changed at service and handler bearer checks, no HTTP dispatch.");
         var receipt = Guid.NewGuid();
         await RejectAsync<TailscaleRequestException>(() => { scoped.OperationReferences.Remember(identity, receipt); return Task.CompletedTask; });
         var status = (await scoped.GetStatusAsync(identity, default)).Items.Single();
@@ -52,6 +72,21 @@ internal static class TailscaleScopeChecks
         await RejectAsync<OperationCanceledException>(() => scoped.RequestPeerAccessAsync(identity, default));
         await RejectAsync<TailscaleRequestException>(() => Task.FromResult(scoped.OperationReferences.Read(identity)));
         Console.WriteLine("Tailscale scoped reads, peer authorization, challenge access, and grant-time host switching passed.");
+    }
+
+    private sealed class BeforeBearer(Action before) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            before();
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    private sealed class UnexpectedDispatch : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Revoked Tailscale read dispatched.");
     }
 
     private static async Task RejectAsync<T>(Func<Task> operation) where T : Exception

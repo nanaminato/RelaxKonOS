@@ -232,11 +232,12 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
             try { linked.Cancel(); }
             catch (ObjectDisposedException) { } // Concurrent request completion.
         });
-        token.ThrowIfCancellationRequested();
-        var result = await operation(token);
-        CheckAccess(manage, token);
-        if (Revisions() != revision) throw new UnauthorizedAccessException();
-        return result;
+        void Check()
+        {
+            CheckAccess(manage, token);
+            if (Revisions() != revision) throw new UnauthorizedAccessException();
+        }
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(Check, () => operation(token));
     }
 
     private void CheckAccess(bool manage, CancellationToken cancellationToken)

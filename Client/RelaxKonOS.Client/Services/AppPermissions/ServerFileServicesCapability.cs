@@ -64,10 +64,15 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
     {
         using var linked = lifetime.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(lifetime, ct) : null;
         var token = linked?.Token ?? ct;
-        CheckAccess(manage, token);
-        var result = await operation(token);
-        CheckAccess(manage, token);
-        return result;
+        (long, long) Revisions() => (permissions.GetRevision(appId, CoreAppPermissions.ServerFileServicesRead),
+            manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerFileServicesManage) : 0);
+        var revisions = Revisions();
+        void Check()
+        {
+            CheckAccess(manage, token);
+            if (revisions != Revisions()) throw new UnauthorizedAccessException();
+        }
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(Check, () => operation(token));
     }
 
     private void CheckAccess(bool manage, CancellationToken token)
@@ -76,6 +81,7 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
         if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFileServicesRead)
             || manage && !permissions.IsGranted(appId, CoreAppPermissions.ServerFileServicesManage))
             throw new UnauthorizedAccessException();
+        if (manage && !connection.IsController) throw new UnauthorizedAccessException();
         if (!connection.IsCurrent)
             throw new InvalidOperationException("The application's file services connection has changed.");
     }

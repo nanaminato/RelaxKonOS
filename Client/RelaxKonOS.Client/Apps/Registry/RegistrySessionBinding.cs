@@ -20,12 +20,16 @@ internal sealed class RegistrySessionBinding(IAuthSession session)
     public void Check(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        WorkspaceRequest.CaptureAccessCheck()?.Invoke();
         if (!Current()) throw new InvalidOperationException("The registry session changed. Reopen the registry editor.");
     }
 
     public void Bind(HttpRequestMessage request)
     {
         Check();
-        AuthenticatedHttpHandler.BindLogin(request, session, Current);
+        var access = WorkspaceRequest.CaptureAccessCheck();
+        AuthenticatedHttpHandler.BindLogin(request, session, () => { access?.Invoke(); return Current(); });
+        request.Options.Set(Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
+        if (request.Method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
     }
 }

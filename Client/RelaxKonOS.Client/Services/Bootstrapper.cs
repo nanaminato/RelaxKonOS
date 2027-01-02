@@ -198,10 +198,12 @@ public static class Bootstrapper
         // TaskManager（任务管理器）：typed HttpClient（JWT from IAuthSession，与 Browser/Explorer 同模式）。
         // 拉取服务端采集的宿主 OS 资源占用（CPU/内存/磁盘/网络/GPU）与进程列表；结束进程权限不足提示需在宿主 OS 提权。
         services.AddHttpClient<RelaxKonOS.Client.Apps.TaskManager.ITaskManagerClient, RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "task-manager"))
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
         services.AddHttpClient<RelaxKonOS.Client.Apps.Docker.IRemoteDockerClient, RelaxKonOS.Client.Apps.Docker.RemoteDockerClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "docker"))
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
@@ -212,6 +214,7 @@ public static class Bootstrapper
         // Certificates（证书管理器）与 WebServers（Web 服务器管理器）：typed HttpClient（JWT from IAuthSession，与 Firewall 同模式）。
         // 长时操作通过 Idempotency-Key + 操作轮询跟踪；私钥/ACME 账户与 shell 文本均不通过 HTTP 暴露。
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerCertificates, RelaxKonOS.Client.Apps.Certificates.RemoteCertificateClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "certificates"))
             .AddHttpMessageHandler<AcceptLanguageHandler>();
         services.AddTransient<RelaxKonOS.AppSDK.IServerWebServers>(sp => sp.GetRequiredService<RelaxKonOS.Client.Apps.WebServers.IHostWebServers>());
@@ -231,9 +234,11 @@ public static class Bootstrapper
         services.AddTransient<RelaxKonOS.Client.Apps.ComponentCenter.IComponentHostObserver,
             RelaxKonOS.Client.Apps.ComponentCenter.TunnelComponentObserver>();
         services.AddHttpClient<RelaxKonOS.Client.Services.Privileged.IHostElevationBroker, RelaxKonOS.Client.Services.Privileged.HostElevationBroker>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "host-elevation"))
             .AddHttpMessageHandler<AcceptLanguageHandler>();
         services.AddHttpClient<RelaxKonOS.Client.Services.Installation.InstallationClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler<AcceptLanguageHandler>().AddRelaxKonOsAuthentication();
         // Package downloads deliberately use the desktop host's network path rather than the
         // authenticated Server API client. The downloaded bytes are then uploaded to the server's
@@ -291,6 +296,7 @@ public static class Bootstrapper
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
         services.AddHttpClient<DockerImageMirrorClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "image-mirrors"))
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
@@ -329,6 +335,7 @@ public static class Bootstrapper
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerRegistry, RelaxKonOS.Client.Apps.Registry.RegistryClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "registry"))
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
@@ -387,8 +394,11 @@ public static class Bootstrapper
             .RemoveAllLoggers();
         services.AddSingleton<Func<RelaxKonOS.AppSDK.IServerSquid>>(provider => () => provider.GetRequiredService<RelaxKonOS.AppSDK.IServerSquid>());
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerSquid, RelaxKonOS.Client.Apps.Squid.RemoteSquidClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler<AcceptLanguageHandler>();
-        services.AddHttpClient<RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleClient>().AddRelaxKonOsAuthentication();
+        services.AddHttpClient<RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .AddRelaxKonOsAuthentication();
         services.AddTransient<RelaxKonOS.AppSDK.IServerTailscale>(services => services.GetRequiredService<RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleClient>());
         services.AddSingleton<RelaxKonOS.AppSDK.ITailscaleOperationReferences, RelaxKonOS.Client.Apps.Tailscale.TailscaleOperationReferences>();
         services.AddSingleton<RelaxKonOS.Client.Apps.AppInstaller.AppInstallerApp>();

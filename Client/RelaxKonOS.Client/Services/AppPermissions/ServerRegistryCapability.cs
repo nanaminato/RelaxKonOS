@@ -54,16 +54,18 @@ internal sealed class ServerRegistryCapability(AppId appId, IAppPermissionManage
 
     private async Task<T> RunAsync<T>(Func<Task<T>> operation, string permission, CancellationToken token)
     {
-        CheckAccess(permission, token);
-        T result;
-        try { result = await operation(); }
-        catch (RelaxKonOsAuthException error)
+        var revision = permissions.GetRevision(appId, permission);
+        void Check()
         {
             CheckAccess(permission, token);
+            if (revision != permissions.GetRevision(appId, permission)) throw new UnauthorizedAccessException();
+        }
+        try { return await WorkspaceRequest.WithAccessCheckAsync(Check, operation); }
+        catch (RelaxKonOsAuthException error)
+        {
+            Check();
             throw new RegistryRequestException(error.Status, error.Message);
         }
-        CheckAccess(permission, token);
-        return result;
     }
 
     private void CheckAccess(string permission, CancellationToken token)

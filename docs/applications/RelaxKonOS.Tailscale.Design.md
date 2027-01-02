@@ -1,5 +1,9 @@
 # Tailscale 管理器
 
+## 桌面派发与节点观察
+
+状态读取绑定原会话、读取和管理权限修订及管理能力。获取令牌、认证处理器派发和结果返回时复核，禁止自动重定向。权限变化后须重新发起观察。见[原生采样与两平台恢复检查](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#registry-tailscale-1135)。
+
 ## 当前 HTTP 接口与旧写请求
 
 受审控制及登录路径在返回领域错误前也复核原请求身份、会话代次及管理授权。恢复核验期间失权时不返回原来的冲突详情。授权有效时，原生修订变化仍返回 409。见[授权和真实节点只读验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#authority-1038)。

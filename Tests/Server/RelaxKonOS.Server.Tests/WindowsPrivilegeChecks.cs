@@ -254,7 +254,7 @@ internal static class WindowsPrivilegeChecks
         public Task<TunnelRuntimeMode?> GetRuntimeModeAsync(Guid id, string user, CancellationToken ct) =>
             Task.FromResult<TunnelRuntimeMode?>(id == profile.Id && user == owner ? profile.RuntimeMode : null);
         public Task<TunnelServerProfileDto?> GetProfileAsync(Guid id, string user, CancellationToken ct) => Task.FromResult(id == profile.Id && user == owner ? profile : null);
-        public Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string user, bool includeCredentials, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string user, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelServerProfileDto> UpsertProfileAsync(Guid? id, UpsertTunnelServerProfileRequest request, string user, Func<Task<bool>> canCommit, CancellationToken ct) => throw new NotSupportedException();
         public Task SetProfileTokenAsync(Guid id, SetTunnelProfileTokenRequest request, string user, Func<Task<bool>> canCommit, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<TunnelDefinitionDto>> ListTunnelsAsync(string user, CancellationToken ct) => throw new NotSupportedException();

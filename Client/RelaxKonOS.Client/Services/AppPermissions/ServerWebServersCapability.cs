@@ -94,10 +94,11 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
         var revision = Revision(manage);
         CheckAccess(manage, token);
         if (authorizedRevision.HasValue && authorizedRevision.Value != revision) throw new UnauthorizedAccessException();
-        var result = await operation();
-        CheckAccess(manage, token);
-        if (revision != Revision(manage)) throw new UnauthorizedAccessException();
-        return result;
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(() =>
+        {
+            CheckAccess(manage, token);
+            if (revision != Revision(manage)) throw new UnauthorizedAccessException();
+        }, operation);
     }
 
     private (long Read, long Manage) Revision(bool manage) =>

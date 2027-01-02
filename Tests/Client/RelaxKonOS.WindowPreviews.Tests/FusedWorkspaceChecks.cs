@@ -77,7 +77,7 @@ internal static class FusedWorkspaceChecks
         var filesModel = new FileServicesViewModel(null!, permissions, () => true, key => FileServicesLocalization.Resolve(localization, key));
         using var notepadModel = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()), null, null);
         using var imageModel = new ImageViewerViewModel(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>(), null);
-        var tasksModel = new TaskManagerViewModel(null!, null!, null!, RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>());
+        var tasksModel = new TaskManagerViewModel(null!, null!, new WebServerWindowConnection(auth), RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>());
         var browserModel = new BrowserViewModel(DispatchProxy.Create<RelaxKonOS.AppSDK.IBrowserData, HeaderPreviewPermissions>());
         var browserView = new BrowserMainView { DataContext = browserModel };
         var canvas = new Canvas();

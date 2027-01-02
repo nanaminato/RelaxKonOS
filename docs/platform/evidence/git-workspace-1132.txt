@@ -1,0 +1,395 @@
+git-workspace-1132
+Windows x64. Selected assertions only, hashes include original local logs. Release build warnings retained locally.
+dotnet run --project Tests/Server/RelaxKonOS.GitWorkspace.Tests --no-restore -c Release
+Linux offline: docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <net10.0-Release>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; git --version; exec dotnet /tests/RelaxKonOS.GitWorkspace.Tests.dll"
+Build Debug Tests/Server/RelaxKonOS.Server.Tests and RelaxKonOS.WindowsGit.Tests with --no-restore -p:RunAnalyzers=false. Run Server.Tests --observations-only and --git-conflicts-only, WindowsGit.Tests without options.
+Build Release Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -p:RunAnalyzers=false. Run --git-capability-only and --git-dock-only.
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.Git --configuration Release --output artifacts/1132/relaxkonos.git.roapp
+Write SHA256 sidecar. Run Release WindowPreviews.Tests --official-roapp-only <absolute-roapp>. Package test preceded addition of the 401 assertion to test harness.
+./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1132 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-git-linux-1132
+LinuxUser: each case in a disposable offline rk-stateless-local:1012-agent container, --init --tmpfs /var/tmp:rw,exec,nosuid,nodev,mode=1777,size=2600m. Read-only ZIP, tests (LF), synthetic machine-id. Private random PAM input, UID/GID 1654 before installation. No Docker socket.
+bash Tests/Deployment/linux_user_stateless_acceptance.sh ZIP SHA256 false --authenticated, false --git-storage, false --git-uninstall, true --authenticated. Use only isolated test homes.
+Readiness curl retries during restarts omitted. No installed Windows service or systemd result.
+
+SHA256
+c15064bac29384f1cc0f8699b0f102d27fe9ba29ceccf9cfa98ce4c02ae20ba0  RelaxKonOS.Server/Endpoints/GitEndpoints.cs
+36942f460855d459497a981cb66d1a454c2f415f1fbfa1ffa321434bd73d2d7c  RelaxKonOS.Server/Endpoints/GitWorktreeEndpoints.cs
+1266250292704716e16442c5c33820a31e84c261d8fe41e963f1de440c3642ba  RelaxKonOS.Server/Endpoints/GitFavoriteEndpoints.cs
+bb4a871b99fd57ef9660b5d08968c07d3219ad0a139c1b8fc8185a8dbb137a66  RelaxKonOS.Server/Git/GitFavoriteStore.cs
+56287afcd7867001d36c9c9fd86399f3a3b86c09fc24c8c46250eddc35e9def1  RelaxKonOS.Server/Git/HostGitCredentialStore.cs
+4cd0dfd4cc5aff5d7e4e898d5cd333bbf580d4737676b1a03cda817a79013a17  RelaxKonOS.Server/Git/HostGitRepositoryAccess.cs
+7a3606a2e9861852affec51684601f6f73f0e86659d372f63f0fc449e7a4760e  RelaxKonOS.Server/Startup/AuthenticationServiceRegistration.cs
+c513b0e7b88c7babd04bd9b47174918e0aaa339bc1e3bb15c36f89c437b51b35  Client/RelaxKonOS.Client/Services/AppPermissions/ServerGitCapability.cs
+8b028f148d28bd67e0f812ea49ade96c9458878d4991fbb75171f9d546439d58  Client/RelaxKonOS.Client/Apps/Git/RemoteGitClient.cs
+e15b54a37aa8aaa31aef496636e7970e8c31e99a0e59670fb658e313ba47a240  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+06362993e8144c6c7fb068998c37ae184f2638041bc5c6163d8cd0bfe19875e8  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+5c342a97fe9c6a116f90da488367d9493a4dfbc5547edb87095c93b73ab3cfa0  Tests/Client/RelaxKonOS.WindowPreviews.Tests/GitCapabilityChecks.cs
+fb3c7cc737f0549d2ca5007e507735cfcd2dc462c9997801fe138e538f6687fd  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeHttpChecks.cs
+f9c42fbe9b6e707459efa35f4ec3a94ccf4b3c6fd7373fb355f114962e0c6f4f  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeSessionChecks.cs
+a920c1f5de9a07377b967ccdb75676396e0d3e522f052a6487b7f4f5b77ee250  Tests/Server/RelaxKonOS.GitWorkspace.Tests/FavoriteChecks.cs
+b9762bb28e54936ee61a742fb8d5a7cdc6e65b61d8c5e9bb1fa002493e3cddb9  Tests/Server/RelaxKonOS.GitWorkspace.Tests/Program.cs
+617f3f5be75745b0840948b6f26121653422fbba12d4b5b0fc3a60b73d389639  Tests/Server/RelaxKonOS.Server.Tests/GitConflictChecks.cs
+bfc8811a45dab2238e3da8b3d6aadd0b28e03f772596b383ae448ddc3f11073b  Tests/Server/RelaxKonOS.Server.Tests/GitPushPreviewChecks.cs
+7ebf4a4e518f93df019fd57d3b232442d27826205ce8125f73ef4f7addf1789f  Tests/Server/RelaxKonOS.Server.Tests/GitRegistrationChecks.cs
+70e317946efee6b4c3f2c608ccfc6587949029fc7eee35a178016328d1e4fa86  Tests/Deployment/linux_user_authenticated.py
+581e35ff655e01b0df29cb92d1483bfff3a887e2a991c110cbc56ee5a499a0ac  Tests/Deployment/linux_user_stateless_acceptance.sh
+6ac5523ea2ceeff435dc623903e0095f0ddc7511eee4067cb014a96806f3b591  Tests/Deployment/linux_purge_sqlite_probe.py
+fdc4395e00f563a3d45fc885e8c7a7e8bb35375da7fb6446d29347cdecc9a08c  artifacts/isolated-user-tests-1132/run.py
+e5dc88cf22591992855a145b7f95fb60ad2ed6de4d285db9148e9ef209ae8ad4  artifacts/1132/relaxkonos.git.roapp
+9c6b3487ef89ce5f5e506826c59bd8d693c8c54e87a0451ecd1c4ca8b7959e0d  artifacts/stateless-git-linux-1132/RelaxKonOS-0.3.0-dev.stateless1132-linux-x64-server.zip
+080db8687607a43fa788e904ff6f87b70145849022c96eeda7edf14a219c5864  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+99b1104015e90c51d0fd1075f244d07c05db00c7daaef0733db1e7196f30d9ea  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+c3f3a1433649e21e5a5d1a849142c8b5bb32035ae2df5258ccf5053f18639d9d  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Release/net10.0/RelaxKonOS.Server.dll
+fd8e401ebfbad27fac16ef560fa849ef146594ee4de5f410b3f9fee3f3d8b839  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Release/net10.0/RelaxKonOS.GitWorkspace.Tests.dll
+ad8ea1715e01ac48186f725a17ece1d03685380eec1fdea74dd3642dd24ab3ce  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+ee1607ac2c2b356210675231c52c16d88775ea10fefa0bfae010c1911ee5867c  Tests/Server/RelaxKonOS.WindowsGit.Tests/bin/Debug/net10.0/RelaxKonOS.WindowsGit.Tests.dll
+3dbab4fb485471861bf64566b7bbb991e36e93da88c751bb153ba948b9a7eb68  artifacts/git32-server.log
+d89e08be922b67c429c91a9b28350471d4c42df077d86eb47a0b010f082757eb  artifacts/1132-agent-authenticated.log
+b347c31dd0f5931b9ceab51ae6bdfef0cab6f3e73fde6ef68eeca8e1ce1b30d8  artifacts/1132-build-Server.log
+1bfac40ab8bd250a53726aa739b8bba8c28a1a396f77b9b2148c80303e34c523  artifacts/1132-build-WindowsGit.log
+17aaf3eb2d1262d681d0c7aa6b86d8e7edde4da238c33dcbd36db388fdfb010d  artifacts/1132-desktop-git-capability.log
+195e3ef865f56c80cb7739012a6a1b7dc3d0b744198d380ee5ae2f5dec7ccaa1  artifacts/1132-desktop-git-dock.log
+a64ba675e3e76a59d9f6e4d6b98de08e6e809d36c9c04bc9bf4c674f30d2768b  artifacts/1132-git-conflicts.log
+f80d77fd70c38c4125818c653d32dafe9d166f34317c34b7474d79fa48e4fd89  artifacts/1132-helper.log
+4058b1f42e8c25de343082d8c05fc7e4afa2f70a739db00607debd4238e38340  artifacts/1132-install-authenticated.log
+7b23087bcf23f3018e83a5fd1e11d6fdb1e38e66a1ddfdf47272d69c49d599df  artifacts/1132-install-git-storage.log
+48837f1b98d9578430e038daa893c2befe8a0ed8485e031bfd4700bce58073ac  artifacts/1132-install-git-uninstall.log
+dcdfe165ea4520a13b53e96853d4ac4d164b009bc40e10cfeab4453b7056eb14  artifacts/1132-linux.log
+1a5cd4fce9594e5ae52cd4cfd05b822c81a647ac619d904b3aa0aec369234268  artifacts/1132-live-Git.log
+5fb1124eae38e29fa510abff3c20c08935c13c8b34caa3728194919a00a3a0b2  artifacts/1132-observations.log
+55895b7570e2d0b006b60d331659b06b6d8cdbadd67fe1d851817b593721138f  artifacts/1132-pack-Git.log
+c8266e839ee0dc00c9c1906968d8c555cdef4a697c6c826fdbbfcb060117ad6d  artifacts/1132-package.log
+50c9e190b04e9653f65671fe0b32f41d0bf2aea5a544a23635bb81246932ba48  artifacts/1132-release-build.log
+
+git32-server.log 2027-01-02T09:04:55.813442+08:00
+PASS GIT WORKSPACE 22: SQLite favorite and protected credential inserts roll back at revoked commit
+PASS GIT WORKSPACE 23: SQLite favorite and protected credential deletes roll back at revoked commit
+PASS GIT WORKSPACE 25: HTTP discovery expected 403, got Forbidden
+PASS GIT WORKSPACE 27: HTTP retired engine install route is absent
+PASS GIT WORKSPACE 50: HTTP engine recovers under original scope without caching
+PASS GIT WORKSPACE 52: HTTP credential accounts recovers under original scope without caching
+PASS GIT WORKSPACE 55: HTTP status recovers under original scope without caching
+PASS GIT WORKSPACE 57: HTTP tags recovers under original scope without caching
+PASS GIT WORKSPACE 59: HTTP export recovers under original scope without caching
+PASS GIT WORKSPACE 77: HTTP stages and reads through the original reference after unfavoriting
+PASS GIT WORKSPACE 86: HTTP stale pull and fetch stop before touching FETCH_HEAD
+PASS GIT WORKSPACE 88: HTTP discovery expected 403, got Forbidden
+PASS GIT WORKSPACE 90: HTTP workspace observer can discover and inspect but cannot tag, save favorites or list credentials with file write
+PASS GIT WORKSPACE 93: HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent
+PASS GIT WORKSPACE 94: HTTP write revoked after native tag creation suppresses response without replay
+PASS GIT WORKSPACE 117: Direct open and the original reference observe the same new commit independently of favorites
+Git workspace integration checks passed: 198.
+
+1132-agent-authenticated.log 2027-01-02T09:09:22.742615+08:00
+PASS equal canonical roots, conflicting options and mismatched active version refused before stop
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS Settings and Registry share conditional revisions and reject stale writes
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS reviewed history removal, retired bulk DELETE, wrong target, replay and receipt 1
+PASS Browser history disabled, tampering, missing/wrong key, restore and conflict preservation
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS LinuxUser denies Docker, native Squid and Firewall
+PASS LinuxUser denies Docker build review, apply and receipt before reading the archive
+PASS LinuxUser denies Docker pending list, review and resolution before resource access
+PASS Terminal PTY disconnect, reattach, output replay, resize, input and close
+PASS Explorer list and bytes, text and byte editor writes and stale HTTP 409
+PASS Explorer directory, copy, rename, move and deletion preserve source
+PASS native Git subdirectory resolves to unregistered worktree and revision
+PASS linked Git worktree, stale creation, dirty removal refusal and clean removal
+PASS TaskManager refuses stale identity then terminates own confirmed test process
+PASS Guardian owner export, tamper and overwrite rejection
+PASS Guardian production status, idempotent script, empty key and changed requests refused
+PASS Guardian retained its listener after peer disconnect and 64 overlapping reads
+PASS Guardian blocked hidden and changed live workload and unpublished script claim before stopping services
+PASS Guardian closed workload failure and recovery recorded while Core was offline
+PASS Core consumed both Guardian events and acknowledged the committed sequence
+PASS LinuxUser installed Guardian rejected corrupted closure and missing key, restored evidence accepted
+PASS script identity survived 201 real completions and bounded result eviction without another execution 2f094272-ddb1-40b8-967c-d0aff68e6663
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS Guardian exclusive lock, two pre-stop blockers, heartbeat and one-shot completion across Server outage, same worker after restart
+PASS LinuxUser controller SIGKILL, continuous PID and logs, redacted encrypted output, delete 82d837e808d24350892c48c84e9735f6 1 2 2503 6316868
+PASS LinuxUser observer restart retained committed cursor and evicted claim 937ce6837fba46fea0dd775bf76ae385 190 2634 1 2 2
+PASS LinuxUser partial restore blocked five actions and both uninstall paths without transfer or launch 2 79cecb8449e04f5eb1ff31f50f7db13a
+PASS LinuxUser offline fixture removed, one new executor generation and one new launch 3 db7b8a1d98ff497b9d252665a898389c
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS two Guardian signals produced exactly one resolved alert after reconnect
+PASS LinuxUser cannot grant or bypass critical suppression, original version available for acknowledgement
+PASS installed SignalR repeat subscription, one committed acknowledgement, no stale replay notification 518a3f54-fcfc-449c-a8cd-7a16930e4708 2
+PASS PAM unversioned action rejected, acknowledgement, stale replay 409 and source recovery 3
+PASS single Guardian availability incident and confirmed recovery
+PASS installed alert counts match every page, filtered history has global counts, retired summary returned 404
+PASS unconfirmed data removal refused before shutdown
+PASS nested Mihomo ledger blocked before shutdown
+PASS nested component and pending transaction blocked before shutdown
+PASS pending module startup blocked user purge before shutdown
+PASS firewall responsibility alone blocked user purge before stop
+PASS tailscale.operations blocked user purge before stop, retained settled fixture for later purge
+PASS tailscale.login blocked user purge before stop, retained settled fixture for later purge
+PASS retained ACME material blocked user purge before shutdown
+PASS user host registered custom deployment root and blocked purge without ambient configuration
+PASS default and previous backup roots independently blocked user purge before shutdown
+PASS retained deployment catalog blocked user purge before shutdown
+PASS both Compose paths preserved hidden sources and dangling ledgers before shutdown
+PASS orphan tunnel credential blocked purge before shutdown
+PASS LinuxUser PostgreSQL missing and mismatched executor time blocked purge, PID and ledgers unchanged
+PASS LinuxUser PostgreSQL embedded NUL and failed-with-digest claims blocked purge before shutdown
+PASS proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown
+PASS LinuxUser orphan subscription writer and slot blocked purge before shutdown
+PASS LinuxUser subscription writer and slot conflicts distinguished from settled retention before shutdown
+PASS LinuxUser reported both retained subscription and profile before stop
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS single user bookmark recorded before retention
+PASS bookmark blocked platform data removal before stopping Core
+PASS retained identity and state after reinstall
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS stale bookmark review refused after title-only change
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS same bookmark after retained reinstall, explicitly removed by current controller
+PASS FRPC recovery file survived retain and reinstall and blocked user purge before shutdown
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS two Guardian signals produced exactly one resolved alert after reconnect
+PASS retained exact incident, revision and single acknowledgement
+PASS single Guardian availability incident and confirmed recovery
+PASS installed alert counts match every page, filtered history has global counts, retired summary returned 404
+PASS Guardian alert projection retained after reinstall
+PASS Guardian retained its listener after peer disconnect and 64 overlapping reads
+PASS Guardian blocked hidden and changed live workload and unpublished script claim before stopping services
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS detached independent user Agent and process group after platform purge 82d837e808d24350892c48c84e9735f6 4 79bab102fa464ba2897d0ee6b17c9679
+PASS controller, holder, live user process and surviving process group blocked retirement 9266 9278 9281
+PASS detached LinuxUser retirement without Core, changed owner, secret mode, live PID, group proof and replay refused
+PASS LinuxUser single configured recovery after reinstall 82d837e808d24350892c48c84e9735f6 4 5 eb9122fff6d641a1b6096561a18f6076
+PASS fresh identity after explicit purge and independent data retained
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS fresh alert ledger after purge
+PASS old access token and workspace rejected, preferences and registry reset
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start
+PASS new installation rejects old Git reference and reopens native edited file and repository
+PASS installed Git tag, native ref, uncached console and rejection of legacy registration and ID
+PASS Git former controller lost tag, credential and favorite management, peer verified native state and removed only preference
+PASS second login observes the native tag without inheriting command history
+PASS former controller retained both SQL discoveries without credential authority
+PASS Registry blocked old controller, current revision committed and visible through both settings paths
+PASS previous controller retained three browser reads and lost twelve management actions
+PASS takeover preserves authorized reads, denies former control and isolates Git references
+PASS revoked session denied on two SQL discoveries, four managed queries and two credential routes
+PASS browser session revocation also blocks settings, bookmarks and history
+PASS revoked login cannot negotiate the installed event alert hub
+PASS Guardian logs, observer reads, takeover write denial and session revocation
+PASS same-device login grants only the new session control, peer logout revokes named reads
+authenticated exit=0
+
+1132-build-Server.log 2027-01-02T09:02:08.906535+08:00
+    18 个警告
+    0 个错误
+
+1132-build-WindowsGit.log 2027-01-02T09:03:25.868539+08:00
+    0 个警告
+    0 个错误
+
+1132-desktop-git-capability.log 2027-01-02T09:05:07.142020+08:00
+PASS Git observer resolution, controller grant and token-time control loss.
+PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation
+PASS Git build history by ID, running or changed target refused and lost receipt recovered without a second apply
+PASS Git uninstall picker, category, scope, cancel, partial issue and revocation outcomes.
+PASS Git SDK discards a result after grant revision changes.
+PASS Git SDK cancels an in-flight read even when the same connection returns before delivery.
+Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.
+Git sign-in, permission navigation and session-bound retry passed in three languages.
+PASS Git credential request suppressed diagnostic body and was sent once on 401.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.
+
+1132-desktop-git-dock.log 2027-01-02T09:05:16.978576+08:00
+PASS GIT DOCK: A console opened after output arrives shows the latest entry.
+PASS GIT DOCK: Incoming output preserves the selection and reading position.
+PASS GIT DOCK: Opening an editor document restores it from a maximized Git dock.
+Git dock multi-tab behavior and populated previews passed.
+
+1132-git-conflicts.log 2027-01-02T09:03:19.741743+08:00
+Git multi-host account persistence and credential isolation checks passed.
+Git worktree identity checks passed.
+Git conflict checks passed: 89
+Git push preview checks passed: 15
+
+1132-helper.log 2027-01-02T09:03:27.211475+08:00
+PASS WINDOWS GIT 1: Windows parses every argument exactly, including empty values and trailing backslashes
+PASS WINDOWS GIT 2: Native CreateProcessAsUser Git launcher succeeds
+PASS WINDOWS GIT 3: Native Git initializes a repository
+PASS WINDOWS GIT 4: Test repository has an isolated commit identity
+PASS WINDOWS GIT 5: Test repository disables credential helpers without touching a real credential store
+PASS WINDOWS GIT 6: Native launcher preserves Unicode paths and quoted commit messages
+PASS WINDOWS GIT 7: Git stored the exact commit message
+PASS WINDOWS GIT 8: Nonzero exit and stderr are returned
+PASS WINDOWS GIT 9: Fixture supplies a conflicting host credential helper
+PASS WINDOWS GIT 10: Native Git sends exact UTF-8 askpass credentials to a local HTTP challenge
+PASS WINDOWS GIT 11: Child process has the supplied user's SID
+PASS WINDOWS GIT 12: Closed Git operation runs through user environment and impersonated setup
+PASS WINDOWS GIT 13: Closed runner rejects dangerous transport arguments before creating a child
+PASS WINDOWS GIT 14: Cancellation promptly terminates the job and drains both pipes
+PASS WINDOWS GIT 15: Cancellation terminates descendants too
+PASS WINDOWS GIT 16: Output overflow kills the child without unbounded buffering
+PASS WINDOWS GIT 17: Pre-cancelled operation does not start a process
+Windows Git checks passed: 17.
+
+1132-install-authenticated.log 2027-01-02T09:05:01.080928+08:00
+PASS equal canonical roots, conflicting options and mismatched active version refused before stop
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS Settings and Registry share conditional revisions and reject stale writes
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS reviewed history removal, retired bulk DELETE, wrong target, replay and receipt 1
+PASS Browser history disabled, tampering, missing/wrong key, restore and conflict preservation
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS LinuxUser denies Docker, native Squid and Firewall
+PASS LinuxUser denies Docker build review, apply and receipt before reading the archive
+PASS LinuxUser denies Docker pending list, review and resolution before resource access
+PASS Terminal PTY disconnect, reattach, output replay, resize, input and close
+PASS Explorer list and bytes, text and byte editor writes and stale HTTP 409
+PASS Explorer directory, copy, rename, move and deletion preserve source
+PASS native Git subdirectory resolves to unregistered worktree and revision
+PASS linked Git worktree, stale creation, dirty removal refusal and clean removal
+PASS TaskManager refuses stale identity then terminates own confirmed test process
+PASS unconfirmed data removal refused before shutdown
+PASS nested Mihomo ledger blocked before shutdown
+PASS nested component and pending transaction blocked before shutdown
+PASS pending module startup blocked user purge before shutdown
+PASS firewall responsibility alone blocked user purge before stop
+PASS tailscale.operations blocked user purge before stop, retained settled fixture for later purge
+PASS tailscale.login blocked user purge before stop, retained settled fixture for later purge
+PASS retained ACME material blocked user purge before shutdown
+PASS user host registered custom deployment root and blocked purge without ambient configuration
+PASS default and previous backup roots independently blocked user purge before shutdown
+PASS retained deployment catalog blocked user purge before shutdown
+PASS both Compose paths preserved hidden sources and dangling ledgers before shutdown
+PASS orphan tunnel credential blocked purge before shutdown
+PASS LinuxUser PostgreSQL missing and mismatched executor time blocked purge, PID and ledgers unchanged
+PASS LinuxUser PostgreSQL embedded NUL and failed-with-digest claims blocked purge before shutdown
+PASS proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown
+PASS LinuxUser orphan subscription writer and slot blocked purge before shutdown
+PASS LinuxUser subscription writer and slot conflicts distinguished from settled retention before shutdown
+PASS LinuxUser reported both retained subscription and profile before stop
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS single user bookmark recorded before retention
+PASS bookmark blocked platform data removal before stopping Core
+PASS retained identity and state after reinstall
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS stale bookmark review refused after title-only change
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS same bookmark after retained reinstall, explicitly removed by current controller
+PASS FRPC recovery file survived retain and reinstall and blocked user purge before shutdown
+PASS fresh identity after explicit purge and independent data retained
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS fresh alert ledger after purge
+PASS old access token and workspace rejected, preferences and registry reset
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS new installation rejects old Git reference and reopens native edited file and repository
+PASS installed Git tag, native ref, uncached console and rejection of legacy registration and ID
+PASS Git former controller lost tag, credential and favorite management, peer verified native state and removed only preference
+PASS second login observes the native tag without inheriting command history
+PASS former controller retained both SQL discoveries without credential authority
+PASS Registry blocked old controller, current revision committed and visible through both settings paths
+PASS previous controller retained three browser reads and lost twelve management actions
+PASS takeover preserves authorized reads, denies former control and isolates Git references
+PASS revoked session denied on two SQL discoveries, four managed queries and two credential routes
+PASS browser session revocation also blocks settings, bookmarks and history
+PASS same-device login grants only the new session control, peer logout revokes named reads
+authenticated exit=0
+
+1132-install-git-storage.log 2027-01-02T09:05:32.572264+08:00
+PASS LinuxUser authenticated Git build credential git-create
+PASS LinuxUser authenticated Git build credential git-reset
+PASS LinuxUser previous Git ledger blocked purge before shutdown after configuration reset
+PASS LinuxUser authenticated Git build credential git-reopen
+PASS LinuxUser same installation identity, keys, owner, credential ID and ledger bytes after reinstall
+PASS LinuxUser confirmed purge only after moving the fixture ledger outside the data tree
+git-storage exit=0
+
+1132-install-git-uninstall.log 2027-01-02T09:06:10.328818+08:00
+PASS LinuxUser Git stale review, wrong ID or target, tampering and extra query rejected without ledger change
+PASS LinuxUser three reviewed Git credential removals, preserved sibling and same-name replacement on replay
+PASS LinuxUser seeded Git history blocked purge before shutdown
+PASS LinuxUser Git stale ledger and tampering refused, history then credential authorized
+PASS LinuxUser Git reverse-order two stage 6 receipts, retained sibling receipts and private ledger
+PASS LinuxUser Git build credential receipts reopened after retained reinstall
+PASS LinuxUser history receipt reopened and original key rejected after retained reinstall
+PASS LinuxUser Git receipts alone allowed confirmed purge with no manual file transfer
+git-uninstall exit=0
+
+1132-linux.log 2027-01-02T09:02:53.122683+08:00
+git version 2.43.0
+PASS GIT WORKSPACE 22: SQLite favorite and protected credential inserts roll back at revoked commit
+PASS GIT WORKSPACE 23: SQLite favorite and protected credential deletes roll back at revoked commit
+PASS GIT WORKSPACE 25: HTTP discovery expected 403, got Forbidden
+PASS GIT WORKSPACE 27: HTTP retired engine install route is absent
+PASS GIT WORKSPACE 50: HTTP engine recovers under original scope without caching
+PASS GIT WORKSPACE 52: HTTP credential accounts recovers under original scope without caching
+PASS GIT WORKSPACE 55: HTTP status recovers under original scope without caching
+PASS GIT WORKSPACE 57: HTTP tags recovers under original scope without caching
+PASS GIT WORKSPACE 59: HTTP export recovers under original scope without caching
+PASS GIT WORKSPACE 77: HTTP stages and reads through the original reference after unfavoriting
+PASS GIT WORKSPACE 86: HTTP stale pull and fetch stop before touching FETCH_HEAD
+PASS GIT WORKSPACE 88: HTTP discovery expected 403, got Forbidden
+PASS GIT WORKSPACE 90: HTTP workspace observer can discover and inspect but cannot tag, save favorites or list credentials with file write
+PASS GIT WORKSPACE 93: HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent
+PASS GIT WORKSPACE 94: HTTP write revoked after native tag creation suppresses response without replay
+PASS GIT WORKSPACE 117: Direct open and the original reference observe the same new commit independently of favorites
+Git workspace integration checks passed: 198.
+
+1132-live-Git.log 2027-01-02T09:02:01.881908+08:00
+PASS: installed Git embedded editor conditional save, conflict, discard and UTF-8 limit.
+relaxkonos.git: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1132-observations.log 2027-01-02T09:02:15.642697+08:00
+PASS: Git System host requires a routed guard, stops Helper commands and file operations on revocation and releases denied leases.
+PASS: Git reference scope, live login, entity change, revocation, idle/absolute expiry and eviction.
+
+1132-pack-Git.log 2027-01-02T09:01:53.380971+08:00
+
+1132-package.log 2027-01-02T09:03:49.105937+08:00
+
+1132-release-build.log 2027-01-02T09:05:05.455649+08:00
+    132 个警告
+    0 个错误

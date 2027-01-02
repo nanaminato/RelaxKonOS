@@ -54,22 +54,28 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
 
     private async Task<bool> EnsureGrantAsync(ExternalServerConnection connection, HostElevationCapability capability, string target, CancellationToken cancellationToken)
     {
-        try { return (await GrantAsync(connection, capability, target, null, null, cancellationToken)).Elevated && connection.IsCurrent; }
+        // The password dialog calls back on the UI thread, outside the original async context.
+        var access = WorkspaceRequest.CaptureAccessCheck();
+        try { return (await GrantAsync(connection, capability, target, null, null, access, cancellationToken)).Elevated && connection.IsCurrent; }
         catch (RelaxKonOsAuthException exception) when (HasProblem(exception, "elevation-password-required"))
         {
             if (!connection.IsCurrent) return false;
-            return await RequestPasswordAsync((account, password) => GrantAsync(connection, capability, target, password, account, cancellationToken))
+            return await RequestPasswordAsync((account, password) => GrantAsync(connection, capability, target, password, account, access, cancellationToken))
                 && connection.IsCurrent;
         }
     }
 
     private async Task<HostElevationResult> GrantAsync(ExternalServerConnection connection, HostElevationCapability capability, string target, string? password,
-        string? administratorUsername,
+        string? administratorUsername, Action? access,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        access?.Invoke();
         if (!connection.IsCurrent || session.EffectiveBaseUrl is not { } baseUrl)
             throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-session-unavailable", "Elevation", 401, null, null));
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        access?.Invoke();
         if (!connection.IsCurrent || session.EffectiveBaseUrl != baseUrl || string.IsNullOrWhiteSpace(token))
             throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-session-unavailable", "Elevation", 401, null, null));
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(baseUrl), PrivilegedApiRoutes.Elevation.TrimStart('/')))
@@ -77,7 +83,15 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
             Content = JsonContent.Create(new HostElevationRequest(capability, target, password, administratorUsername), options: RelaxKonOsJsonOptions.Default),
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
         };
+        request.Options.Set(Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
+        AuthenticatedHttpHandler.PreventReplay(request);
+        AuthenticatedHttpHandler.BindLogin(request, session, () =>
+        {
+            access?.Invoke();
+            return connection.IsCurrent && session.EffectiveBaseUrl == baseUrl;
+        });
         using var response = await http.SendAsync(request, cancellationToken);
+        access?.Invoke();
         if (!response.IsSuccessStatusCode)
         {
             ProblemDetails? problem = null;
@@ -85,8 +99,12 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
             catch (System.Text.Json.JsonException) { }
             throw new RelaxKonOsAuthException(problem ?? new ProblemDetails("https://relaxkonos.app/problems/elevation-request-failed", "Elevation", (int)response.StatusCode, null, null));
         }
-        return await response.Content.ReadFromJsonAsync<HostElevationResult>(RelaxKonOsJsonOptions.Default, cancellationToken)
+        var grant = await response.Content.ReadFromJsonAsync<HostElevationResult>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new RelaxKonOsAuthException(new ProblemDetails("https://relaxkonos.app/problems/elevation-empty-response", "Elevation", 502, null, null));
+        access?.Invoke();
+        if (!connection.IsCurrent || session.EffectiveBaseUrl != baseUrl)
+            throw new InvalidOperationException("The elevation session changed.");
+        return grant;
     }
 
     private async Task<bool> RequestPasswordAsync(Func<string, string, Task<HostElevationResult>> authorize)

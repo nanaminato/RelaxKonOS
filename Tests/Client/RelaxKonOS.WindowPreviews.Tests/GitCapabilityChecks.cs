@@ -85,6 +85,10 @@ internal static class GitCapabilityChecks
         await RejectAsync<InvalidOperationException>(() => git.DeleteCredentialAccountAsync("account"));
         session.OnToken = null;
         session.Role = DeviceRole.Controller;
+        session.OnToken = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => git.DeleteCredentialAccountAsync("account"));
+        if (transport.Calls != 5) throw new InvalidOperationException("Git dispatch after grant revision change.");
+        Console.WriteLine("PASS Git grant changed before credential dispatch.");
         Console.WriteLine("PASS Git observer resolution, controller grant and token-time control loss.");
         if (await git.UnstageAsync(tree.WorktreeRef, reviewed) is not { Success: false, Operation: "status_changed" })
             throw new InvalidOperationException("An index conflict must reach the picker without a retry.");

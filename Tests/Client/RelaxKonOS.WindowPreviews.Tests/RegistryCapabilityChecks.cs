@@ -13,6 +13,43 @@ internal static class RegistryCapabilityChecks
 {
     public static async Task RunAsync()
     {
+        var login = DispatchProxy.Create<IAuthSession, RegistryLoginFixture>();
+        var fixture = (RegistryLoginFixture)(object)login;
+        fixture.Role = DeviceRole.Controller;
+        fixture.Login = new SessionDto(Guid.NewGuid(), login.CurrentWorkspace!.Id, fixture.Hardware.Id,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, SessionStatus.Active, login.CurrentUser!.Id, "fixture", DateTimeOffset.UtcNow);
+        var rights = new Permission { Read = true, Write = true };
+        var handler = new RegistryHandler();
+        using var http = new HttpClient(new AuthenticatedHttpHandler(login) { InnerHandler = handler });
+        var store = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"registry-{Guid.NewGuid():N}.json"));
+        var sdk = new ServerRegistryCapability(new AppId("relaxkonos.registry"), rights,
+            new ExternalServerConnection(store.Capture(login)), new RegistryClient(http, login, null!, new PresentationSettingsChanges()));
+        var owner = sdk.ForUser(login.CurrentUser.Id);
+        var create = new CreateRegistryKeyRequest(RegistryScope.User, "fixture");
+        fixture.OnToken = () => rights.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => owner.CreateKeyAsync(create));
+        Check(handler.Count == 0, "Registry grant changed before dispatch.");
+        await RejectAsync<RegistryRequestException>(() => owner.CreateKeyAsync(create));
+        Check(handler.Count == 1, "Registry write replayed after 401.");
+        var key = new RegistryKeyDto(RegistryScope.Workspace, @"Workspace\fixture")
+        {
+            Address = new RegistryAddress("fixture", login.CurrentUser.Id, RegistryScope.Workspace, login.CurrentWorkspace.Id, @"Workspace\fixture")
+        };
+        var workspaceKey = new CreateRegistryKeyRequest(key.Scope, key.Path);
+        handler.Response = key;
+        await owner.CreateKeyAsync(workspaceKey);
+        handler.Response = key with { Address = key.Address with { OwnerUserId = Guid.NewGuid() } };
+        await RejectAsync<InvalidDataException>(() => owner.CreateKeyAsync(workspaceKey));
+        handler.Response = key with { Address = key.Address with { ScopeId = Guid.NewGuid() } };
+        await RejectAsync<InvalidDataException>(() => owner.CreateKeyAsync(workspaceKey));
+        handler.Response = new[] { key, key };
+        await RejectAsync<InvalidDataException>(() => owner.ListKeysAsync(key.Scope, "Workspace"));
+        handler.Response = new[] { key };
+        await RejectAsync<InvalidDataException>(() => owner.ListKeysAsync(key.Scope, "Other"));
+        await owner.ListKeysAsync(key.Scope, "Workspace");
+        Console.WriteLine("PASS Registry key receipt owner, workspace, child path and duplicates.");
+        Console.WriteLine("PASS registry owner-bound grant revision at bearer acquisition, body privacy and single 401 write.");
+
         var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
         var session = (EventAlertsAuthFixture)(object)auth;
         session.Device = new DeviceDto(Guid.NewGuid(), "fixture", "windows", "test", null);
@@ -77,13 +114,36 @@ internal static class RegistryCapabilityChecks
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    private sealed class RegistryHandler : HttpMessageHandler
+    {
+        public int Count;
+        public object? Response;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Count++;
+            Check(request.Options.TryGetValue(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture,
+                out var skip) && skip, "Registry request body exposed to diagnostics.");
+            if (Response != null)
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = System.Net.Http.Json.JsonContent.Create(Response, options: RelaxKonOsJsonOptions.Default)
+                });
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized)
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(new ProblemDetails("about:blank", "Unauthorized", 401, null, null))
+            });
+        }
+    }
+
     private sealed class Permission : IAppPermissionManager
     {
         public bool Read { get; set; }
         public bool Write { get; set; }
         public bool IsGranted(AppId id, string permission) => id.Value == "relaxkonos.registry"
             && (permission == AppPermissions.ServerRegistryRead && Read || permission == AppPermissions.ServerRegistryWrite && Write);
-        public long GetRevision(AppId id, string permission) => 0;
+        public long Revision;
+        public long GetRevision(AppId id, string permission) => Revision;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;
@@ -91,6 +151,14 @@ internal static class RegistryCapabilityChecks
         public void SetGranted(AppId id, string permission, bool granted) => throw new NotSupportedException();
         public void Clear(AppId id) => throw new NotSupportedException();
     }
+}
+
+public class RegistryLoginFixture : WorkspaceLoginFixture
+{
+    protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+        method?.Name == "get_Tokens"
+            ? new RelaxKonOS.Protocol.Identity.AuthTokens("fixture-token", "fixture-refresh", DateTimeOffset.MaxValue, DateTimeOffset.MaxValue)
+            : base.Invoke(method, args);
 }
 
 public class RegistryCapabilityTransport : DispatchProxy

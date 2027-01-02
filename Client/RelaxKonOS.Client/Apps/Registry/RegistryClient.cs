@@ -46,12 +46,41 @@ public sealed class RegistryClient(HttpClient http, IAuthSession session, IHostE
             () => GetCoreAsync<IReadOnlyList<RegistryUserDto>>(binding, RegistryApiRoutes.Users, cancellationToken), cancellationToken);
     }
 
-    public Task<IReadOnlyList<RegistryEntryDto>> ListValuesAsync(RegistryScope scope, string path, CancellationToken cancellationToken = default) =>
-        GetAsync<IReadOnlyList<RegistryEntryDto>>($"{RegistryApiRoutes.Values}?scope={Uri.EscapeDataString(scope.ToString())}&path={Uri.EscapeDataString(path)}", cancellationToken);
-    public Task<IReadOnlyList<RegistryKeyDto>> ListKeysAsync(RegistryScope scope, string parentPath, CancellationToken cancellationToken = default) =>
-        GetAsync<IReadOnlyList<RegistryKeyDto>>($"{RegistryApiRoutes.Keys}?scope={Uri.EscapeDataString(scope.ToString())}&path={Uri.EscapeDataString(parentPath)}", cancellationToken);
-    public Task<RegistryKeyDto> CreateKeyAsync(CreateRegistryKeyRequest request, CancellationToken cancellationToken = default) =>
-        SendAsync<RegistryKeyDto>(HttpMethod.Post, RegistryApiRoutes.Keys, request, cancellationToken);
+    public async Task<IReadOnlyList<RegistryEntryDto>> ListValuesAsync(RegistryScope scope, string path, CancellationToken cancellationToken = default)
+    {
+        var rows = await GetAsync<IReadOnlyList<RegistryEntryDto>>($"{RegistryApiRoutes.Values}?scope={Uri.EscapeDataString(scope.ToString())}&path={Uri.EscapeDataString(path)}", cancellationToken);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (row is null || !names.Add(row.Name)) throw new InvalidDataException("Invalid registry values.");
+            VerifyEntry(row, scope, path, row.Name);
+        }
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<RegistryKeyDto>> ListKeysAsync(RegistryScope scope, string parentPath, CancellationToken cancellationToken = default)
+    {
+        var rows = await GetAsync<IReadOnlyList<RegistryKeyDto>>($"{RegistryApiRoutes.Keys}?scope={Uri.EscapeDataString(scope.ToString())}&path={Uri.EscapeDataString(parentPath)}", cancellationToken);
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        var prefix = parentPath.Length == 0 ? "" : parentPath + "\\";
+        foreach (var row in rows)
+        {
+            if (row is null || string.IsNullOrEmpty(row.Path) || !paths.Add(row.Path) ||
+                !row.Path.StartsWith(prefix, StringComparison.Ordinal) || row.Path.Length == prefix.Length ||
+                row.Path.AsSpan(prefix.Length).Contains('\\'))
+                throw new InvalidDataException("Invalid registry child key.");
+            VerifyAddress(row.Address, row.Scope, scope, row.Path);
+        }
+        return rows;
+    }
+
+    public async Task<RegistryKeyDto> CreateKeyAsync(CreateRegistryKeyRequest request, CancellationToken cancellationToken = default)
+    {
+        var saved = await SendAsync<RegistryKeyDto>(HttpMethod.Post, RegistryApiRoutes.Keys, request, cancellationToken);
+        if (saved.Path != request.Path) throw new InvalidDataException("Unexpected registry key.");
+        VerifyAddress(saved.Address, saved.Scope, request.Scope, saved.Path);
+        return saved;
+    }
     public Task DeleteKeyAsync(RegistryScope scope, string path, CancellationToken cancellationToken = default) =>
         SendAsync<object>(HttpMethod.Delete, $"{RegistryApiRoutes.Keys}?scope={Uri.EscapeDataString(scope.ToString())}&path={Uri.EscapeDataString(path)}", null, cancellationToken);
     public async Task<RegistryEntryDto> SaveAsync(PutRegistryEntryRequest request, CancellationToken cancellationToken = default)
@@ -59,13 +88,40 @@ public sealed class RegistryClient(HttpClient http, IAuthSession session, IHostE
         var saved = await SendAsync<RegistryEntryDto>(HttpMethod.Put, RegistryApiRoutes.Values, request, cancellationToken);
         var binding = Capture();
         cancellationToken.ThrowIfCancellationRequested();
-        if (saved.Address?.OwnerUserId != TargetUserId || saved.Scope != request.Scope || saved.Address.Scope != request.Scope)
-            throw new InvalidDataException("Registry save returned a different owner or scope.");
+        VerifyEntry(saved, request.Scope, request.Path, request.Name);
         if (TargetUserId == binding.Actor) changes.Publish(saved);
         return saved;
     }
-    public Task<RegistryEntryDto> RenameAsync(RenameRegistryEntryRequest request, CancellationToken cancellationToken = default) =>
-        SendAsync<RegistryEntryDto>(HttpMethod.Post, RegistryApiRoutes.RenameValue, request, cancellationToken);
+    public async Task<RegistryEntryDto> RenameAsync(RenameRegistryEntryRequest request, CancellationToken cancellationToken = default)
+    {
+        var saved = await SendAsync<RegistryEntryDto>(HttpMethod.Post, RegistryApiRoutes.RenameValue, request, cancellationToken);
+        VerifyEntry(saved, request.Scope, request.Path, request.NewName);
+        return saved;
+    }
+
+    private void VerifyEntry(RegistryEntryDto row, RegistryScope scope, string path, string name)
+    {
+        if (row.Path != path || string.IsNullOrEmpty(row.Name) || row.Name != name)
+            throw new InvalidDataException("Unexpected registry entry.");
+        VerifyAddress(row.Address, row.Scope, scope, path);
+    }
+
+    private void VerifyAddress(RegistryAddress? address, RegistryScope actual, RegistryScope expected, string path)
+    {
+        var owner = TargetUserId;
+        var self = owner == session.CurrentUser?.Id;
+        if (address is null || owner is null || address.OwnerUserId != owner || actual != expected ||
+            address.Scope != expected || address.KeyPath != path || address.ScopeId == Guid.Empty ||
+            !(expected switch
+            {
+                RegistryScope.User => address.ScopeId == owner,
+                RegistryScope.Workspace => !self || address.ScopeId == session.CurrentWorkspace?.Id,
+                RegistryScope.Device => self && address.ScopeId == session.CurrentDevice?.Id,
+                _ => false
+            }))
+            throw new InvalidDataException("Unexpected registry address.");
+    }
+
     public Task DeleteAsync(RegistryScope scope, string path, string name, CancellationToken cancellationToken = default) =>
         SendAsync<object>(HttpMethod.Delete, $"{RegistryApiRoutes.Values}?scope={Uri.EscapeDataString(scope.ToString())}&path={Uri.EscapeDataString(path)}&name={Uri.EscapeDataString(name)}", null, cancellationToken);
 

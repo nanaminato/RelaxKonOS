@@ -1,0 +1,311 @@
+registry-tailscale-1135
+Windows host, loopback and offline Linux checks. Selected output with local log SHA256. No RelaxKonOS Server installation changed.
+Build Tests/Client/RelaxKonOS.WindowPreviews.Tests Release and Tests/Server/RelaxKonOS.Server.Tests Debug with dotnet build --no-restore -p:RunAnalyzers=false -v quiet.
+Desktop Release runner --registry-capability-only, --tailscale-scope-only, --tunnels-scope-only, --host-network-only. dotnet run --project Tests/Client/RelaxKonOS.Tailscale.Client.Tests --no-restore -p:RunAnalyzers=false.
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.<Registry|Tailscale> --configuration Release --output artifacts/1135/<id>.roapp. SHA256 sidecar then desktop --official-roapp-only <absolute package>.
+Debug Server.Tests --registry-access-only <absolute desktop runner exe> <absolute Registry package>. Initial stricter client rejected unrelated workspace in desktop test login. Final run supplies owner/workspace/device from Kestrel fixture. Local SQLite reopen before and after package write.
+Windows native read only via Server.Tests --tailscale-service-sample-only and --tailscale-node-live-only. Performed before fixture-only Registry scope update to test runner. No login, peer details or service changes. Runner hash below is final.
+Run dotnet RelaxKonOS.Server.Tests.dll --<case>-only on Windows and Linux with tailscale-dispatch, tailscale-observation, tailscale-boundary, registry-access.
+Linux docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <bin/Debug/net10.0>:/test:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --<case>-only. Simulated Helper over real IPC.
+
+SHA256
+170d760c856ea4af80002ceeec05a1c2cab0de4a2acf19888a5cf7c5e2678824  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+e738cee6b1ff801c0f721d85d61f638d6d1e0475a9369a304025318185bb2d14  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+25c07963a5ddbb743a4e1b2fe49d0c4275d5219b0b163657456ccb56747c190e  Client/RelaxKonOS.Client/Services/AppPermissions/ServerRegistryCapability.cs
+d7935abdd01fbd7451930bc3f5375480b786d56ba6c84fa1645d4d29b0b2d343  Client/RelaxKonOS.Client/Apps/Registry/RegistrySessionBinding.cs
+804216d1aa6ba1b6767b3b7f63cb1223031bcc6c14768ff3136e5b17241f3fa0  Client/RelaxKonOS.Client/Apps/Registry/RegistryClient.cs
+3f945c65ee6c186439fabd44be3c9fa2293bdfc33b860db40a0e9469d0171dbf  Client/RelaxKonOS.Client/Apps/Registry/ServerRuntimeRegistryClient.cs
+95b0b5e1c4a557d87890dd112f1070da0505d591cc9ee827e948f428075a985a  Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleCapability.cs
+c0c6bd462cf4355b70f0308ded1acde869bb8b5d2b888a1d4e86936256916d42  Client/RelaxKonOS.Client/Services/HostSettings/HostSettingsService.cs
+f90d9d811114e7b32b03e896f53ed83bce55f190fa02dbf52deadb1ec754080d  Client/RelaxKonOS.Client/Apps/Tailscale/RemoteTailscaleClient.cs
+8541df012ba27c4d4ce7cae25e3554ad98049fbb5c240f7c83dc783f0810f29b  Tests/Client/RelaxKonOS.WindowPreviews.Tests/RegistryCapabilityChecks.cs
+4700f819f89c686b7f683b88b0e2d52309c42a1932b9d367b1966f747d93ffe7  Tests/Client/RelaxKonOS.WindowPreviews.Tests/TailscaleScopeChecks.cs
+f1b61ee22f1758f745d2a5c6f5c444d47c3652fc1b1617eba15da68e27d8333c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/EventAlertsCapabilityChecks.cs
+8f253dbaf1b8106c014d77525f73b2baff3616b43028a733aa751e2ea219c74e  Tests/Client/RelaxKonOS.WindowPreviews.Tests/OfficialRoappChecks.cs
+bc5422e26fa7585de978fd2283adbb15e3878538b1f12cb08f197b1289d32119  Tests/Server/RelaxKonOS.Server.Tests/RegistryAccessChecks.cs
+4ac56bb86cc5fe63f21a383fe094e459f952611e080509c23118925f568d8918  Tests/Server/RelaxKonOS.Server.Tests/TailscaleDispatchChecks.cs
+59d61423ec5c8ce2e5ad51d69b3c7c8f6a557e9b93b43f1670cad3ca08747ae8  Tests/Server/RelaxKonOS.Server.Tests/TailscaleNodeProbeChecks.cs
+133ef9cc0602ebe64031e39bb789e596347b98edcfed4e3b1de0452eb8819592  Tests/Server/RelaxKonOS.Server.Tests/TailscaleBoundaryChecks.cs
+30ff72d75847ee42a7e5aae704d45e6807109978dd4777abbc31a87b461034e2  Tests/Server/RelaxKonOS.Server.Tests/TailscaleObservationHttpChecks.cs
+5463bd59110cf834fc85fa45cf0c0c2d62bee3d690a7a92168ce8a602819f504  Tests/Server/RelaxKonOS.Server.Tests/TailscaleControlReviewChecks.cs
+44e0ee420145cfb9b7f80d8ee7e202184b4cfd93266e1b4086da082571265118  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+0e88e8dd98e55b4c4d6b3702176d2d13fa9d125bdb6e0e27d486541cba3ac371  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+4c2b4b986439e01c1404e99f30692f0046c65a36922221cf9beb060adbfbfd2e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+853061a8e7a065d934cad5a720228c7afc28b4544f37b32387591319c01a7699  Tests/Client/RelaxKonOS.Tailscale.Client.Tests/bin/Debug/net10.0/RelaxKonOS.Tailscale.Client.Tests.dll
+069cc160c316f636dec79ca9ef7e5b45c24835fed39a6586b1a5736c5947103c  artifacts/1135/relaxkonos.registry.roapp
+087593b75d30aafee682a0d47c67d8f49886999cff83cfff7d3245f87c02b748  artifacts/1135/relaxkonos.tailscale.roapp
+88f92b539636a785e90303ccfc6c0a239b238e0deceb46c362c184c506fc89ab  artifacts/1135-desktop-host-network.log
+e97090634d9b96ba926a9e1294ad63f40f55a247f71444edbcda48b0772c8438  artifacts/1135-desktop-registry-capability.log
+88ddc2d75f6eb700103b99a59978799a93d33ec0daae4dd7d5eebf373c6ef373  artifacts/1135-desktop-tailscale-scope.log
+5ba6b2bb5c563091c21995ac7a1cdb178cc0f28f1258a79f4c5ab6c6fc7d0053  artifacts/1135-desktop-tunnels-scope.log
+975d8bdec7e4b270e251397a898b62e64ad1a4fc694a4ee0efda21ce53129da0  artifacts/1135-linux-registry-access.log
+491acc64cffe6f07172aefd1844e3e787335853fd8918736d2931c5501520e40  artifacts/1135-linux-tailscale-boundary.log
+90f84627fc5dfc64b2ef88cf90acca1417f8e83e2c629ee5090c990dec20e45b  artifacts/1135-linux-tailscale-dispatch.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1135-linux-tailscale-observation.log
+33d2e9045a8e7d6a29a985384edf62daab5fe84f9ce19bc3334ec14266096bc4  artifacts/1135-live-Registry.log
+30544b2829c15ab72add6ed29e81ba47f47533699de1e4357626b3a85cf93042  artifacts/1135-live-Tailscale.log
+fd30f7d887e26b5aae20d456b2e76045d6f219d4c54a394745cef64d388d4fbb  artifacts/1135-pack-Registry.log
+807ba75320343665401a953ec87b42cca0b0217fbcc7beb85a21f7267b0f8423  artifacts/1135-pack-Tailscale.log
+8d78dff454e651bb2d7426413bc52733fbd45d2f98f138342b633b24d5f925a4  artifacts/1135-release-build.log
+4db49577f763b50f1c3841afe8f4da597053f75a1fa76c7c2fb238821d106ec9  artifacts/1135-server-build.log
+5533aef8eec3db7874c36c333cba3f905b0973a2b3a0787ae1d36a708d422da3  artifacts/1135-transport.log
+ff1890b3516f3307838d503b93ed132cd347848d35288af6e9eece705f39da1f  artifacts/1135-win-native.log
+b10ac06408b76bf644935c8f88cdeac688153f90f24054a952a80d23d7932241  artifacts/1135-win-package.log
+975d8bdec7e4b270e251397a898b62e64ad1a4fc694a4ee0efda21ce53129da0  artifacts/1135-win-registry-access.log
+60631adf731d068b96cebf28e42b83a6a7074c7ba352d9bedcfc7be80917f0f5  artifacts/1135-win-sample.log
+491acc64cffe6f07172aefd1844e3e787335853fd8918736d2931c5501520e40  artifacts/1135-win-tailscale-boundary.log
+90f84627fc5dfc64b2ef88cf90acca1417f8e83e2c629ee5090c990dec20e45b  artifacts/1135-win-tailscale-dispatch.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1135-win-tailscale-observation.log
+
+1135-desktop-host-network.log 2027-01-02T09:48:25.728752+08:00
+PASS: Remote adapters, invalid input, authorization cancellation, confirmation, uncertain-write no replay and three-language network previews.
+
+1135-desktop-registry-capability.log 2027-01-02T09:48:21.135995+08:00
+PASS Registry key receipt owner, workspace, child path and duplicates.
+PASS registry owner-bound grant revision at bearer acquisition, body privacy and single 401 write.
+Registry read/write grants, owner scoping and connection isolation passed.
+PASS: Registry capability checks.
+
+1135-desktop-tailscale-scope.log 2027-01-02T09:48:21.918012+08:00
+PASS Tailscale grant changed at service and handler bearer checks, no HTTP dispatch.
+PASS Tailscale desktop recovery scope, single-use closure, lost reply and outcome preservation.
+PASS Tailscale challenge origin, expiration, no-store, operation binding and late revocation.
+PASS Tailscale single-use reviews, stale plans, response loss, scoped control and login receipts.
+PASS Tailscale desktop observation privacy, matched revisions, action binding and late role loss.
+Tailscale scoped reads, peer authorization, challenge access, and grant-time host switching passed.
+
+1135-desktop-tunnels-scope.log 2027-01-02T09:48:24.010035+08:00
+PASS frpc SDK permissions, independent reads, supersession, detail drift and single-use binding receipts.
+PASS frpc narrow UI, three languages, explicit review, scope loss and close during inspection.
+PASS Tunnel uninstall UI: stopped candidates, ordered grants, refusal, stale review, loss, redaction and revocation
+PASS: Server profiles guard drafts and retry only failed token writes.
+PASS: Server list retains selection, guards stale operations and opens read-only logs.
+PASS: Tunnel navigation retains pages, drafts and keyboard focus across resizing.
+PASS: Runtime view distinguishes FRP client and service status and routes management requests.
+PASS: FRPS overview checks status, stop confirmation, retry and read-only access.
+PASS: FRPS diagnostics show independent results, stale feedback and reject delayed data.
+PASS: FRPS configuration validates drafts, protects revisions and clears credentials after disconnect.
+PASS: Tunnel logs handle narrow layouts, manual refresh, failure and late completion.
+PASS: Tunnel list handles selection, stale rows, recovery and Enter.
+PASS: Tunnel editor validates current fields, preserves the server and retains failed edits in three languages.
+PASS Tunnel profile save ID and revision, definition duplicates and parent binding.
+PASS Tunnel observer summary, unexpected secrets, duplicate profiles and foreign editor reply.
+PASS Tunnel editor and receipt observer denial, bearer-time control loss, secret 401 once, wrong receipt, grant revoked before apply.
+PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only
+Tunnel SDK read, edit and lifecycle checks passed.
+
+1135-linux-registry-access.log 2027-01-02T09:50:05.973940+08:00
+PASS Explorer paused flush, queued cancellation, revocation, SQL failure, dirty revision retry, immediate durability, isolation and restart.
+Registry sqlite=False cold=0 workspace=0/0 device=0/0
+PASS InMemoryRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS InMemoryRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS InMemoryRegistryRepository HTTP Explorer combined reset, 403 preserved both, 409 stale editor, one notification and replay zero.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS CachedSqliteRegistryRepository HTTP Explorer combined reset, 403 preserved both, 409 stale editor, one notification and replay zero.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+1135-linux-tailscale-boundary.log 2027-01-02T09:50:01.594328+08:00
+PASS TAILSCALE BOUNDARY 1: Tailscale coordinators and journals share an independent execution assembly
+PASS TAILSCALE BOUNDARY 2: The signed Tailscale execution package verifies, installs and replaces the bundled catalog entry
+PASS TAILSCALE BOUNDARY 3: Resolving the three Host proxies does not construct or wake the Tailscale graph
+PASS TAILSCALE BOUNDARY 4: A dormant module with no journals permits disable without activation
+PASS TAILSCALE BOUNDARY 5: Caller cancellation cannot detach a noncooperative actual status IPC Task or release its runtime
+PASS TAILSCALE BOUNDARY 6: Status cancellation returns its real lease only after IPC completes
+PASS TAILSCALE BOUNDARY 7: Runtime, coordinators, Helper bridges and execution load context are collectable after release despite retained caller Tasks
+PASS TAILSCALE BOUNDARY 8: Sixteen real graph wake/release cycles leave no graph or active lease behind; no ALC/code-unload claim
+PASS TAILSCALE BOUNDARY 9: Durable Applying transfers cancellation to the original Helper authority while the real method lease covers execution
+PASS TAILSCALE BOUNDARY 10: An accepted control mutation completes once after HTTP cancellation
+PASS TAILSCALE BOUNDARY 11: A reviewed plan and its own completed result survive object eviction without replay
+PASS TAILSCALE BOUNDARY 12: A lost original response remains Unknown in the encrypted journal
+PASS TAILSCALE BOUNDARY 13: A later matching live host state cannot manufacture original success across generations
+PASS TAILSCALE BOUNDARY 14: Unresolved control blocks inventory admission and disabled startup
+PASS TAILSCALE BOUNDARY 15: Only the external owner's original matching receipt resolves control Unknown, without a new execution
+PASS TAILSCALE BOUNDARY 16: Observed original receipt clears the deactivation blocker
+PASS TAILSCALE BOUNDARY 17: A first-login Begin holds its actual runtime through the original noncancelable accepted IPC
+PASS TAILSCALE BOUNDARY 18: The issued first-login operation preserves host and original session identity across graph generations
+PASS TAILSCALE BOUNDARY 19: The same owner can observe an issued login after reconnect and eviction without rerunning login
+PASS TAILSCALE BOUNDARY 20: An issued login challenge still requires recovery before disable
+PASS TAILSCALE BOUNDARY 21: A new session cannot consume the old session's one-time browser challenge
+PASS TAILSCALE BOUNDARY 22: The original session alone receives a redacted, one-time dedicated challenge response
+PASS TAILSCALE BOUNDARY 23: A retained challenge Task and issued durable login do not root the released graph or replay challenge/native Begin
+PASS TAILSCALE BOUNDARY 24: A durable login ClosingRequest retains real execution protection and its original intent after reconnect
+PASS TAILSCALE BOUNDARY 25: Manual close records observation without inventing native login success
+PASS TAILSCALE BOUNDARY 26: The original manual closure survives eviction without resubmitting Close or Begin
+PASS TAILSCALE BOUNDARY 27: Verified manual closure releases the login deactivation blocker
+PASS TAILSCALE BOUNDARY 28: A dropped first-login response records Unknown while preserving the original external intent and receipt
+PASS TAILSCALE BOUNDARY 29: A later Running daemon state does not replace a missing original login receipt after eviction
+PASS TAILSCALE BOUNDARY 30: Only the original login receipt resolves Unknown; later daemon state never upgrades Issued to Completed or replays Begin
+PASS TAILSCALE BOUNDARY 31: Fresh scoped grant checks are disposed and denied work reaches no external Helper action
+PASS TAILSCALE BOUNDARY 32: Retained denied control and challenge tasks release their execution contexts
+PASS TAILSCALE BOUNDARY 33: Missing confirmation, stale baseline and revoked grant never dispatch reviewed requests
+PASS TAILSCALE BOUNDARY 34: Lost reviewed control and login replies remain unknown
+PASS TAILSCALE BOUNDARY 35: Unresolved actions have independently scoped recovery previews
+PASS TAILSCALE BOUNDARY 36: Late receipts invalidate both previews before any manual closure
+PASS TAILSCALE BOUNDARY 37: Reviewed requests recover original receipts after eviction without redispatch
+PASS TAILSCALE BOUNDARY 38: Reviewed challenge requires the original scope and dedicated path
+PASS TAILSCALE BOUNDARY 39: Control journal repeated corrupt Open failures dispose unpublished native connections immediately and preserve the original corrupt file
+PASS TAILSCALE BOUNDARY 40: Login journal repeated corrupt Open failures dispose unpublished native connections immediately and preserve the original corrupt file
+PASS TAILSCALE BOUNDARY 41: The second signed package version installs alongside version one
+PASS TAILSCALE BOUNDARY 42: Before restart inventory distinguishes the live Tailscale version from the installed update
+PASS TAILSCALE BOUNDARY 43: The next Core generation runs version two and reads the original control receipt
+PASS TAILSCALE BOUNDARY 44: A new Core generation returns both reviewed receipts without repeating the actions
+PASS TAILSCALE BOUNDARY 45: A new Core generation cannot reclaim an already released challenge
+PASS TAILSCALE BOUNDARY 46: A rollback preserves the effective version until Core restarts
+PASS TAILSCALE BOUNDARY 47: The restored version serves the same durable receipt
+Tailscale boundary checks passed: 47
+
+1135-linux-tailscale-dispatch.log 2027-01-02T09:49:55.847303+08:00
+PASS TailscaleInstallerExecute commit
+PASS TailscaleInstallerRecover commit
+PASS TailscaleControlExecute commit
+PASS TailscaleRecoveryClose commit
+PASS TailscaleLoginBegin commit
+PASS TailscaleLoginClose commit
+PASS TailscaleLoginChallenge cancel-read
+PASS TailscaleObserveNode cancel-send
+PASS TailscaleControlRead deadline
+
+1135-linux-tailscale-observation.log 2027-01-02T09:49:57.223868+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+1135-live-Registry.log 2027-01-02T09:48:53.879365+08:00
+relaxkonos.registry: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1135-live-Tailscale.log 2027-01-02T09:49:01.120345+08:00
+relaxkonos.tailscale: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1135-pack-Registry.log 2027-01-02T09:43:04.587669+08:00
+relaxkonos.registry.roapp
+
+1135-pack-Tailscale.log 2027-01-02T09:43:26.999232+08:00
+relaxkonos.tailscale.roapp
+
+1135-release-build.log 2027-01-02T09:48:19.547481+08:00
+    89 个警告
+    0 个错误
+
+1135-server-build.log 2027-01-02T09:47:01.309567+08:00
+    15 个警告
+    0 个错误
+
+1135-transport.log 2027-01-02T09:48:46.393284+08:00
+123 Tailscale desktop behavior/transport/layout checks passed.
+
+1135-win-native.log 2027-01-02T09:43:49.517867+08:00
+Tailscale native read: service=Running, state=Connected, peersComplete=True.
+PASS native Tailscale sample through in-memory status endpoint: redacted, authorized, late grant lost (403 empty).
+
+1135-win-package.log 2027-01-02T09:48:35.657853+08:00
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS CachedSqliteRegistryRepository HTTP Explorer combined reset, 403 preserved both, 409 stale editor, one notification and replay zero.
+PASS Registry desktop baseline 12h verified after first SQLite reopen.
+The installed Registry read the saved time format and restored its default over loopback HTTP.
+relaxkonos.registry: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS: the packaged Registry's default-value write survived reopening SQLite.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+1135-win-registry-access.log 2027-01-02T09:50:04.016221+08:00
+PASS Explorer paused flush, queued cancellation, revocation, SQL failure, dirty revision retry, immediate durability, isolation and restart.
+Registry sqlite=False cold=0 workspace=0/0 device=0/0
+PASS InMemoryRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS InMemoryRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS InMemoryRegistryRepository HTTP Explorer combined reset, 403 preserved both, 409 stale editor, one notification and replay zero.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS CachedSqliteRegistryRepository HTTP Explorer combined reset, 403 preserved both, 409 stale editor, one notification and replay zero.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+1135-win-sample.log 2027-01-02T09:43:30.819310+08:00
+PASS Tailscale service samples agree: Running.
+
+1135-win-tailscale-boundary.log 2027-01-02T09:49:59.392019+08:00
+PASS TAILSCALE BOUNDARY 1: Tailscale coordinators and journals share an independent execution assembly
+PASS TAILSCALE BOUNDARY 2: The signed Tailscale execution package verifies, installs and replaces the bundled catalog entry
+PASS TAILSCALE BOUNDARY 3: Resolving the three Host proxies does not construct or wake the Tailscale graph
+PASS TAILSCALE BOUNDARY 4: A dormant module with no journals permits disable without activation
+PASS TAILSCALE BOUNDARY 5: Caller cancellation cannot detach a noncooperative actual status IPC Task or release its runtime
+PASS TAILSCALE BOUNDARY 6: Status cancellation returns its real lease only after IPC completes
+PASS TAILSCALE BOUNDARY 7: Runtime, coordinators, Helper bridges and execution load context are collectable after release despite retained caller Tasks
+PASS TAILSCALE BOUNDARY 8: Sixteen real graph wake/release cycles leave no graph or active lease behind; no ALC/code-unload claim
+PASS TAILSCALE BOUNDARY 9: Durable Applying transfers cancellation to the original Helper authority while the real method lease covers execution
+PASS TAILSCALE BOUNDARY 10: An accepted control mutation completes once after HTTP cancellation
+PASS TAILSCALE BOUNDARY 11: A reviewed plan and its own completed result survive object eviction without replay
+PASS TAILSCALE BOUNDARY 12: A lost original response remains Unknown in the encrypted journal
+PASS TAILSCALE BOUNDARY 13: A later matching live host state cannot manufacture original success across generations
+PASS TAILSCALE BOUNDARY 14: Unresolved control blocks inventory admission and disabled startup
+PASS TAILSCALE BOUNDARY 15: Only the external owner's original matching receipt resolves control Unknown, without a new execution
+PASS TAILSCALE BOUNDARY 16: Observed original receipt clears the deactivation blocker
+PASS TAILSCALE BOUNDARY 17: A first-login Begin holds its actual runtime through the original noncancelable accepted IPC
+PASS TAILSCALE BOUNDARY 18: The issued first-login operation preserves host and original session identity across graph generations
+PASS TAILSCALE BOUNDARY 19: The same owner can observe an issued login after reconnect and eviction without rerunning login
+PASS TAILSCALE BOUNDARY 20: An issued login challenge still requires recovery before disable
+PASS TAILSCALE BOUNDARY 21: A new session cannot consume the old session's one-time browser challenge
+PASS TAILSCALE BOUNDARY 22: The original session alone receives a redacted, one-time dedicated challenge response
+PASS TAILSCALE BOUNDARY 23: A retained challenge Task and issued durable login do not root the released graph or replay challenge/native Begin
+PASS TAILSCALE BOUNDARY 24: A durable login ClosingRequest retains real execution protection and its original intent after reconnect
+PASS TAILSCALE BOUNDARY 25: Manual close records observation without inventing native login success
+PASS TAILSCALE BOUNDARY 26: The original manual closure survives eviction without resubmitting Close or Begin
+PASS TAILSCALE BOUNDARY 27: Verified manual closure releases the login deactivation blocker
+PASS TAILSCALE BOUNDARY 28: A dropped first-login response records Unknown while preserving the original external intent and receipt
+PASS TAILSCALE BOUNDARY 29: A later Running daemon state does not replace a missing original login receipt after eviction
+PASS TAILSCALE BOUNDARY 30: Only the original login receipt resolves Unknown; later daemon state never upgrades Issued to Completed or replays Begin
+PASS TAILSCALE BOUNDARY 31: Fresh scoped grant checks are disposed and denied work reaches no external Helper action
+PASS TAILSCALE BOUNDARY 32: Retained denied control and challenge tasks release their execution contexts
+PASS TAILSCALE BOUNDARY 33: Missing confirmation, stale baseline and revoked grant never dispatch reviewed requests
+PASS TAILSCALE BOUNDARY 34: Lost reviewed control and login replies remain unknown
+PASS TAILSCALE BOUNDARY 35: Unresolved actions have independently scoped recovery previews
+PASS TAILSCALE BOUNDARY 36: Late receipts invalidate both previews before any manual closure
+PASS TAILSCALE BOUNDARY 37: Reviewed requests recover original receipts after eviction without redispatch
+PASS TAILSCALE BOUNDARY 38: Reviewed challenge requires the original scope and dedicated path
+PASS TAILSCALE BOUNDARY 39: Control journal repeated corrupt Open failures dispose unpublished native connections immediately and preserve the original corrupt file
+PASS TAILSCALE BOUNDARY 40: Login journal repeated corrupt Open failures dispose unpublished native connections immediately and preserve the original corrupt file
+PASS TAILSCALE BOUNDARY 41: The second signed package version installs alongside version one
+PASS TAILSCALE BOUNDARY 42: Before restart inventory distinguishes the live Tailscale version from the installed update
+PASS TAILSCALE BOUNDARY 43: The next Core generation runs version two and reads the original control receipt
+PASS TAILSCALE BOUNDARY 44: A new Core generation returns both reviewed receipts without repeating the actions
+PASS TAILSCALE BOUNDARY 45: A new Core generation cannot reclaim an already released challenge
+PASS TAILSCALE BOUNDARY 46: A rollback preserves the effective version until Core restarts
+PASS TAILSCALE BOUNDARY 47: The restored version serves the same durable receipt
+Tailscale boundary checks passed: 47
+
+1135-win-tailscale-dispatch.log 2027-01-02T09:49:04.431580+08:00
+PASS TailscaleInstallerExecute commit
+PASS TailscaleInstallerRecover commit
+PASS TailscaleControlExecute commit
+PASS TailscaleRecoveryClose commit
+PASS TailscaleLoginBegin commit
+PASS TailscaleLoginClose commit
+PASS TailscaleLoginChallenge cancel-read
+PASS TailscaleObserveNode cancel-send
+PASS TailscaleControlRead deadline
+
+1135-win-tailscale-observation.log 2027-01-02T09:49:56.469343+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
